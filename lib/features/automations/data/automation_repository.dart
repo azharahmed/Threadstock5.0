@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../../core/business/current_business_service.dart';
+import '../../../core/business/current_business_service.dart';
 import '../domain/models/automation_rule.dart';
 import '../domain/models/automation_run.dart';
 import '../domain/models/automation_run_step.dart';

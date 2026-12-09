@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../../../core/auth/auth_service.dart';
+import '../../../core/auth/auth_service.dart';
 import '../domain/models/user_profile.dart';
 import 'user_profile_repository.dart';
 import 'package:threadstock/core/logging/app_logger.dart';

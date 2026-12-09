@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../../core/business/current_business_service.dart';
+import '../../../core/business/current_business_service.dart';
 import '../../insights/data/insights_snapshot_store.dart';
 import '../../insights/data/insights_snapshot_access.dart';
 import '../../insights/presentation/widgets/insights_state_widgets.dart';

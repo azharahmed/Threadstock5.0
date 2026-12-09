@@ -4,8 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../../core/config/app_runtime_storage.dart';
-import '../../../../core/services/json_response_helper.dart';
+import '../../../core/config/app_runtime_storage.dart';
+import '../../../core/services/json_response_helper.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Represents a durable pending stock transfer operation.

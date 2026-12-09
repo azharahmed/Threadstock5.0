@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import '../../../../core/auth/auth_service.dart';
-import '../../../../core/auth/authorization_service.dart';
-import '../../../../core/business/current_business_service.dart';
-import '../../../../core/config/app_preferences_service.dart';
+import '../../../core/auth/auth_service.dart';
+import '../../../core/auth/authorization_service.dart';
+import '../../../core/business/current_business_service.dart';
+import '../../../core/config/app_preferences_service.dart';
 import '../data/dashboard_repository.dart';
 import 'dashboard_widget_config.dart';
 import 'package:threadstock/core/logging/app_logger.dart';

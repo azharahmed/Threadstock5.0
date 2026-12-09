@@ -2,9 +2,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../../core/auth/auth_service.dart';
-import '../../../../core/business/current_business_service.dart';
-import '../../../../core/network/unconfirmed_write.dart';
+import '../../../core/auth/auth_service.dart';
+import '../../../core/business/current_business_service.dart';
+import '../../../core/network/unconfirmed_write.dart';
 
 /// Representation of a permission record in the database catalog.
 class AppPermission {
