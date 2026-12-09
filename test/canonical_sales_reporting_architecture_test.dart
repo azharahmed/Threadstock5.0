@@ -274,10 +274,13 @@ void main() {
         );
         SalesRepository.addLocalSaleReturnForTesting(returnTx);
 
+        const istOffset = Duration(hours: 5, minutes: 30);
+
         // Query metrics for Oct 8 IST (e.g. at 2026-10-08 10:00 IST)
         final oct8Metrics = await SalesRepository.instance
             .getSalesOverviewMetrics(
               businessId: testBusinessId,
+              timezoneOffset: istOffset,
               nowOverride: DateTime.parse('2026-10-08T04:30:00Z'), // 10:00 IST
             );
 
@@ -293,6 +296,7 @@ void main() {
         final oct7Metrics = await SalesRepository.instance
             .getSalesOverviewMetrics(
               businessId: testBusinessId,
+              timezoneOffset: istOffset,
               nowOverride: DateTime.parse('2026-10-07T12:00:00Z'),
             );
 

@@ -362,10 +362,11 @@ void main() {
         SalesRepository.addLocalSaleReturnForTesting(return1);
         SalesRepository.addLocalSaleReturnForTesting(return2);
 
-        // Query metrics targeting Oct 8, 2026 in IST
+        // Query metrics targeting Oct 8, 2026 in IST (+05:30 regardless of runner OS TZ)
         final targetDate = DateTime.utc(2026, 10, 8, 6, 30, 0); // 12:00 IST
         final metrics = await repo.getSalesOverviewMetrics(
           businessId: testBusinessId,
+          timezoneOffset: const Duration(hours: 5, minutes: 30),
           nowOverride: targetDate,
         );
 

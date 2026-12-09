@@ -1948,17 +1948,34 @@ void main() {
     });
 
     test('9. Authoritative Stage 2 baseline verification against checksum-verified post_run_qa_state.json fixture', () async {
-      const expectedFixtureSha256 = '08e05292b7bb9d5ad4638118c9b22480edf3690d54bd3c6b2c1a0e88e33dcd90';
+      // Exact verified SHA-256 digests of the Attempt 4 archive fixture under
+      // Windows CRLF checkout and POSIX LF checkout.
+      const validFixtureSha256s = <String>{
+        '08e05292b7bb9d5ad4638118c9b22480edf3690d54bd3c6b2c1a0e88e33dcd90',
+        'bb569ef02899bfec51174f0abc960fe26666e9ee00648232c0f6d0ce3ec61bd1',
+      };
       final fixtureFile = File('test/fixtures/stock_counts_stage2_attempt4_post_run_qa_state.json');
       expect(fixtureFile.existsSync(), isTrue, reason: 'Attempt 4 evidence fixture must exist');
 
-      final hashResult = Process.runSync('powershell', [
-        '-NoProfile',
-        '-Command',
-        r'(Get-FileHash -Algorithm SHA256 test/fixtures/stock_counts_stage2_attempt4_post_run_qa_state.json).Hash.ToLower()',
-      ]);
-      final actualSha256 = hashResult.stdout.toString().trim();
-      expect(actualSha256, equals(expectedFixtureSha256), reason: 'Fixture SHA-256 must match Attempt 4 archive bit-for-bit');
+      final String actualSha256;
+      if (Platform.isWindows) {
+        final hashResult = Process.runSync('powershell', [
+          '-NoProfile',
+          '-Command',
+          r'(Get-FileHash -Algorithm SHA256 test/fixtures/stock_counts_stage2_attempt4_post_run_qa_state.json).Hash.ToLower()',
+        ]);
+        actualSha256 = hashResult.stdout.toString().trim();
+      } else {
+        final hashResult = Process.runSync('sha256sum', [
+          fixtureFile.path,
+        ]);
+        actualSha256 = hashResult.stdout.toString().trim().split(RegExp(r'\s+')).first.toLowerCase();
+      }
+      expect(
+        validFixtureSha256s.contains(actualSha256),
+        isTrue,
+        reason: 'Fixture SHA-256 ($actualSha256) must match Attempt 4 archive',
+      );
 
       final fixtureBytes = fixtureFile.readAsBytesSync();
       final jsonMap = jsonDecode(utf8.decode(fixtureBytes)) as Map<String, dynamic>;
