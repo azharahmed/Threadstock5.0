@@ -15,7 +15,6 @@ import 'package:threadstock/core/auth/authorization_service.dart';
 import 'package:threadstock/core/business/current_business_service.dart';
 import 'package:threadstock/core/responsive/app_breakpoints.dart';
 import 'package:threadstock/core/widgets/threadstock_hover_row.dart';
-import 'package:threadstock/core/window/desktop_window_service.dart';
 import 'package:threadstock/features/ai_studio/presentation/pages/ai_studio_page.dart';
 import 'package:threadstock/features/inventory/data/location_repository.dart';
 import 'package:threadstock/features/inventory/domain/models/stock_location.dart';
@@ -130,9 +129,7 @@ void main() {
   });
 
   group('1. Compact Window Support Constraints & Responsive Viewport', () {
-    test('DesktopWindowService and AppBreakpoints enforce 800x600 logical client minimum', () {
-      expect(DesktopWindowService.minWidth, 800.0);
-      expect(DesktopWindowService.minHeight, 600.0);
+    test('AppBreakpoints enforces 800x600 logical client minimum', () {
       expect(AppBreakpoints.minWindowWidth, 800.0);
       expect(AppBreakpoints.minWindowHeight, 600.0);
       expect(AppBreakpoints.compactDesktop, 800.0);

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,7 +9,6 @@ import 'package:threadstock/features/auth/presentation/widgets/auth_background_l
 import 'package:threadstock/features/auth/presentation/widgets/auth_error_formatter.dart';
 import 'package:threadstock/features/auth/presentation/widgets/auth_feature_cards.dart';
 import 'package:threadstock/features/auth/presentation/widgets/auth_glass_panel.dart';
-import 'package:threadstock/features/auth/presentation/widgets/auth_lady_layer.dart';
 import 'package:threadstock/features/auth/presentation/widgets/auth_marketing_panel.dart';
 import 'package:threadstock/features/auth/presentation/widgets/auth_mode_switcher.dart';
 import 'package:threadstock/features/auth/presentation/widgets/auth_parallax.dart';
@@ -46,7 +47,14 @@ void main() {
       // Layer 1: Background Layer
       expect(find.byType(AuthBackgroundLayer), findsOneWidget);
       // Requirement 2: NO character layer / lady PNG rendered in this auth layout
-      expect(find.byType(AuthLadyLayer), findsNothing);
+      final ladyImages = tester.widgetList<Image>(find.byType(Image)).where((
+        img,
+      ) {
+        final provider = img.image;
+        return provider is AssetImage &&
+            provider.assetName == 'Assets/loginBG/Lady.png';
+      });
+      expect(ladyImages, isEmpty);
       // Layer 2: Foreground UI (Marketing Panel + Glass Panel)
       expect(find.byType(AuthMarketingPanel), findsOneWidget);
       expect(find.byType(AuthGlassPanel), findsOneWidget);
@@ -58,12 +66,9 @@ void main() {
       expect(AuthBackgroundLayer.assetPath, 'Assets/loginBG/BG.png');
     });
 
-    testWidgets(
-      'lady layer asset preserved in project Assets/loginBG/Lady.png',
-      (tester) async {
-        expect(AuthLadyLayer.assetPath, 'Assets/loginBG/Lady.png');
-      },
-    );
+    test('lady layer asset preserved in project Assets/loginBG/Lady.png', () {
+      expect(File('Assets/loginBG/Lady.png').existsSync(), isTrue);
+    });
   });
 
   group('ThreadStock Auth Redesign — Parallax Controller & Reduced Motion', () {

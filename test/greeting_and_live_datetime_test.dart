@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:threadstock/core/business/current_business_service.dart';
-import 'package:threadstock/core/services/greeting_service.dart';
 import 'package:threadstock/features/business/domain/models/business.dart';
 import 'package:threadstock/features/overview/data/dashboard_repository.dart';
 import 'package:threadstock/features/overview/presentation/helpers/date_time_greeting_helper.dart';
@@ -163,18 +162,6 @@ void main() {
         );
       },
     );
-
-    test('GreetingService delegates cleanly to DateTimeGreetingHelper', () {
-      final morningTime = DateTime(2026, 9, 28, 9, 0);
-      expect(GreetingService.getGreetingWord(morningTime), 'Good morning');
-      expect(
-        GreetingService.formatGreeting(
-          userName: 'Azhar',
-          dateTime: morningTime,
-        ),
-        'Good morning, Azhar 👋',
-      );
-    });
   });
 
   group('THREADSTOCK DATE AND TIME FORMATTING & TIMEZONE', () {

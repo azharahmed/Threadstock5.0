@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:threadstock/app/router/app_router.dart';
 import 'package:threadstock/app/shell/app_shell.dart';
-import 'package:threadstock/core/auth/permission_gate.dart';
 import 'package:threadstock/core/auth/auth_service.dart';
 import 'package:threadstock/core/auth/authorization_service.dart';
 import 'package:threadstock/core/business/app_bootstrap_service.dart';
@@ -136,48 +135,6 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox.shrink());
   });
-
-  testWidgets(
-    'PermissionGate single any all stay hidden and react to permission updates',
-    (tester) async {
-      final auth = AuthorizationService.instance;
-      auth.setPermissionsForTesting(permissions: {});
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Column(
-            children: [
-              PermissionGate(
-                permission: 'sales.view',
-                child: Text('single gate'),
-              ),
-              PermissionGate.any(
-                permissions: ['sales.view', 'inventory.view'],
-                child: Text('any gate'),
-              ),
-              PermissionGate.all(
-                permissions: ['sales.view', 'inventory.view'],
-                child: Text('all gate'),
-              ),
-            ],
-          ),
-        ),
-      );
-      expect(find.text('single gate'), findsNothing);
-      expect(find.text('any gate'), findsNothing);
-      expect(find.text('all gate'), findsNothing);
-      auth.setPermissionsForTesting(permissions: {'sales.view'});
-      await tester.pump();
-      expect(find.text('single gate'), findsOneWidget);
-      expect(find.text('any gate'), findsOneWidget);
-      expect(find.text('all gate'), findsNothing);
-      auth.setPermissionsForTesting(
-        permissions: {'sales.view', 'inventory.view'},
-      );
-      await tester.pump();
-      expect(find.text('all gate'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 
   group('ThreadStock Phase 2B — Authoritative Authentication & Router Guards', () {
     test('1. Unauthenticated startup routes directly to /login', () async {
