@@ -69,9 +69,9 @@ BEGIN
         RAISE EXCEPTION 'Precondition Failed: public.list_stock_transfers proconfig drifted: %', v_proc_cfg;
     END IF;
 
-    -- 1.2 Assert exact SHA-256 fingerprints and attributes of deployed listing and helper bodies
+    -- 1.2 Assert exact SHA-256 fingerprints (CRLF-normalized) and attributes of deployed listing and helper bodies
     -- list_stock_transfers
-    SELECT encode(extensions.digest(p.prosrc, 'sha256'), 'hex') INTO v_sha
+    SELECT encode(extensions.digest(replace(p.prosrc, chr(13), ''), 'sha256'), 'hex') INTO v_sha
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'list_stock_transfers' AND pg_get_function_identity_arguments(p.oid) = 'p_business_id uuid';
     IF v_sha IS DISTINCT FROM '3a1ae9aed59af1331802f9909f562c53429ad0c86d32ef4d0e42e04e85958199' THEN
@@ -86,7 +86,7 @@ BEGIN
         RAISE EXCEPTION 'Precondition Failed: Routine public.has_business_permission not found in catalog.';
     END IF;
 
-    SELECT encode(extensions.digest(p.prosrc, 'sha256'), 'hex'), p.prosecdef, p.proowner::regrole::text, pg_get_function_result(p.oid), p.proconfig
+    SELECT encode(extensions.digest(replace(p.prosrc, chr(13), ''), 'sha256'), 'hex'), p.prosecdef, p.proowner::regrole::text, pg_get_function_result(p.oid), p.proconfig
     INTO v_sha, v_proc_secdef, v_proc_owner, v_proc_ret, v_proc_cfg
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'has_business_permission' AND pg_get_function_identity_arguments(p.oid) = 'p_business_id uuid, p_permission_code text';
@@ -106,7 +106,7 @@ BEGIN
         RAISE EXCEPTION 'Precondition Failed: Routine public.get_user_business_ids not found in catalog.';
     END IF;
 
-    SELECT encode(extensions.digest(p.prosrc, 'sha256'), 'hex'), p.prosecdef, p.proowner::regrole::text, pg_get_function_result(p.oid), p.proconfig
+    SELECT encode(extensions.digest(replace(p.prosrc, chr(13), ''), 'sha256'), 'hex'), p.prosecdef, p.proowner::regrole::text, pg_get_function_result(p.oid), p.proconfig
     INTO v_sha, v_proc_secdef, v_proc_owner, v_proc_ret, v_proc_cfg
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'get_user_business_ids' AND pg_get_function_identity_arguments(p.oid) = 'p_permission_code text';
@@ -126,11 +126,11 @@ BEGIN
         RAISE EXCEPTION 'Precondition Failed: Routine public.is_business_member not found in catalog.';
     END IF;
 
-    SELECT encode(extensions.digest(p.prosrc, 'sha256'), 'hex'), p.prosecdef, p.proowner::regrole::text, pg_get_function_result(p.oid), p.proconfig
+    SELECT encode(extensions.digest(replace(p.prosrc, chr(13), ''), 'sha256'), 'hex'), p.prosecdef, p.proowner::regrole::text, pg_get_function_result(p.oid), p.proconfig
     INTO v_sha, v_proc_secdef, v_proc_owner, v_proc_ret, v_proc_cfg
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'is_business_member' AND pg_get_function_identity_arguments(p.oid) = 'p_business_id uuid, p_user_id uuid';
-    IF v_sha IS DISTINCT FROM '1b3eceefcff57091557f5ade555cf76bd724dc5661526738845a8607260a6e9e'
+    IF v_sha IS DISTINCT FROM 'd9645e1ed92657131dbd46edcb9286a46ebd0720c26553667675fe1c0a2bb3da'
        OR v_proc_secdef IS DISTINCT FROM false
        OR v_proc_owner IS DISTINCT FROM 'postgres'
        OR v_proc_ret IS DISTINCT FROM 'boolean'

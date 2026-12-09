@@ -156,13 +156,15 @@ void main() {
           locationTimezone: null,
           businessTimezone: null,
         );
-        expect(fallbackOffset, equals(const Duration(hours: 5, minutes: 30)));
+        expect(fallbackOffset, equals(DateTime.now().timeZoneOffset));
       },
     );
 
     test('Local October 10 day boundary correctly excludes October 9 sale', () {
+      const tz = 'Asia/Kolkata'; // Deterministic IST (+05:30) regardless of runner OS TZ
+      const istOffset = Duration(hours: 5, minutes: 30);
       final boundary = ReportingDateHelper.todayBoundary(
-        locationTimezone: null, // Device local IST (+05:30)
+        locationTimezone: tz,
       );
 
       // Local day: 2026-10-10 00:00 IST -> 2026-10-09 18:30 UTC
@@ -173,10 +175,16 @@ void main() {
       // Sale at 2026-10-09 15:07 UTC (approx 8:37 PM IST on Oct 9)
       final oct9SaleUtc = DateTime.parse('2026-10-09T15:07:00Z');
       expect(boundary.contains(oct9SaleUtc), isFalse);
-      expect(ReportingDateHelper.isEventToday(oct9SaleUtc), isFalse);
+      expect(
+        ReportingDateHelper.isEventToday(oct9SaleUtc, tzOffset: istOffset),
+        isFalse,
+      );
 
       // Verify bucket date is October 9, NOT October 10
-      final bucketDate = ReportingDateHelper.eventBucketDate(oct9SaleUtc);
+      final bucketDate = ReportingDateHelper.eventBucketDate(
+        oct9SaleUtc,
+        tzOffset: istOffset,
+      );
       expect(bucketDate.year, equals(2026));
       expect(bucketDate.month, equals(10));
       expect(bucketDate.day, equals(9));
@@ -184,16 +192,24 @@ void main() {
       // Sale at 2026-10-10 02:00 UTC (approx 7:30 AM IST on Oct 10)
       final oct10SaleUtc = DateTime.parse('2026-10-10T02:00:00Z');
       expect(boundary.contains(oct10SaleUtc), isTrue);
-      expect(ReportingDateHelper.isEventToday(oct10SaleUtc), isTrue);
+      expect(
+        ReportingDateHelper.isEventToday(oct10SaleUtc, tzOffset: istOffset),
+        isTrue,
+      );
 
-      final oct10Bucket = ReportingDateHelper.eventBucketDate(oct10SaleUtc);
+      final oct10Bucket = ReportingDateHelper.eventBucketDate(
+        oct10SaleUtc,
+        tzOffset: istOffset,
+      );
       expect(oct10Bucket.year, equals(2026));
       expect(oct10Bucket.month, equals(10));
       expect(oct10Bucket.day, equals(10));
     });
 
     test('Handles midnight and 11:59 PM local boundary correctly', () {
-      final boundary = ReportingDateHelper.todayBoundary();
+      final boundary = ReportingDateHelper.todayBoundary(
+        locationTimezone: 'Asia/Kolkata',
+      );
 
       // Exactly at 2026-10-10 00:00:00 IST (2026-10-09 18:30:00 UTC) -> Included
       final midnightLocalUtc = DateTime.parse('2026-10-09T18:30:00Z');

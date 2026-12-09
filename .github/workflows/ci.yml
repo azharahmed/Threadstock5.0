@@ -112,8 +112,8 @@ jobs:
           set -euo pipefail
           if ! supabase start --exclude studio,imgproxy,inbucket,edge-runtime,analytics,vector,kong,meta,realtime,rest > /tmp/sb_start.log 2>&1; then
             cat /tmp/sb_start.log
-            ERR_TAIL=$(tail -n 20 /tmp/sb_start.log | tr '\n' ' ')
-            echo "::error::supabase start failed: $ERR_TAIL"
+            ERR_LINES=$(grep -E 'ERROR:|FATAL:|Applying migration|failed' /tmp/sb_start.log | tail -n 10 | tr '\n' ' ')
+            echo "::error::supabase start failed: $ERR_LINES"
             exit 1
           fi
           cat /tmp/sb_start.log
@@ -123,8 +123,8 @@ jobs:
           set -euo pipefail
           if ! supabase db reset --no-seed > /tmp/sb_reset.log 2>&1; then
             cat /tmp/sb_reset.log
-            ERR_TAIL=$(tail -n 20 /tmp/sb_reset.log | tr '\n' ' ')
-            echo "::error::supabase db reset failed: $ERR_TAIL"
+            ERR_LINES=$(grep -E 'ERROR:|FATAL:|Applying migration|failed' /tmp/sb_reset.log | tail -n 10 | tr '\n' ' ')
+            echo "::error::supabase db reset failed: $ERR_LINES"
             exit 1
           fi
           cat /tmp/sb_reset.log
