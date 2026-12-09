@@ -394,7 +394,7 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
                     _buildBulkActionBar(),
                     const SizedBox(height: 12),
                   ],
-                  _buildProductsTableCard(),
+                  RepaintBoundary(child: _buildProductsTableCard()),
                 ],
               );
 
@@ -407,7 +407,9 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
                       const SizedBox(width: 16),
                       Expanded(
                         flex: 4,
-                        child: _buildSelectedProductDrawer(),
+                        child: RepaintBoundary(
+                          child: _buildSelectedProductDrawer(),
+                        ),
                       ),
                     ] else ...[
                       Expanded(child: leftContent),

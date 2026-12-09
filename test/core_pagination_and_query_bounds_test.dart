@@ -57,7 +57,7 @@ void main() {
       );
     });
 
-    test('guard: zero unbounded .select() scans remain on the 6 high-volume tables', () {
+    test('guard: zero unbounded .select() scans remain on all 12 high-volume tables', () {
       const highVolumeTables = [
         'sales',
         'sale_items',
@@ -65,9 +65,15 @@ void main() {
         'product_variants',
         'inventory_ledger',
         'sale_returns',
+        'products',
+        'product_media',
+        'purchase_orders',
+        'stock_transfers',
+        'customers',
+        'suppliers',
       ];
       final boundPattern = RegExp(
-        r'\.(limit|range|single|maybeSingle|insert|update|upsert|delete)\(',
+        r'\.(limit|range|single|maybeSingle|insert|update|upsert|delete)\(|fetchAllPaged\(|count\(CountOption',
       );
       final offending = <String>[];
 
@@ -77,9 +83,9 @@ void main() {
         for (var i = 0; i < lines.length; i++) {
           for (final table in highVolumeTables) {
             if (!lines[i].contains(".from('$table')")) continue;
-            // Inspect up to 65 lines ahead (covering multi-line .select() + conditional filters)
+            final start = (i - 8).clamp(0, lines.length);
             final end = (i + 65).clamp(0, lines.length);
-            final window = lines.sublist(i, end).join('\n');
+            final window = lines.sublist(start, end).join('\n');
             if (!boundPattern.hasMatch(window)) {
               offending.add('${entity.path}:${i + 1} ($table)');
             }

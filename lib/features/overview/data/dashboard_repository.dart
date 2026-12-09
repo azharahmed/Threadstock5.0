@@ -285,19 +285,25 @@ class DashboardRepository {
       final Map<String, String> variantProductNameMap = {};
       List<dynamic> activeProductRows = const [];
       try {
-        // Query active products for this business
-        final productRows = await sb
-            .from('products')
-            .select(
-              'id, name, category_id, status, track_stock_levels, low_stock_threshold',
-            )
-            .eq('business_id', resolvedBusinessId)
-            .eq('status', 'active');
-        activeProductRows = productRows as List;
+        // Query active products for this business (paged to avoid PostgREST max-rows cap)
+        final productRows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('products')
+              .select(
+                'id, name, category_id, status, track_stock_levels, low_stock_threshold',
+              )
+              .eq('business_id', resolvedBusinessId)
+              .eq('status', 'active')
+              .order('id')
+              .range(from, to),
+          tag: 'DashboardRepository',
+          entity: 'products',
+        );
+        activeProductRows = productRows;
 
         totalProductsCount = activeProductRows.length;
         if (totalProductsCount > 0) {
-          final first = (productRows as List).first as Map<String, dynamic>;
+          final first = productRows.first;
           firstProductId = first['id'] as String?;
           firstProductName = first['name'] as String?;
         }
@@ -309,8 +315,7 @@ class DashboardRepository {
         productMetaMap = {};
         final List<String> trackedProductIds = [];
 
-        for (final p in (productRows as List)) {
-          final pMap = p as Map<String, dynamic>;
+        for (final pMap in productRows) {
           final pId = pMap['id'] as String;
           final pName = pMap['name'] as String? ?? 'Product';
           final track = pMap['track_stock_levels'] == true;
@@ -532,13 +537,19 @@ class DashboardRepository {
         AppLogger.warn('DashboardRepository', 'Error calculating categories: $e');
       }
 
-      // Query suppliers for this business
+      // Query suppliers for this business (paged to avoid PostgREST max-rows truncation)
       try {
-        final supplierRows = await sb
-            .from('suppliers')
-            .select('id')
-            .eq('business_id', resolvedBusinessId);
-        supplierCount = (supplierRows as List).length;
+        final supplierRows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('suppliers')
+              .select('id')
+              .eq('business_id', resolvedBusinessId)
+              .order('id')
+              .range(from, to),
+          tag: 'DashboardRepository',
+          entity: 'suppliers',
+        );
+        supplierCount = supplierRows.length;
       } catch (e) {
         AppLogger.warn('DashboardRepository', 'Error fetching suppliers: $e');
       }
@@ -819,17 +830,22 @@ class DashboardRepository {
         AppLogger.warn('DashboardRepository', 'Error fetching ledger activity: $e');
       }
 
-      // 3. Customer created activity & total count
+      // 3. Customer created activity & total count (paged to avoid PostgREST truncation)
       try {
-        final custRows = await sb
-            .from('customers')
-            .select('id, name, created_at')
-            .eq('business_id', resolvedBusinessId)
-            .order('created_at', ascending: false);
-        totalCustomersCount = (custRows as List).length;
+        final custRows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('customers')
+              .select('id, name, created_at')
+              .eq('business_id', resolvedBusinessId)
+              .order('created_at', ascending: false)
+              .order('id')
+              .range(from, to),
+          tag: 'DashboardRepository',
+          entity: 'customers',
+        );
+        totalCustomersCount = custRows.length;
 
-        for (final c in (custRows as List).take(5)) {
-          final cMap = c as Map<String, dynamic>;
+        for (final cMap in custRows.take(5)) {
           final cName = cMap['name'] as String? ?? 'Customer';
           final rawTime = cMap['created_at'];
           final cUtc = rawTime != null
@@ -890,18 +906,27 @@ class DashboardRepository {
         AppLogger.swallowed('DashboardRepository', 'Handled exception in Color', error, stackTrace);
       }
 
-      // 5. Open purchase orders count
+      // 5. Open purchase orders count (paged)
       try {
-        var poQuery = sb
-            .from('purchase_orders')
-            .select('id, destination_location_id, status')
-            .eq('business_id', resolvedBusinessId)
-            .inFilter('status', ['ordered', 'partially_received']);
-        if (resolvedLocationId != null) {
-          poQuery = poQuery.eq('destination_location_id', resolvedLocationId);
-        }
-        final poRows = await poQuery;
-        openPurchaseOrdersCount = (poRows as List).length;
+        final poRows = await SupabasePagination.fetchAllPaged(
+          (from, to) {
+            var poQuery = sb
+                .from('purchase_orders')
+                .select('id, destination_location_id, status')
+                .eq('business_id', resolvedBusinessId)
+                .inFilter('status', ['ordered', 'partially_received']);
+            if (resolvedLocationId != null) {
+              poQuery = poQuery.eq(
+                'destination_location_id',
+                resolvedLocationId,
+              );
+            }
+            return poQuery.order('id').range(from, to);
+          },
+          tag: 'DashboardRepository',
+          entity: 'purchase_orders',
+        );
+        openPurchaseOrdersCount = poRows.length;
       } catch (e) {
         AppLogger.warn('DashboardRepository', 'Error fetching open purchase orders: $e');
       }
@@ -910,25 +935,29 @@ class DashboardRepository {
       int awaitingDispatch = 0;
       int inTransit = 0;
       try {
-        var transferQuery = sb
-            .from('stock_transfers')
-            .select('id, source_location_id, destination_location_id, status')
-            .eq('business_id', resolvedBusinessId)
-            .inFilter('status', ['draft', 'pending', 'in_transit']);
+        final transferRows = await SupabasePagination.fetchAllPaged(
+          (from, to) {
+            var transferQuery = sb
+                .from('stock_transfers')
+                .select('id, source_location_id, destination_location_id, status')
+                .eq('business_id', resolvedBusinessId)
+                .inFilter('status', ['draft', 'pending', 'in_transit']);
 
-        if (resolvedLocationId != null) {
-          final quotedLocationId = PostgrestFilterSanitizer.quoteValue(
-            resolvedLocationId,
-          );
-          transferQuery = transferQuery.or(
-            'source_location_id.eq.$quotedLocationId,destination_location_id.eq.$quotedLocationId',
-          );
-        }
+            if (resolvedLocationId != null) {
+              final quotedLocationId = PostgrestFilterSanitizer.quoteValue(
+                resolvedLocationId,
+              );
+              transferQuery = transferQuery.or(
+                'source_location_id.eq.$quotedLocationId,destination_location_id.eq.$quotedLocationId',
+              );
+            }
+            return transferQuery.order('id').range(from, to);
+          },
+          tag: 'DashboardRepository',
+          entity: 'stock_transfers',
+        );
 
-        final transferRows = await transferQuery as List<dynamic>;
-
-        for (final row in transferRows) {
-          final tMap = row as Map<String, dynamic>;
+        for (final tMap in transferRows) {
           final status = (tMap['status'] as String? ?? '').toLowerCase();
           final srcId = tMap['source_location_id'] as String?;
           final destId = tMap['destination_location_id'] as String?;

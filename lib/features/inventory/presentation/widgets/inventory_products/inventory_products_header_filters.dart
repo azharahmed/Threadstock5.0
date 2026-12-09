@@ -225,10 +225,9 @@ extension _InventoryProductsHeaderFilters on _InventoryProductsViewState {
               if (targetBizId != null && targetBizId.isNotEmpty) {
                 mediaQuery = mediaQuery.eq('business_id', targetBizId);
               }
-              final mediaRows = await mediaQuery.order(
-                'is_primary',
-                ascending: false,
-              );
+              final mediaRows = await mediaQuery
+                  .order('is_primary', ascending: false)
+                  .limit(500);
               final pendingPathsByProduct = <String, String>{};
               for (final row in mediaRows as List) {
                 final pid = row['product_id'] as String?;

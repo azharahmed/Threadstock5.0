@@ -711,35 +711,40 @@ class _NewSaleViewState extends State<NewSaleView> {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Left Section: Catalog, Search & Quick Actions
+                    // Left Section: Catalog, Search & Quick Actions (isolated repaint layer)
                     Expanded(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildCatalogHeader(),
-                            if (_locationState == SaleLocationState.none &&
-                                !_isLoadingProducts) ...[
-                              const SizedBox(height: 12),
-                              _buildNoLocationBanner(),
+                      child: RepaintBoundary(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildCatalogHeader(),
+                              if (_locationState == SaleLocationState.none &&
+                                  !_isLoadingProducts) ...[
+                                const SizedBox(height: 12),
+                                _buildNoLocationBanner(),
+                              ],
+                              const SizedBox(height: 16),
+                              _buildSearchAndBarcodeBar(),
+                              const SizedBox(height: 14),
+                              _buildFilterToolbar(),
+                              const SizedBox(height: 16),
+                              RepaintBoundary(child: _buildProductList()),
+                              const SizedBox(height: 24),
+                              _buildQuickActionsSection(),
+                              const SizedBox(height: 32),
                             ],
-                            const SizedBox(height: 16),
-                            _buildSearchAndBarcodeBar(),
-                            const SizedBox(height: 14),
-                            _buildFilterToolbar(),
-                            const SizedBox(height: 16),
-                            _buildProductList(),
-                            const SizedBox(height: 24),
-                            _buildQuickActionsSection(),
-                            const SizedBox(height: 32),
-                          ],
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 24),
 
-                    // Right Section: Active Cart Card (fixed width 380-420px)
-                    SizedBox(width: 390, child: _buildActiveCartCard()),
+                    // Right Section: Active Cart Card (fixed width 380-420px, isolated repaint layer)
+                    SizedBox(
+                      width: 390,
+                      child: RepaintBoundary(child: _buildActiveCartCard()),
+                    ),
                   ],
                 );
               }

@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/widgets/dialog_controller_scope.dart';
 
 class ProposalProductItem {
   ProposalProductItem({
@@ -79,7 +80,9 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
     final controller = TextEditingController(text: '${item.recommended}');
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DialogControllerScope(
+        onDispose: controller.dispose,
+        child: AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Text(
@@ -168,7 +171,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
           ),
         ],
       ),
-    ).whenComplete(controller.dispose);
+      ),
+    );
   }
 
   @override

@@ -439,7 +439,7 @@ class ProductMediaRepository {
         if (resolvedBiz != null && resolvedBiz.isNotEmpty) {
           checkQuery = checkQuery.eq('business_id', resolvedBiz);
         }
-        final mediaRows = await checkQuery;
+        final mediaRows = await checkQuery.limit(1);
         if ((mediaRows as List).isEmpty) {
           throw StateError('Media not found or not authorized to set as primary.');
         }
@@ -534,7 +534,7 @@ class ProductMediaRepository {
         if (resolvedBiz != null && resolvedBiz.isNotEmpty) {
           checkQuery = checkQuery.eq('business_id', resolvedBiz);
         }
-        final mediaRows = await checkQuery;
+        final mediaRows = await checkQuery.limit(1);
         if ((mediaRows as List).isEmpty) {
           throw StateError('Media not found or not authorized to set as color primary.');
         }
@@ -725,7 +725,8 @@ class ProductMediaRepository {
         }
         final rows = await mediaQuery
           .order('sort_order', ascending: true)
-          .order('created_at', ascending: true);
+          .order('created_at', ascending: true)
+          .limit(100);
 
         final rowList = (rows as List).cast<Map<String, dynamic>>();
         final pathsToResolve = <String>[];

@@ -642,7 +642,9 @@ class ProductRepository {
         final existingVariants = await sb
             .from('product_variants')
             .select()
-            .eq('product_id', publishedProduct.id);
+            .eq('product_id', publishedProduct.id)
+            .order('id')
+            .limit(1);
 
         String variantId;
         if (existingVariants.isNotEmpty) {
@@ -767,14 +769,18 @@ class ProductRepository {
     if (sb != null) {
       if (sb.auth.currentUser == null) return [];
       try {
-        final rows = await sb
-            .from('products')
-            .select()
-            .eq('business_id', resolvedBusinessId)
-            .order('created_at', ascending: false);
-        return (rows as List)
-            .map((r) => Product.fromJson(r as Map<String, dynamic>))
-            .toList();
+        final rows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('products')
+              .select()
+              .eq('business_id', resolvedBusinessId)
+              .order('created_at', ascending: false)
+              .order('id')
+              .range(from, to),
+          tag: 'ProductRepository',
+          entity: 'products',
+        );
+        return rows.map(Product.fromJson).toList();
       } catch (e) {
         AppLogger.warn('ProductRepository', 'Supabase getProducts error: $e');
       }
@@ -903,7 +909,9 @@ class ProductRepository {
         if (businessId != null && businessId.isNotEmpty) {
           mediaQuery = mediaQuery.eq('business_id', businessId);
         }
-        final mRows = await mediaQuery.order('is_primary', ascending: false);
+        final mRows = await mediaQuery
+            .order('is_primary', ascending: false)
+            .limit(100);
         final mediaRowsList = (mRows as List).cast<Map<String, dynamic>>();
         final mediaPaths = <String>[];
         for (final r in mediaRowsList) {
@@ -1270,17 +1278,23 @@ class ProductRepository {
         AppLogger.swallowed('ProductRepository', 'Handled exception in operation', error, stackTrace);
       }
 
-      // 2. Query only tags column for this business
+      // 2. Query only tags column for this business (paged to avoid truncation)
       try {
-        final rows = await sb
-            .from('products')
-            .select('tags')
-            .eq('business_id', resolvedBusinessId)
-            .not('tags', 'is', null);
+        final rows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('products')
+              .select('id, tags')
+              .eq('business_id', resolvedBusinessId)
+              .not('tags', 'is', null)
+              .order('id')
+              .range(from, to),
+          tag: 'ProductRepository',
+          entity: 'products_tags',
+        );
 
         final List<List<String>> allProductTags = [];
-        for (final row in rows as List) {
-          if (row is Map && row['tags'] != null) {
+        for (final row in rows) {
+          if (row['tags'] != null) {
             final raw = row['tags'];
             if (raw is List) {
               allProductTags.add(raw.map((t) => t.toString()).toList());

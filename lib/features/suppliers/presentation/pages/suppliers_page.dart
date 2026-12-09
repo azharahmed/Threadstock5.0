@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../inventory/data/supplier_repository.dart';
 import '../../../inventory/domain/models/supplier.dart';
 import '../../../purchasing/data/purchasing_repository.dart';
+import '../../../../core/widgets/dialog_controller_scope.dart';
 import '../widgets/partner_directory_view.dart';
 
 enum SuppliersViewMode { directory, profile }
@@ -141,7 +142,9 @@ class _SuppliersPageState extends State<SuppliersPage> {
 
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DialogControllerScope(
+        onDispose: msgController.dispose,
+        child: AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: Row(
@@ -230,7 +233,8 @@ class _SuppliersPageState extends State<SuppliersPage> {
           ),
         ],
       ),
-    ).whenComplete(msgController.dispose);
+      ),
+    );
   }
 
   void _showFeedback(String message) {

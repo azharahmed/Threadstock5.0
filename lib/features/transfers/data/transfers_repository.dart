@@ -150,7 +150,7 @@ class TransfersRepository {
       query = query.eq('destination_location_id', destinationLocationId);
     }
 
-    return await query.order('created_at', ascending: false);
+    return await query.order('created_at', ascending: false).limit(500);
   }
 
   Future<List<Map<String, dynamic>>> getReceivingQueueTransfers({
@@ -1096,39 +1096,45 @@ class TransfersRepository {
     }
 
     try {
-      final prodRows = await sb
-          .from('products')
-          .select('''
-            id,
-            name,
-            tags,
-            status,
-            low_stock_threshold,
-            product_variants (
+      final prodRows = await SupabasePagination.fetchAllPaged(
+        (from, to) => sb
+            .from('products')
+            .select('''
               id,
-              product_id,
-              sku,
-              barcode,
-              color,
-              color_option_value_id,
-              size,
-              material,
-              cost_price_cents,
-              retail_price_cents,
+              name,
+              tags,
               status,
-              low_stock_threshold
-            ),
-            product_media (
-              id,
-              storage_path,
-              is_primary,
-              sort_order,
-              color_option_value_id
-            )
-          ''')
-          .eq('business_id', trimmedBizId)
-          .neq('status', 'archived')
-          .order('name');
+              low_stock_threshold,
+              product_variants (
+                id,
+                product_id,
+                sku,
+                barcode,
+                color,
+                color_option_value_id,
+                size,
+                material,
+                cost_price_cents,
+                retail_price_cents,
+                status,
+                low_stock_threshold
+              ),
+              product_media (
+                id,
+                storage_path,
+                is_primary,
+                sort_order,
+                color_option_value_id
+              )
+            ''')
+            .eq('business_id', trimmedBizId)
+            .neq('status', 'archived')
+            .order('name')
+            .order('id')
+            .range(from, to),
+        tag: 'TransfersRepository',
+        entity: 'products',
+      );
 
       // Balances at sourceLocationId
       final Map<String, int> balanceMap = {};

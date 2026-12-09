@@ -275,21 +275,30 @@ extension _SalesPageDataLoading on _SalesPageState {
       final productImageMap = <String, String>{};
       if (productIds.isNotEmpty) {
         try {
-          final mediaRows = await sb
-              .from('product_media')
-              .select('product_id, storage_path, is_primary')
-              .inFilter('product_id', productIds.toList())
-              .order('is_primary', ascending: false);
+          final idList = productIds.toList();
           final pendingPaths = <String, String>{};
-          for (final mRow in mediaRows as List) {
-            final pid = mRow['product_id'] as String?;
-            final sp = mRow['storage_path'] as String?;
-            if (pid != null &&
-                sp != null &&
-                sp.isNotEmpty &&
-                !productImageMap.containsKey(pid) &&
-                !pendingPaths.containsKey(pid)) {
-              pendingPaths[pid] = sp;
+          const chunkSize = 50;
+          for (var i = 0; i < idList.length; i += chunkSize) {
+            final chunk = idList.sublist(
+              i,
+              i + chunkSize > idList.length ? idList.length : i + chunkSize,
+            );
+            final mediaRows = await sb
+                .from('product_media')
+                .select('product_id, storage_path, is_primary')
+                .inFilter('product_id', chunk)
+                .order('is_primary', ascending: false)
+                .limit(500);
+            for (final mRow in mediaRows as List) {
+              final pid = mRow['product_id'] as String?;
+              final sp = mRow['storage_path'] as String?;
+              if (pid != null &&
+                  sp != null &&
+                  sp.isNotEmpty &&
+                  !productImageMap.containsKey(pid) &&
+                  !pendingPaths.containsKey(pid)) {
+                pendingPaths[pid] = sp;
+              }
             }
           }
           if (pendingPaths.isNotEmpty) {

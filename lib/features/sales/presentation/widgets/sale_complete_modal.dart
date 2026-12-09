@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../domain/models/invoice_data.dart';
 import '../../domain/services/invoice_pdf_service.dart';
+import '../../../../core/widgets/dialog_controller_scope.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
 class SaleCompleteModal extends StatefulWidget {
@@ -198,7 +199,9 @@ class _SaleCompleteModalState extends State<SaleCompleteModal> {
     final controller = TextEditingController();
     showDialog(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
+      builder: (dialogCtx) => DialogControllerScope(
+        onDispose: controller.dispose,
+        child: AlertDialog(
         backgroundColor: const Color(0xFFFAF7F2),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
@@ -290,7 +293,8 @@ class _SaleCompleteModalState extends State<SaleCompleteModal> {
           ),
         ],
       ),
-    ).whenComplete(controller.dispose);
+      ),
+    );
   }
 
   void _openFullInvoice() {

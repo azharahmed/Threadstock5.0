@@ -179,21 +179,31 @@ extension _NewSaleCatalog on _NewSaleViewState {
             AppLogger.swallowed('NewSaleView', 'Handled exception in BrandRepository', error, stackTrace);
           }
           if (sb != null) {
-            final mediaRows = await sb
-                .from('product_media')
-                .select('product_id, storage_path, is_primary')
-                .inFilter('product_id', productIds)
-                .order('is_primary', ascending: false);
             final pendingPaths = <String, String>{};
-            for (final row in mediaRows as List) {
-              final pid = row['product_id'] as String?;
-              final sp = row['storage_path'] as String?;
-              if (pid != null &&
-                  sp != null &&
-                  sp.isNotEmpty &&
-                  !productImages.containsKey(pid) &&
-                  !pendingPaths.containsKey(pid)) {
-                pendingPaths[pid] = sp;
+            const chunkSize = 50;
+            for (var i = 0; i < productIds.length; i += chunkSize) {
+              final chunk = productIds.sublist(
+                i,
+                i + chunkSize > productIds.length
+                    ? productIds.length
+                    : i + chunkSize,
+              );
+              final mediaRows = await sb
+                  .from('product_media')
+                  .select('product_id, storage_path, is_primary')
+                  .inFilter('product_id', chunk)
+                  .order('is_primary', ascending: false)
+                  .limit(500);
+              for (final row in mediaRows as List) {
+                final pid = row['product_id'] as String?;
+                final sp = row['storage_path'] as String?;
+                if (pid != null &&
+                    sp != null &&
+                    sp.isNotEmpty &&
+                    !productImages.containsKey(pid) &&
+                    !pendingPaths.containsKey(pid)) {
+                  pendingPaths[pid] = sp;
+                }
               }
             }
             if (pendingPaths.isNotEmpty) {

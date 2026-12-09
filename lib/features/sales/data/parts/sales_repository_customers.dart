@@ -9,15 +9,19 @@ extension SalesRepositoryCustomers on SalesRepository {
     final sb = _resolvedClient;
     if (sb != null && sb.auth.currentUser != null) {
       try {
-        final rows = await sb
-            .from('customers')
-            .select()
-            .eq('business_id', resolvedBusinessId)
-            .order('updated_at', ascending: false);
+        final rows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('customers')
+              .select()
+              .eq('business_id', resolvedBusinessId)
+              .order('updated_at', ascending: false)
+              .order('id')
+              .range(from, to),
+          tag: 'SalesRepository',
+          entity: 'customers',
+        );
 
-        return (rows as List)
-            .map((r) => Customer.fromJson(r as Map<String, dynamic>))
-            .toList();
+        return rows.map(Customer.fromJson).toList();
       } catch (e) {
         AppLogger.warn('SalesRepository', 'Error fetching customers: $e');
       }

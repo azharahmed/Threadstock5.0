@@ -469,18 +469,28 @@ extension SalesRepositoryReturns on SalesRepository {
     final sb = _resolvedClient;
     if (sb != null && sb.auth.currentUser != null) {
       try {
-        final rows = await sb
-            .from('product_media')
-            .select('product_id, storage_path, is_primary')
-            .eq('business_id', businessId)
-            .inFilter('product_id', productIds)
-            .order('is_primary', ascending: false);
         final pendingPaths = <String, String>{};
-        for (final row in rows as List) {
-          final productId = row['product_id'] as String;
-          final path = row['storage_path'] as String?;
-          if (path != null && path.isNotEmpty) {
-            pendingPaths.putIfAbsent(productId, () => path);
+        const chunkSize = 50;
+        for (var i = 0; i < productIds.length; i += chunkSize) {
+          final chunk = productIds.sublist(
+            i,
+            i + chunkSize > productIds.length
+                ? productIds.length
+                : i + chunkSize,
+          );
+          final rows = await sb
+              .from('product_media')
+              .select('product_id, storage_path, is_primary')
+              .eq('business_id', businessId)
+              .inFilter('product_id', chunk)
+              .order('is_primary', ascending: false)
+              .limit(500);
+          for (final row in rows as List) {
+            final productId = row['product_id'] as String;
+            final path = row['storage_path'] as String?;
+            if (path != null && path.isNotEmpty) {
+              pendingPaths.putIfAbsent(productId, () => path);
+            }
           }
         }
         if (pendingPaths.isNotEmpty) {

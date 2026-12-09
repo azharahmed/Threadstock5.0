@@ -178,20 +178,24 @@ class PurchasingRepository {
     }
 
     try {
-      final response = await sb
-          .from('purchase_orders')
-          .select(
-            'id, po_number, status, supplier_id, created_at, expected_delivery_date, total_amount_cents, notes, reference, created_by, '
-            'suppliers:supplier_id(id, name), locations:destination_location_id(id, name), '
-            'profiles:created_by(id, full_name), '
-            'lines:purchase_order_lines(id, product_id, variant_id, product_name, sku, quantity, received_quantity, unit_cost_cents, total_cost_cents)',
-          )
-          .eq('business_id', businessId)
-          .order('created_at', ascending: false);
+      final response = await SupabasePagination.fetchAllPaged(
+        (from, to) => sb
+            .from('purchase_orders')
+            .select(
+              'id, po_number, status, supplier_id, created_at, expected_delivery_date, total_amount_cents, notes, reference, created_by, '
+              'suppliers:supplier_id(id, name), locations:destination_location_id(id, name), '
+              'profiles:created_by(id, full_name), '
+              'lines:purchase_order_lines(id, product_id, variant_id, product_name, sku, quantity, received_quantity, unit_cost_cents, total_cost_cents)',
+            )
+            .eq('business_id', businessId)
+            .order('created_at', ascending: false)
+            .order('id')
+            .range(from, to),
+        tag: 'PurchasingRepository',
+        entity: 'purchase_orders',
+      );
 
-      return (response as List)
-          .map((row) => Map<String, dynamic>.from(row as Map))
-          .toList();
+      return response;
     } catch (e) {
       AppLogger.warn('PurchasingRepository', 'getPurchaseOrders error: $e');
       return [];
@@ -469,15 +473,26 @@ class PurchasingRepository {
       final mediaByProduct = <String, List<ProductImageItem>>{};
       if (productIds.isNotEmpty) {
         try {
-          final mRows = await sb
-              .from('product_media')
-              .select(
-                'id, product_id, storage_path, is_primary, sort_order, color_option_value_id',
-              )
-              .inFilter('product_id', productIds.toList());
-          final mRowsList = (mRows as List)
-              .map((m) => Map<String, dynamic>.from(m as Map))
-              .toList();
+          final idList = productIds.toList();
+          final mRowsList = <Map<String, dynamic>>[];
+          const chunkSize = 50;
+          for (var i = 0; i < idList.length; i += chunkSize) {
+            final chunk = idList.sublist(
+              i,
+              i + chunkSize > idList.length ? idList.length : i + chunkSize,
+            );
+            final mRows = await sb
+                .from('product_media')
+                .select(
+                  'id, product_id, storage_path, is_primary, sort_order, color_option_value_id',
+                )
+                .inFilter('product_id', chunk)
+                .order('is_primary', ascending: false)
+                .limit(500);
+            for (final m in mRows as List) {
+              mRowsList.add(Map<String, dynamic>.from(m as Map));
+            }
+          }
           final pathsToSign = <String>[];
           for (final m in mRowsList) {
             final sp = m['storage_path']?.toString();
@@ -822,40 +837,44 @@ class PurchasingRepository {
       AppLogger.debug('PurchasingDiagnostics', 'Current business ID: $resolvedBusinessId');
       AppLogger.debug('PurchasingDiagnostics', 'Destination location ID: $destinationLocationId');
 
-      // 1. Fetch products and stock-bearing variants with color-aware media
-      final prodRows = await sb
-          .from('products')
-          .select('''
-            id,
-            name,
-            supplier_id,
-            status,
-            product_variants (
+      // 1. Fetch products and stock-bearing variants with color-aware media (paged)
+      final rawProducts = await SupabasePagination.fetchAllPaged(
+        (from, to) => sb
+            .from('products')
+            .select('''
               id,
-              product_id,
-              sku,
-              barcode,
-              color,
-              color_option_value_id,
-              size,
-              material,
-              cost_price_cents,
-              retail_price_cents,
-              status
-            ),
-            product_media (
-              id,
-              storage_path,
-              is_primary,
-              sort_order,
-              color_option_value_id
-            )
-          ''')
-          .eq('business_id', resolvedBusinessId)
-          .neq('status', 'archived')
-          .order('name');
-
-      final rawProducts = prodRows as List;
+              name,
+              supplier_id,
+              status,
+              product_variants (
+                id,
+                product_id,
+                sku,
+                barcode,
+                color,
+                color_option_value_id,
+                size,
+                material,
+                cost_price_cents,
+                retail_price_cents,
+                status
+              ),
+              product_media (
+                id,
+                storage_path,
+                is_primary,
+                sort_order,
+                color_option_value_id
+              )
+            ''')
+            .eq('business_id', resolvedBusinessId)
+            .neq('status', 'archived')
+            .order('name')
+            .order('id')
+            .range(from, to),
+        tag: 'PurchasingRepository',
+        entity: 'products',
+      );
       int rawVariantsCount = 0;
       for (final p in rawProducts) {
         final vList = (p['product_variants'] as List? ?? []);
@@ -867,11 +886,17 @@ class PurchasingRepository {
       // 2. Fetch suppliers mapping safely (isolated query, no fragile joins)
       final Map<String, String> supplierMap = {};
       try {
-        final suppRows = await sb
-            .from('suppliers')
-            .select('id, name')
-            .eq('business_id', resolvedBusinessId);
-        for (final s in (suppRows as List)) {
+        final suppRows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('suppliers')
+              .select('id, name')
+              .eq('business_id', resolvedBusinessId)
+              .order('id')
+              .range(from, to),
+          tag: 'PurchasingRepository',
+          entity: 'suppliers',
+        );
+        for (final s in suppRows) {
           final sid = s['id'] as String?;
           final sname = s['name'] as String?;
           if (sid != null && sname != null) {
@@ -913,8 +938,7 @@ class PurchasingRepository {
       int productsAfterStatusFilter = 0;
 
       final purchasableMediaPaths = <String>[];
-      for (final p in rawProducts) {
-        final pMap = p as Map<String, dynamic>;
+      for (final pMap in rawProducts) {
         if ((pMap['status'] as String? ?? 'active') == 'archived') continue;
         for (final m in (pMap['product_media'] as List? ?? [])) {
           final sp = (m as Map)['storage_path'] as String?;
@@ -928,8 +952,7 @@ class PurchasingRepository {
               storagePaths: purchasableMediaPaths,
             );
 
-      for (final p in rawProducts) {
-        final pMap = p as Map<String, dynamic>;
+      for (final pMap in rawProducts) {
         final prodId = pMap['id'] as String;
         final prodName = pMap['name'] as String? ?? 'Product';
         final prodStatus = pMap['status'] as String? ?? 'active';

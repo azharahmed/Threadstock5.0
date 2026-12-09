@@ -87,16 +87,20 @@ class InventoryRepository {
     List<Product> products = preloadedProducts ?? [];
 
     if (sb != null && sb.auth.currentUser != null) {
-      // 1. Fetch products if not supplied
+      // 1. Fetch products if not supplied (paged to avoid PostgREST max-rows truncation)
       if (products.isEmpty) {
-        final prodRows = await sb
-            .from('products')
-            .select()
-            .eq('business_id', resolvedBusinessId)
-            .order('created_at', ascending: false);
-        products = (prodRows as List)
-            .map((r) => Product.fromJson(r as Map<String, dynamic>))
-            .toList();
+        final prodRows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('products')
+              .select()
+              .eq('business_id', resolvedBusinessId)
+              .order('created_at', ascending: false)
+              .order('id')
+              .range(from, to),
+          tag: 'InventoryRepository',
+          entity: 'products',
+        );
+        products = prodRows.map(Product.fromJson).toList();
       }
 
       if (products.isEmpty) {

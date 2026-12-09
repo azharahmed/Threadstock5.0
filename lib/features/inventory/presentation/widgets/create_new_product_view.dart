@@ -374,31 +374,37 @@ class _CreateNewProductViewState extends State<CreateNewProductView> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Left Column
+                        // Left Column (isolated repaint layer)
                         Expanded(
                           flex: 60,
-                          child: Column(
-                            children: [
-                              _buildProductInfoCard(),
-                              const SizedBox(height: 20),
-                              _buildSupplierTaxCard(),
-                              const SizedBox(height: 20),
-                              _buildVariantsConfigurationCard(),
-                            ],
+                          child: RepaintBoundary(
+                            child: Column(
+                              children: [
+                                _buildProductInfoCard(),
+                                const SizedBox(height: 20),
+                                _buildSupplierTaxCard(),
+                                const SizedBox(height: 20),
+                                RepaintBoundary(
+                                  child: _buildVariantsConfigurationCard(),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 20),
-                        // Right Column
+                        // Right Column (isolated repaint layer)
                         Expanded(
                           flex: 40,
-                          child: Column(
-                            children: [
-                              _buildProductImageryCard(),
-                              const SizedBox(height: 20),
-                              _buildInventorySettingsCard(),
-                              const SizedBox(height: 20),
-                              _buildSummaryCard(),
-                            ],
+                          child: RepaintBoundary(
+                            child: Column(
+                              children: [
+                                _buildProductImageryCard(),
+                                const SizedBox(height: 20),
+                                _buildInventorySettingsCard(),
+                                const SizedBox(height: 20),
+                                _buildSummaryCard(),
+                              ],
+                            ),
                           ),
                         ),
                       ],

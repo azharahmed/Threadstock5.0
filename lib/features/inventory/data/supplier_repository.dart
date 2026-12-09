@@ -6,6 +6,7 @@ import '../domain/models/supplier.dart';
 import '../domain/models/supplier_summary.dart';
 import '../../purchasing/data/purchasing_repository.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 
 class SupplierRepository {
   final SupabaseClient? client;
@@ -97,15 +98,19 @@ class SupplierRepository {
     }
 
     try {
-      final response = await sb
-          .from('suppliers')
-          .select()
-          .eq('business_id', resolvedBusinessId)
-          .order('name', ascending: true);
+      final response = await SupabasePagination.fetchAllPaged(
+        (from, to) => sb
+            .from('suppliers')
+            .select()
+            .eq('business_id', resolvedBusinessId)
+            .order('name', ascending: true)
+            .order('id')
+            .range(from, to),
+        tag: 'SupplierRepository',
+        entity: 'suppliers',
+      );
 
-      final remoteList = (response as List)
-          .map((row) => Supplier.fromJson(row as Map<String, dynamic>))
-          .toList();
+      final remoteList = response.map(Supplier.fromJson).toList();
       _localFallbackSuppliersByBusiness[resolvedBusinessId] = remoteList;
       return remoteList;
     } catch (e) {
