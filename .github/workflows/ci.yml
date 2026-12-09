@@ -85,7 +85,15 @@ jobs:
         run: flutter analyze --no-pub --fatal-infos --fatal-warnings lib test integration_test tool
 
       - name: Run full hermetic test suite
-        run: flutter test --no-pub --exclude-tags live_local_docker
+        run: |
+          set -euo pipefail
+          if ! flutter test --no-pub --exclude-tags live_local_docker --reporter expanded > /tmp/flutter_test.log 2>&1; then
+            tail -n 120 /tmp/flutter_test.log
+            FAIL_SUMMARY=$(grep -E '\[E\]|Some tests failed|Failing tests:' /tmp/flutter_test.log | tail -n 20 | tr '\n' ' ')
+            echo "::error::Hermetic test failures: $FAIL_SUMMARY"
+            exit 1
+          fi
+          tail -n 20 /tmp/flutter_test.log
 
   supabase-migration-replay-and-rls:
     name: Clean DB Migration Replay & RLS Isolation Tests
@@ -99,11 +107,27 @@ jobs:
         with:
           version: '2.101.0'
 
-      - name: Start ephemeral CI Supabase PostgreSQL & replay all migrations
+      - name: Start ephemeral CI Supabase PostgreSQL
         run: |
           set -euo pipefail
-          supabase start --exclude studio,imgproxy,inbucket,edge-runtime,analytics,vector
-          supabase db reset --no-seed
+          if ! supabase start --exclude studio,imgproxy,inbucket,edge-runtime,analytics,vector,kong,meta,realtime,rest > /tmp/sb_start.log 2>&1; then
+            cat /tmp/sb_start.log
+            ERR_TAIL=$(tail -n 20 /tmp/sb_start.log | tr '\n' ' ')
+            echo "::error::supabase start failed: $ERR_TAIL"
+            exit 1
+          fi
+          cat /tmp/sb_start.log
+
+      - name: Replay all migrations cleanly (supabase db reset --no-seed)
+        run: |
+          set -euo pipefail
+          if ! supabase db reset --no-seed > /tmp/sb_reset.log 2>&1; then
+            cat /tmp/sb_reset.log
+            ERR_TAIL=$(tail -n 20 /tmp/sb_reset.log | tr '\n' ' ')
+            echo "::error::supabase db reset failed: $ERR_TAIL"
+            exit 1
+          fi
+          cat /tmp/sb_reset.log
 
       - name: Verify RLS, immutable search_path, ACLs, and Realtime publication
         run: |
