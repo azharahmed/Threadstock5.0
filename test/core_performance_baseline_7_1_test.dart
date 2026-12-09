@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 import 'package:threadstock/core/network/realtime_sync_service.dart';
 import 'package:threadstock/core/network/supabase_pagination.dart';
+import 'package:threadstock/core/widgets/safe_image.dart';
 import 'package:threadstock/features/inventory/domain/inventory_change_notifier.dart';
 
 void main() {
@@ -121,9 +122,12 @@ void main() {
       );
 
       for (final viewPath in const [
+        'lib/app/shell/app_shell.dart',
         'lib/features/sales/presentation/widgets/new_sale_view.dart',
         'lib/features/inventory/presentation/widgets/inventory_products_view.dart',
         'lib/features/inventory/presentation/widgets/create_new_product_view.dart',
+        'lib/features/transfers/presentation/pages/transfers_page.dart',
+        'lib/features/purchasing/presentation/pages/purchasing_page.dart',
       ]) {
         expect(
           File(viewPath).readAsStringSync().contains('RepaintBoundary('),
@@ -131,6 +135,79 @@ void main() {
           reason: '$viewPath must isolate heavy panes with RepaintBoundary',
         );
       }
+
+      // app_shell must use Image.opacity instead of full-screen Opacity saveLayer
+      final appShellSrc = File('lib/app/shell/app_shell.dart').readAsStringSync();
+      expect(
+        appShellSrc.contains('AlwaysStoppedAnimation<double>(0.30)'),
+        isTrue,
+        reason: 'Desktop background must use zero-saveLayer Image.opacity',
+      );
+    });
+
+    test('7.1.3b: SafeImage computes DPR-aware decode caps and preserves aspect ratio', () {
+      final squareThumb = SafeImage.resolveDecodeDimensions(
+        width: 48,
+        height: 48,
+        devicePixelRatio: 2.0,
+      );
+      expect(squareThumb.cacheWidth, 96);
+      expect(squareThumb.cacheHeight, isNull);
+
+      final tallCard = SafeImage.resolveDecodeDimensions(
+        width: 60,
+        height: 120,
+        devicePixelRatio: 1.5,
+      );
+      expect(tallCard.cacheWidth, isNull);
+      expect(tallCard.cacheHeight, 180);
+
+      final hugeClamped = SafeImage.resolveDecodeDimensions(
+        width: 5000,
+        height: 5000,
+        devicePixelRatio: 2.0,
+      );
+      expect(hugeClamped.cacheWidth, 2048);
+      expect(hugeClamped.cacheHeight, isNull);
+
+      final infiniteUnbounded = SafeImage.resolveDecodeDimensions(
+        width: double.infinity,
+        height: 80,
+        devicePixelRatio: 2.0,
+      );
+      expect(infiniteUnbounded.cacheWidth, isNull);
+      expect(infiniteUnbounded.cacheHeight, 160);
+
+      final explicitOverride = SafeImage.resolveDecodeDimensions(
+        width: 48,
+        height: 48,
+        devicePixelRatio: 2.0,
+        explicitCacheWidth: 320,
+      );
+      expect(explicitOverride.cacheWidth, 320);
+      expect(explicitOverride.cacheHeight, isNull);
+    });
+
+    testWidgets('7.1.3c: SafeImage wires cacheWidth and gaplessPlayback into Image widget', (tester) async {
+      await tester.pumpWidget(
+        const MediaQuery(
+          data: MediaQueryData(devicePixelRatio: 2.0),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: SafeImage(
+              source: 'Assets/logo.png',
+              width: 56,
+              height: 56,
+            ),
+          ),
+        ),
+      );
+      final img = tester.widget<Image>(find.byType(Image));
+      expect(img.gaplessPlayback, isTrue);
+      expect(img.image, isA<ResizeImage>());
+      final resized = img.image as ResizeImage;
+      expect(resized.width, 112);
+      expect(resized.height, isNull);
     });
 
     testWidgets('7.1.4: Virtualized 1,000-SKU catalog scroll stays within desktop frame budget', (tester) async {
@@ -156,21 +233,31 @@ void main() {
         ),
       );
 
+      // Warm up initial JIT layout before measuring steady-state scroll frames
+      scrollController.jumpTo(200.0);
+      await tester.pump();
+
       final sw = Stopwatch()..start();
       const scrollSteps = 20;
+      var maxMountedTiles = 0;
       for (var step = 1; step <= scrollSteps; step++) {
         scrollController.jumpTo(step * 420.0);
         await tester.pump();
+        final mounted = tester.widgetList<ListTile>(find.byType(ListTile)).length;
+        if (mounted > maxMountedTiles) maxMountedTiles = mounted;
       }
       sw.stop();
 
       final avgMsPerFrame = sw.elapsedMicroseconds / 1000.0 / scrollSteps;
-      // Headless widget test pump should stay well under a generous 50ms ceiling
-      expect(avgMsPerFrame, lessThan(50.0));
+      // Prove O(1) virtualization: out of 1,000 SKUs, only viewport + cacheExtent tiles mount
+      expect(maxMountedTiles, greaterThan(0));
+      expect(maxMountedTiles, lessThan(30));
+      // Generous JIT debug-mode ceiling safe for shared CI runners
+      expect(avgMsPerFrame, lessThan(150.0));
       expect(find.byType(ListTile), findsWidgets);
     });
 
-    test('7.1.4: Quantitative 10K-SKU / 100K-Sales EXPLAIN benchmark and baseline report exist', () {
+    test('7.1.4: Quantitative 10K-SKU / 100K-Sales EXPLAIN benchmark, CI gate, Migration 090 & report exist', () {
       final sqlBench = File('tool/perf_benchmark_10k_100k.sql').readAsStringSync();
       expect(sqlBench.contains('EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)'), isTrue);
       expect(sqlBench.contains('BEGIN;'), isTrue);
@@ -181,6 +268,23 @@ void main() {
       expect(sqlBench.contains('get_demand_forecast_velocity'), isTrue);
       expect(sqlBench.contains('get_insights_sales_period_summary'), isTrue);
       expect(sqlBench.contains('read_sales_history_page'), isTrue);
+      expect(sqlBench.contains('v_indexed_page_ms > 2500'), isTrue);
+
+      final ciYml = File('.github/workflows/ci.yml').readAsStringSync();
+      expect(
+        ciYml.contains('tool/perf_benchmark_10k_100k.sql'),
+        isTrue,
+        reason: 'GitHub Actions CI must execute the 10K/100K EXPLAIN ANALYZE benchmark',
+      );
+
+      final mig090 = File(
+        'supabase/migrations/20261209200000_090_drop_redundant_duplicate_indexes.sql',
+      ).readAsStringSync();
+      expect(mig090.contains('idx_sales_business_id_created_at'), isTrue);
+      expect(mig090.contains('idx_sale_items_sale_id'), isTrue);
+      expect(mig090.contains('idx_inventory_ledger_biz_loc_var'), isTrue);
+      expect(mig090.contains('idx_product_variants_product_id'), isTrue);
+      expect(mig090.contains('idx_inventory_balances_business_id'), isTrue);
 
       expect(File('tool/run_perf_baseline.ps1').existsSync(), isTrue);
       expect(

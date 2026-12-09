@@ -1170,8 +1170,8 @@ class AppShellState extends State<AppShell> {
             Scaffold(
               body: Row(
           children: [
-            // Left ThreadStock Desktop Sidebar
-            _buildSidebar(),
+            // Left ThreadStock Desktop Sidebar (isolated raster layer)
+            RepaintBoundary(child: _buildSidebar()),
 
             // Main Workspace Area with Background Texture
             Expanded(
@@ -1180,12 +1180,15 @@ class AppShellState extends State<AppShell> {
                 child: Stack(
                   children: [
                     // Atmospheric Silk & Sunlight Background (30% Opacity)
+                    // Uses Image.opacity instead of Opacity widget to avoid
+                    // full-screen GPU saveLayer allocations on every repaint.
                     Positioned.fill(
-                      child: Opacity(
-                        opacity: 0.30,
+                      child: RepaintBoundary(
                         child: Image.asset(
                           'Assets/Desktop_Background.png',
                           fit: BoxFit.cover,
+                          opacity: const AlwaysStoppedAnimation<double>(0.30),
+                          filterQuality: FilterQuality.low,
                         ),
                       ),
                     ),
@@ -1194,13 +1197,17 @@ class AppShellState extends State<AppShell> {
                     Column(
                       children: [
                         // Top Navigation Bar
-                        _buildTopBar(),
+                        RepaintBoundary(child: _buildTopBar()),
 
                         // Active View with Activity Drawer overlay
                         Expanded(
                           child: Stack(
                             children: [
-                              Positioned.fill(child: _buildActivePage()),
+                              Positioned.fill(
+                                child: RepaintBoundary(
+                                  child: _buildActivePage(),
+                                ),
+                              ),
 
                               // Quick Search Shortcut Coachmark (auto-dismissing, non-blocking)
                               if (_showSearchShortcutCoachmark &&

@@ -823,21 +823,25 @@ class _TransfersPageState extends State<TransfersPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           // Left: Stock Transfers Main Section
-                          Expanded(child: _buildTableCard()),
+                          Expanded(
+                            child: RepaintBoundary(child: _buildTableCard()),
+                          ),
                           const SizedBox(width: 20),
 
                           // Right: AI Auto-Replenishment + Transfer Details
                           SizedBox(
                             width: 360,
-                            child: Column(
-                              children: [
-                                if (!_isAiCardDismissed) ...[
-                                  _buildAiAutoReplenishmentCard(),
-                                  const SizedBox(height: 20),
+                            child: RepaintBoundary(
+                              child: Column(
+                                children: [
+                                  if (!_isAiCardDismissed) ...[
+                                    _buildAiAutoReplenishmentCard(),
+                                    const SizedBox(height: 20),
+                                  ],
+                                  if (selectedTransfer != null)
+                                    _buildTransferDetailsCard(selectedTransfer),
                                 ],
-                                if (selectedTransfer != null)
-                                  _buildTransferDetailsCard(selectedTransfer),
-                              ],
+                              ),
                             ),
                           ),
                         ],
@@ -848,14 +852,18 @@ class _TransfersPageState extends State<TransfersPage> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildTableCard(),
+                        RepaintBoundary(child: _buildTableCard()),
                         const SizedBox(height: 24),
                         if (!_isAiCardDismissed) ...[
-                          _buildAiAutoReplenishmentCard(),
+                          RepaintBoundary(
+                            child: _buildAiAutoReplenishmentCard(),
+                          ),
                           const SizedBox(height: 20),
                         ],
                         if (selectedTransfer != null)
-                          _buildTransferDetailsCard(selectedTransfer),
+                          RepaintBoundary(
+                            child: _buildTransferDetailsCard(selectedTransfer),
+                          ),
                       ],
                     );
                   },

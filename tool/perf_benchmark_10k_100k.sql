@@ -39,6 +39,10 @@ BEGIN
         v_biz_id, v_user_id, 'Benchmark Atelier 10K-100K', 'boutique', 'IN', 'INR', '2-5'
     );
 
+    INSERT INTO public.memberships (business_id, user_id, status)
+    VALUES (v_biz_id, v_user_id, 'active')
+    ON CONFLICT DO NOTHING;
+
     INSERT INTO public.locations (id, business_id, name, location_type, status) VALUES
         (v_loc1, v_biz_id, 'Bench Flagship', 'warehouse', 'active'),
         (v_loc2, v_biz_id, 'Bench Depot', 'warehouse', 'active'),
@@ -295,5 +299,33 @@ SELECT query_name, round(plan_ms, 2) AS plan_ms, round(exec_ms, 2) AS exec_ms,
        shared_hit, shared_read, actual_rows, plan_summary
 FROM _bench_results
 ORDER BY query_name;
+
+-- Automated CI regression gate: ensure all 7 scale queries returned real rows
+-- and indexed paginated sales queries stay well below latency ceilings.
+DO $$
+DECLARE
+    v_total integer;
+    v_empty integer;
+    v_indexed_page_ms numeric;
+BEGIN
+    SELECT count(*), count(*) FILTER (WHERE actual_rows <= 0)
+      INTO v_total, v_empty
+      FROM _bench_results;
+
+    IF v_total <> 7 THEN
+        RAISE EXCEPTION 'Expected 7 benchmark query results, found %', v_total;
+    END IF;
+    IF v_empty > 0 THEN
+        RAISE EXCEPTION 'Found % benchmark queries returning 0 rows (possible RLS/seed regression)', v_empty;
+    END IF;
+
+    SELECT exec_ms INTO v_indexed_page_ms
+      FROM _bench_results
+     WHERE query_name LIKE '7. Indexed sales page%';
+
+    IF v_indexed_page_ms > 2500 THEN
+        RAISE EXCEPTION 'Indexed sales page regressed above 2500ms budget: % ms', v_indexed_page_ms;
+    END IF;
+END $$;
 
 ROLLBACK;

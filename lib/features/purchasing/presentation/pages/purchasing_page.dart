@@ -839,13 +839,15 @@ class _PurchasingPageState extends State<PurchasingPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Left: Table Card
-                        Expanded(child: _buildTableCard()),
+                        Expanded(child: RepaintBoundary(child: _buildTableCard())),
                         const SizedBox(width: 18),
 
                         // Right: PO Detail Panel (360 px width)
                         SizedBox(
                           width: 360,
-                          child: _buildDetailPanel(selectedPo),
+                          child: RepaintBoundary(
+                            child: _buildDetailPanel(selectedPo),
+                          ),
                         ),
                       ],
                     );
@@ -853,10 +855,10 @@ class _PurchasingPageState extends State<PurchasingPage> {
 
                   return Column(
                     children: [
-                      _buildTableCard(),
+                      RepaintBoundary(child: _buildTableCard()),
                       if (selectedPo != null) ...[
                         const SizedBox(height: 20),
-                        _buildDetailPanel(selectedPo),
+                        RepaintBoundary(child: _buildDetailPanel(selectedPo)),
                       ],
                     ],
                   );
