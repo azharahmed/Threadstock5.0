@@ -273,8 +273,8 @@ void main() {
       expect(find.text('Safari on iOS'), findsOneWidget);
       // Exactly 1 'This device' badge
       expect(find.text('This device'), findsOneWidget);
-      // Other session has disabled 'Sign out (Unavailable)' button
-      expect(find.text('Sign out (Unavailable)'), findsOneWidget);
+      // Other session has live 'Sign out' button backed by revoke_user_session RPC
+      expect(find.text('Sign out'), findsOneWidget);
 
       // Top action 'Sign out of all other sessions' is available
       expect(find.text('Sign out of all other sessions'), findsOneWidget);
@@ -316,11 +316,13 @@ void main() {
     });
 
     testWidgets(
-      'individual remote session sign out is honestly disabled; direct call throws UnsupportedError',
+      'individual remote session sign out invokes revoke_user_session and removes only that session; falls back to UnsupportedError when unconfigured',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
+        ProfilePage.skipSignOutConfirmation = true;
+        addTearDown(ProfilePage.resetForTesting);
 
         final currentSession = UserSession(
           sessionId: 'session-curr',
@@ -338,26 +340,31 @@ void main() {
           isCurrentSession: false,
         );
 
-        UserSessionService.testSessionLoader = () => [currentSession, otherSession];
+        final sessions = <UserSession>[currentSession, otherSession];
+        final revokedIds = <String>[];
+        UserSessionService.testSessionLoader = () => List.of(sessions);
+        UserSessionService.testSignOutSession = (sessionId) async {
+          revokedIds.add(sessionId);
+          sessions.removeWhere((s) => s.sessionId == sessionId);
+        };
 
         await tester.pumpWidget(const MaterialApp(home: ProfilePage()));
         await tester.pumpAndSettle();
 
         expect(find.text('Safari on iOS'), findsOneWidget);
-        expect(find.text('Sign out (Unavailable)'), findsOneWidget);
+        expect(find.text('Sign out'), findsOneWidget);
 
-        // Tooltip explains why individual session sign out is unavailable
-        final tooltip = tester.widget<Tooltip>(
-          find.byWidgetPredicate(
-            (w) =>
-                w is Tooltip &&
-                w.message ==
-                    'Individual device sign-out is unavailable. Use "Sign out of all other sessions" above to revoke remote sessions.',
-          ),
-        );
-        expect(tooltip, isNotNull);
+        // Tap per-session Sign out button
+        await tester.ensureVisible(find.text('Sign out'));
+        await tester.tap(find.text('Sign out'));
+        await tester.pumpAndSettle();
 
-        // Direct programmatic call to revoke remote session throws UnsupportedError
+        expect(revokedIds, ['session-other']);
+        expect(find.text('Safari on iOS'), findsNothing);
+        expect(find.text('Chrome on macOS'), findsOneWidget);
+
+        // Direct programmatic call without backend/test hook still throws UnsupportedError
+        UserSessionService.testSignOutSession = null;
         expect(
           UserSessionService.instance.signOutSession('session-other'),
           throwsA(isA<UnsupportedError>()),

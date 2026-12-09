@@ -2,7 +2,7 @@
 
 **Verified:** 2026-12-09  
 **Hosted Supabase Project:** `Threadstock5.0` (`ahxyembxddwdtvvkdjeh`, `ap-south-1`, PostgreSQL 17.11)  
-**Migrations Synced:** `72/72` (`001` through `088`)
+**Migrations Synced:** `73/73` (`001` through `089`)
 
 ---
 
@@ -10,7 +10,7 @@
 
 | Resource Type | In Migrations (`supabase/migrations/`) | Used by Flutter `lib/` | Verified Health Status |
 | :--- | :---: | :---: | :--- |
-| **Public Tables** | **57** (56 baseline + `edge_function_rate_limits` in `088`; hosted DB has 1 legacy extra table `stock_transfer_items` pending explicit drop confirmation) | **38** direct `.from()` + **5** embedded joins + **14** RPC-only / dormant | **0 missing tables** called by app; **100% RLS enabled** (`57/57`); **0 unbounded `.select()` queries** across all 38 app-queried tables. |
+| **Public Tables** | **57** (56 baseline + `edge_function_rate_limits` in `088`; legacy unused `stock_transfer_items` dropped in Migration `089` after verifying 0 rows) | **38** direct `.from()` + **5** embedded joins + **14** RPC-only / dormant | **0 missing tables** called by app; **57/57 exact match** between migrations and hosted DB; **100% RLS enabled** (`57/57`); **0 unbounded `.select()` queries** across all 38 app-queried tables. |
 | **Database Views** | **2** (`sale_reporting_events`, `sale_reporting_transactions`) | **0** direct `.from()` calls in `lib/`; accessed exclusively via reporting RPCs | Properly restricted behind RPCs (live anon GET returns `401 / 42501 permission denied`). |
 | **PostgreSQL RPCs** | **133** functions | **40** called via `.rpc()` / `callRpc()` | **40/40 verified in migrations & live on hosted DB** (including `get_user_sessions`, `revoke_user_session`, `get_location_inventory_totals`, `get_inventory_product_aggregates`, `get_stock_ageing_ledger_anchors`, and `check_and_increment_edge_rate_limit`). |
 | **Storage Buckets** | **1** (`product-media`, `public = false`, `10 MB` limit, `image/jpeg`, `image/png`, `image/webp`) | **1** (`product-media` via `SignedMediaUrlService` + `ProductMediaRepository`) | **Private & hardened** (Migrations `086` & `088`); UUID v4 tenant-prefixed paths + short-lived signed URLs + cache cleared on sign-out. |
@@ -30,7 +30,7 @@
 - **`product_attribute_values`:** Verified created in Migration `027` and RLS-hardened in Migration `080`; not yet written by `save_or_publish_product` (reserved for Phase 2 structured product attributes).
 - **`purchase_orders`, `purchase_order_receipts`, `stock_count_lines`, `stock_transfer_recoveries`:** Migration `080` PO location hardening applied live on hosted PG 17.11; all table selects bounded.
 - **`tax_rule_audit_events`, `tax_rule_review_queue`, `tax_rule_versions`, `tax_source_documents`, `tax_source_registry`:** RLS enabled with zero permissive client policies (default-deny to `anon` and `authenticated`; `service_role` only).
-- **Legacy Extra Table on Hosted DB (`public.stock_transfer_items`):** Zero references in `lib/` or `supabase/migrations/`. Preserved intentionally pending explicit owner confirmation before any destructive `DROP TABLE`.
+- **Legacy Extra Table Removed (`public.stock_transfer_items`):** Verified `0` references in `lib/` and `supabase/migrations/` and `0` rows on hosted `Threadstock5.0`, then dropped cleanly via guarded Migration `089` (`DROP TABLE public.stock_transfer_items RESTRICT` with row-count guard). Hosted DB now matches migrations **`57/57`**.
 
 ---
 

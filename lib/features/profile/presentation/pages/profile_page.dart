@@ -70,6 +70,7 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _isLoadingSessions = true;
   String? _sessionsError;
   bool _isSigningOutOtherSessions = false;
+  final Set<String> _revokingSessionIds = <String>{};
 
   @override
   void initState() {
@@ -124,6 +125,7 @@ class _ProfilePageState extends State<ProfilePage> {
         _isSavingProfile = false;
         _isUpdatingPassword = false;
         _isSigningOutOtherSessions = false;
+        _revokingSessionIds.clear();
         _profileError = null;
         _activeSessions = [];
         _isLoadingSessions = false;
@@ -428,6 +430,101 @@ class _ProfilePageState extends State<ProfilePage> {
         _isLoadingSessions = false;
       });
     }
+  }
+
+  Future<void> _handleSignOutSession(UserSession session) async {
+    if (_revokingSessionIds.contains(session.sessionId) ||
+        _isSigningOutOtherSessions) {
+      return;
+    }
+
+    if (!ProfilePage.skipSignOutConfirmation) {
+      final confirmed = await _showSingleSessionSignOutConfirmationDialog(
+        session,
+      );
+      if (confirmed != true) return;
+    }
+
+    final currentUserId = AuthService.instance.currentUser?.id;
+    setState(() => _revokingSessionIds.add(session.sessionId));
+
+    try {
+      await _sessionService.signOutSession(session.sessionId);
+      if (!mounted) return;
+      if (AuthService.instance.currentUser?.id != currentUserId) return;
+      _showSuccessSnackbar('Signed out ${session.safeDeviceLabel}.');
+      await _loadActiveSessions();
+    } on UnsupportedError catch (_) {
+      if (!mounted) return;
+      if (AuthService.instance.currentUser?.id != currentUserId) return;
+      _showErrorSnackbar(
+        'Individual device sign-out is unavailable on this server. Use "Sign out of all other sessions" instead.',
+      );
+    } catch (error, stackTrace) {
+      AppLogger.warn(
+        'ProfilePage',
+        'Failed to sign out individual session',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) return;
+      if (AuthService.instance.currentUser?.id != currentUserId) return;
+      _showErrorSnackbar('Failed to sign out ${session.safeDeviceLabel}.');
+    } finally {
+      if (mounted) {
+        setState(() => _revokingSessionIds.remove(session.sessionId));
+      }
+    }
+  }
+
+  Future<bool?> _showSingleSessionSignOutConfirmationDialog(
+    UserSession session,
+  ) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text(
+          'Sign out ${session.safeDeviceLabel}?',
+          style: GoogleFonts.inter(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF181513),
+          ),
+        ),
+        content: Text(
+          'This will immediately revoke the active session on ${session.safeDeviceLabel}. Your current session will remain active.',
+          style: GoogleFonts.inter(
+            fontSize: 13.5,
+            color: const Color(0xFF5E574E),
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF6B7280),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFB33A2B),
+            ),
+            child: Text(
+              'Sign out',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _handleSignOutAllOtherSessions() async {
@@ -1342,7 +1439,7 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Active session for this device is verified via Supabase Auth. Complete remote multi-device session listing and individual revocation require server-side session RPC support. Revoking all other sessions invalidates their refresh tokens on Supabase Auth.',
+            'Active sessions are verified via Supabase Auth and server session RPCs. You can sign out an individual remote device below or revoke all other sessions at once.',
             style: GoogleFonts.inter(
               fontSize: 12.5,
               fontWeight: FontWeight.w400,
@@ -1541,28 +1638,51 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
             )
           else
-            Tooltip(
-              message:
-                  'Individual device sign-out is unavailable. Use "Sign out of all other sessions" above to revoke remote sessions.',
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3ECE1),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFE8DFD3)),
-                ),
-                child: Text(
-                  'Sign out (Unavailable)',
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF8A8275),
+            Builder(
+              builder: (context) {
+                final isRevoking = _revokingSessionIds.contains(
+                  session.sessionId,
+                );
+                return Tooltip(
+                  message: 'Sign out ${session.safeDeviceLabel}',
+                  child: OutlinedButton(
+                    key: ValueKey('sign_out_session_${session.sessionId}'),
+                    onPressed: (isRevoking || _isSigningOutOtherSessions)
+                        ? null
+                        : () => _handleSignOutSession(session),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFB33A2B),
+                      side: const BorderSide(color: Color(0xFFE8DFD3)),
+                      backgroundColor: const Color(0xFFFDF8F2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                    child: isRevoking
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xFFB33A2B),
+                            ),
+                          )
+                        : Text(
+                            'Sign out',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
         ],
       ),

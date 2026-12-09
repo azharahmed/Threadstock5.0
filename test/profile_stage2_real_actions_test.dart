@@ -762,11 +762,12 @@ void main() {
 
   group('STAGE 2 — REAL ACTIONS: ACTIVE SESSIONS', () {
     testWidgets(
-      '12. Multiple simultaneous sessions: remote sessions honestly disable individual sign-out with tooltip; direct call throws UnsupportedError',
+      '12. Multiple simultaneous sessions: remote sessions provide live individual Sign out backed by revoke_user_session; direct call without client throws UnsupportedError',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
+        ProfilePage.skipSignOutConfirmation = true;
 
         // 3 simultaneous sessions
         final currSession = UserSession(
@@ -794,7 +795,12 @@ void main() {
         );
 
         final sessions = [currSession, remoteIphone, remoteTablet];
-        UserSessionService.testSessionLoader = () => sessions;
+        final revokedIds = <String>[];
+        UserSessionService.testSessionLoader = () => List.of(sessions);
+        UserSessionService.testSignOutSession = (id) async {
+          revokedIds.add(id);
+          sessions.removeWhere((s) => s.sessionId == id);
+        };
 
         await tester.pumpWidget(buildTestApp());
         await tester.pumpAndSettle();
@@ -804,25 +810,28 @@ void main() {
         expect(find.text('This device'), findsOneWidget);
         expect(find.text('Current'), findsOneWidget);
 
-        // Remote sessions display disabled 'Sign out (Unavailable)'
+        // Remote sessions display live 'Sign out' buttons
         expect(find.text('Safari on iOS'), findsOneWidget);
         expect(find.text('Chrome on Android'), findsOneWidget);
-        expect(find.text('Sign out (Unavailable)'), findsNWidgets(2));
+        expect(find.text('Sign out'), findsNWidgets(2));
 
-        // Tooltip message explains why individual device sign-out is unavailable
-        final tooltip = tester.widget<Tooltip>(
-          find.byWidgetPredicate(
-            (w) =>
-                w is Tooltip &&
-                w.message ==
-                    'Individual device sign-out is unavailable. Use "Sign out of all other sessions" above to revoke remote sessions.',
-          ).first,
+        // Revoking one remote session removes only that session
+        final iphoneSignOut = find.byKey(
+          const ValueKey('sign_out_session_sess-remote-iphone'),
         );
-        expect(tooltip, isNotNull);
+        await tester.ensureVisible(iphoneSignOut);
+        await tester.tap(iphoneSignOut);
+        await tester.pumpAndSettle();
 
-        // Direct call to revoke a remote session throws UnsupportedError
+        expect(revokedIds, ['sess-remote-iphone']);
+        expect(find.text('Safari on iOS'), findsNothing);
+        expect(find.text('Chrome on Android'), findsOneWidget);
+        expect(find.text('Chrome on Windows'), findsOneWidget);
+
+        // Direct call to revoke a remote session without backend/test hook throws UnsupportedError
+        UserSessionService.testSignOutSession = null;
         expect(
-          UserSessionService.instance.signOutSession('sess-remote-iphone'),
+          UserSessionService.instance.signOutSession('sess-remote-tablet'),
           throwsA(isA<UnsupportedError>()),
         );
 

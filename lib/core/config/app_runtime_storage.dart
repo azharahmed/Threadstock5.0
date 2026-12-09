@@ -1,8 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Centralized OS-level runtime storage resolver for ThreadStock caches and
@@ -20,18 +18,23 @@ import 'package:threadstock/core/logging/app_logger.dart';
 ///   (`$XDG_CACHE_HOME/ThreadStock`, `$HOME/.local/share/ThreadStock`) and
 ///   system temp fallbacks when called synchronously before binding init.
 abstract final class AppRuntimeStorage {
-  @visibleForTesting
+  /// Test-only override to pin runtime storage to a temporary directory.
   static String? customDirectoryPathForTesting;
 
-  @visibleForTesting
+  /// Test-only override for the async application-support directory resolver.
   static Future<Directory> Function()? appSupportDirectoryResolverOverride;
 
   static Directory? _flutterTestIsolatedDir;
   static Directory? _initializedAppSupportDir;
 
   /// Resolves and caches the OS application support directory at startup via
-  /// `path_provider`. Safe to call multiple times and safe in headless tests.
-  static Future<Directory?> initialize() async {
+  /// [appSupportDirectoryResolver] (e.g. `path_provider`'s
+  /// `getApplicationSupportDirectory`, injected from `main.dart` so this class
+  /// stays pure-Dart VM compatible for cross-process CLI workers).
+  /// Safe to call multiple times and safe in headless tests.
+  static Future<Directory?> initialize({
+    Future<Directory> Function()? appSupportDirectoryResolver,
+  }) async {
     try {
       if (customDirectoryPathForTesting != null) {
         return resolveDirectory();
@@ -53,7 +56,10 @@ abstract final class AppRuntimeStorage {
       }
 
       final resolver =
-          appSupportDirectoryResolverOverride ?? getApplicationSupportDirectory;
+          appSupportDirectoryResolverOverride ?? appSupportDirectoryResolver;
+      if (resolver == null) {
+        return resolveDirectory();
+      }
       final supportDir = await resolver();
       final resolved =
           (Platform.isWindows || Platform.isLinux || Platform.isMacOS) &&
@@ -78,7 +84,7 @@ abstract final class AppRuntimeStorage {
     }
   }
 
-  @visibleForTesting
+  /// Resets test hooks and cached runtime directory state.
   static void resetForTesting() {
     customDirectoryPathForTesting = null;
     appSupportDirectoryResolverOverride = null;

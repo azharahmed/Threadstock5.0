@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'app/router/app_router.dart';
 import 'app/theme/app_theme.dart';
@@ -13,7 +14,10 @@ import 'core/navigation/navigation_guard.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppRuntimeStorage.initialize();
+  AppLogger.setConsolePrinter(debugPrint);
+  await AppRuntimeStorage.initialize(
+    appSupportDirectoryResolver: getApplicationSupportDirectory,
+  );
   NavigationGuard.initializeAuthRedirect();
 
   FlutterError.onError = (FlutterErrorDetails details) {

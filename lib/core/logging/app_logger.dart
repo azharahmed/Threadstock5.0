@@ -1,6 +1,6 @@
 import 'dart:collection';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'dart:developer' as developer;
 
 /// Log severity levels for ThreadStock structured telemetry and error reporting.
 enum AppLogLevel { debug, info, warn, error, fatal }
@@ -62,8 +62,10 @@ class AppLogger {
   AppLogger._();
 
   static const int _maxRingBufferEntries = 250;
+  static const bool _isReleaseMode = bool.fromEnvironment('dart.vm.product');
   static final ListQueue<AppLogRecord> _ringBuffer = ListQueue<AppLogRecord>();
   static CrashReporterSink? _crashReporter;
+  static void Function(String message)? _consolePrinter;
 
   static final RegExp _jwtPattern = RegExp(
     r'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}',
@@ -83,6 +85,12 @@ class AppLogger {
   /// Installs or clears an external [CrashReporterSink].
   static void setCrashReporter(CrashReporterSink? sink) {
     _crashReporter = sink;
+  }
+
+  /// Installs or clears a custom console printer (e.g. Flutter's `debugPrint`
+  /// wired from `main.dart`) while keeping [AppLogger] pure-Dart VM compatible.
+  static void setConsolePrinter(void Function(String message)? printer) {
+    _consolePrinter = printer;
   }
 
   /// Returns an unmodifiable snapshot of recent redacted diagnostic logs.
@@ -146,15 +154,24 @@ class AppLogger {
       _ringBuffer.removeFirst();
     }
 
-    if (!kReleaseMode) {
+    if (!_isReleaseMode) {
       if (level == AppLogLevel.error ||
           level == AppLogLevel.fatal ||
           level == AppLogLevel.warn) {
-        debugPrint(
-          '[${level.name.toUpperCase()}][$tag] ${record.message}'
-          '${record.error != null ? ' | error=${record.error}' : ''}'
-          '${record.context != null ? ' | ctx=${jsonEncode(record.context)}' : ''}',
-        );
+        final formatted =
+            '[${level.name.toUpperCase()}][$tag] ${record.message}'
+            '${record.error != null ? ' | error=${record.error}' : ''}'
+            '${record.context != null ? ' | ctx=${jsonEncode(record.context)}' : ''}';
+        final printer = _consolePrinter;
+        if (printer != null) {
+          printer(formatted);
+        } else {
+          developer.log(
+            formatted,
+            name: tag,
+            level: level == AppLogLevel.warn ? 900 : 1000,
+          );
+        }
       }
     }
 
@@ -268,7 +285,7 @@ class AppLogger {
   static String exportDiagnosticsJsonl() =>
       _ringBuffer.map((r) => jsonEncode(r.toJson())).join('\n');
 
-  @visibleForTesting
+  /// Clears in-memory records and crash reporter sink in tests.
   static void clearForTesting() {
     _ringBuffer.clear();
     _crashReporter = null;

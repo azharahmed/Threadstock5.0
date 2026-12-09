@@ -321,11 +321,28 @@ class BusinessProfileRepository {
         return (url: null, confirmed: false);
       }
       final currentUrl = preferences.getCompanyLogoUrl(businessId);
-      final isInvalidCachedUrl =
-          currentUrl == null ||
-          currentUrl.startsWith('mock_logo_') ||
-          SignedMediaUrlService.needsResigning(currentUrl);
-      return (url: isInvalidCachedUrl ? null : currentUrl, confirmed: false);
+      if (currentUrl == null || currentUrl.startsWith('mock_logo_')) {
+        return (url: null, confirmed: false);
+      }
+      if (SignedMediaUrlService.needsResigning(currentUrl)) {
+        final storagePath = SignedMediaUrlService.extractStoragePath(
+          currentUrl,
+        );
+        if (storagePath != null) {
+          final resolved = await SignedMediaUrlService.instance.resolveUrl(
+            client: sb,
+            storagePath: storagePath,
+          );
+          if (sb.auth.currentUser?.id != actorId || !isCurrent()) {
+            return (url: null, confirmed: false);
+          }
+          return (
+            url: resolved.isEmpty ? currentUrl : resolved,
+            confirmed: false,
+          );
+        }
+      }
+      return (url: currentUrl, confirmed: false);
     }
   }
 
