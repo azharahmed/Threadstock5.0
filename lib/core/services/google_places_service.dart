@@ -441,6 +441,28 @@ class GooglePlacesService {
         errorMessage:
             'Location search is temporarily unavailable. You can enter the address manually.',
       );
+    } on FunctionException catch (e) {
+      if (currentQueryId != _activeQueryId) {
+        return const PlacesSearchResult(
+          status: PlacesSearchStatus.success,
+          predictions: [],
+        );
+      }
+      AppLogger.warn('GooglePlacesService', 'searchPlaces FunctionException (status=${e.status}): ${e.details ?? e.reasonPhrase}');
+      _failuresCount++;
+      _logUsage();
+      if (e.status == 429) {
+        return const PlacesSearchResult(
+          status: PlacesSearchStatus.unavailable,
+          errorMessage:
+              'Too many location searches in a short time. Please wait a moment or enter the address manually.',
+        );
+      }
+      return const PlacesSearchResult(
+        status: PlacesSearchStatus.unavailable,
+        errorMessage:
+            'Location search is temporarily unavailable. You can enter the address manually.',
+      );
     } catch (e) {
       if (currentQueryId != _activeQueryId) {
         return const PlacesSearchResult(
@@ -526,6 +548,14 @@ class GooglePlacesService {
           (data is Map ? (data['error'] ?? data['status']) : null) ??
           'Unknown error';
       AppLogger.warn('GooglePlacesService', 'Google Place Details failed: $detailError');
+      _failuresCount++;
+      _logUsage();
+      return null;
+    } on FunctionException catch (e) {
+      AppLogger.warn(
+        'GooglePlacesService',
+        'getPlaceDetails FunctionException (status=${e.status}): ${e.details ?? e.reasonPhrase}',
+      );
       _failuresCount++;
       _logUsage();
       return null;

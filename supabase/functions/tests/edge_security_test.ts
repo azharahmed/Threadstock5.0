@@ -131,7 +131,9 @@ Deno.test('U1 tax-monitor: valid secret passes GEMINI_API_KEY via x-goog-api-key
       createSupabaseClient: (() => ({
         from: () => ({
           select: () => ({
-            eq: async () => ({ data: [{ id: 'src-1' }], error: null }),
+            eq: () => ({
+              limit: async () => ({ data: [{ id: 'src-1', enabled: true }], error: null }),
+            }),
           }),
         }),
       })) as any,
@@ -169,7 +171,9 @@ Deno.test('U1 tax-monitor: aborts hung Gemini request with 504 timeout', async (
       createSupabaseClient: (() => ({
         from: () => ({
           select: () => ({
-            eq: async () => ({ data: [], error: null }),
+            eq: () => ({
+              limit: async () => ({ data: [], error: null }),
+            }),
           }),
         }),
       })) as any,
@@ -515,4 +519,81 @@ Deno.test('AC7 places-search (Details): New + Legacy fallback share one overall 
   assertEquals(body.ok, false);
   assertEquals(body.status, 'TIMEOUT');
   assertEquals(body.googleKeyConfigured, true);
+});
+
+// ============================================================================
+// Migration 088: PostgreSQL-backed Edge Function rate limiting (SEC-6)
+// ============================================================================
+Deno.test('SEC-6 places-search: enforces PostgreSQL check_and_increment_edge_rate_limit 429 with Retry-After', async () => {
+  resetRateLimitsForTesting();
+  let rpcName = '';
+  let rpcArgs: Record<string, unknown> = {};
+  let googleCalled = false;
+
+  const res = await handlePlacesSearchRequest(
+    new Request('http://local/places-search', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'autocomplete', query: 'Oxford Street' }),
+    }),
+    {
+      getEnv: makeEnv({
+        SUPABASE_URL: 'http://127.0.0.1:55321',
+        SUPABASE_ANON_KEY: 'anon-placeholder',
+        GOOGLE_MAPS_API_KEY: 'gmaps-key-test',
+      }),
+      createSupabaseClient: (() => ({
+        auth: { getUser: async () => ({ data: { user: { id: 'user-rate-limited' } }, error: null }) },
+        rpc: async (fn: string, params: Record<string, unknown>) => {
+          rpcName = fn;
+          rpcArgs = params;
+          return {
+            data: { allowed: false, count: 61, limit: 60, remaining: 0, retry_after_seconds: 42 },
+            error: null,
+          };
+        },
+      })) as any,
+      fetchImpl: (async () => {
+        googleCalled = true;
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch,
+    },
+  );
+
+  assertEquals(rpcName, 'check_and_increment_edge_rate_limit');
+  assertEquals(rpcArgs.p_endpoint, 'places-search');
+  assertEquals(res.status, 429);
+  assertEquals(res.headers.get('Retry-After'), '42');
+  assertEquals(googleCalled, false);
+});
+
+Deno.test('SEC-6 places-search: falls back gracefully to in-memory limiter when rate-limit RPC fails', async () => {
+  resetRateLimitsForTesting();
+  const res = await handlePlacesSearchRequest(
+    new Request('http://local/places-search', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'autocomplete', query: 'London' }),
+    }),
+    {
+      getEnv: makeEnv({
+        SUPABASE_URL: 'http://127.0.0.1:55321',
+        SUPABASE_ANON_KEY: 'anon-placeholder',
+        GOOGLE_MAPS_API_KEY: 'gmaps-key-test',
+      }),
+      createSupabaseClient: (() => ({
+        auth: { getUser: async () => ({ data: { user: { id: 'user-rpc-fallback' } }, error: null }) },
+        rpc: async () => {
+          throw new Error('transient rpc error');
+        },
+      })) as any,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ suggestions: [] }), { status: 200 })) as typeof fetch,
+    },
+  );
+
+  assertEquals(res.status, 200);
+  const body = await res.json();
+  assertEquals(body.ok, true);
+  assertEquals(body.status, 'ZERO_RESULTS');
 });

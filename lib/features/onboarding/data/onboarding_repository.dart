@@ -881,7 +881,8 @@ class OnboardingRepository {
             .from('locations')
             .select('id')
             .eq('business_id', targetBizId)
-            .eq('status', 'active');
+            .eq('status', 'active')
+            .limit(100);
         locCount = (locRows as List).length;
       } catch (error, stackTrace) {
         AppLogger.swallowed(

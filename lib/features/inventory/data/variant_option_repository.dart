@@ -179,7 +179,8 @@ class VariantOptionRepository {
             .eq('option_type', optionType)
             .eq('is_active', true)
             .order('sort_order', ascending: true)
-            .order('created_at', ascending: true);
+            .order('created_at', ascending: true)
+            .limit(500);
 
         customOptions = (rows as List)
             .map(

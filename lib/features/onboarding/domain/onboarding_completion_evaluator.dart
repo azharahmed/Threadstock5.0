@@ -238,7 +238,8 @@ class OnboardingCompletionEvaluator {
     final bizRows = await sb
         .from('businesses')
         .select('id, legal_name, business_type')
-        .eq('id', businessId);
+        .eq('id', businessId)
+        .limit(1);
     if ((bizRows as List).isNotEmpty) {
       final first = (bizRows as List).first;
       final legalName = first['legal_name'] as String? ?? '';
@@ -259,7 +260,8 @@ class OnboardingCompletionEvaluator {
         .from('locations')
         .select('id')
         .eq('business_id', businessId)
-        .eq('status', 'active');
+        .eq('status', 'active')
+        .limit(100);
     locationCount = (locRows as List).length;
     if (locationCount == 0 && !requireFresh) {
       final locRepo = LocationRepository(client: sb);
@@ -272,7 +274,8 @@ class OnboardingCompletionEvaluator {
     final commerceRows = await sb
         .from('business_commerce_profiles')
         .select('business_id, sales_channels, preferred_payment_terms')
-        .eq('business_id', businessId);
+        .eq('business_id', businessId)
+        .limit(1);
     if ((commerceRows as List).isNotEmpty) {
       final commerceRow = (commerceRows as List).first;
       final channels = commerceRow['sales_channels'];
@@ -302,7 +305,8 @@ class OnboardingCompletionEvaluator {
         .from('onboarding_sessions')
         .select('status, completed_at, team_setup_status, inventory_start_method')
         .eq('business_id', businessId)
-        .order('created_at', ascending: false);
+        .order('created_at', ascending: false)
+        .limit(20);
 
     for (final s in (sessionRows as List)) {
       final method = s['inventory_start_method'] as String?;

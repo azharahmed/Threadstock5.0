@@ -361,6 +361,15 @@ allow_dynamic_registration = false
 [edge_runtime]
 enabled = false
 
+# Explicit per-function JWT gateway policies (Section 8.1 Edge Function connectivity)
+[functions.places-search]
+verify_jwt = true
+
+# tax-monitor is a scheduled operator/cron endpoint; it fails closed (503/401)
+# unless TAX_MONITOR_CRON_SECRET is provisioned and matched in constant time.
+[functions.tax-monitor]
+verify_jwt = false
+
 [analytics]
 enabled = false
 port = 55327

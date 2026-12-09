@@ -382,7 +382,8 @@ class CurrentBusinessService extends ChangeNotifier {
                   .from('businesses')
                   .select()
                   .eq('owner_user_id', currentUserId)
-                  .order('created_at', ascending: false);
+                  .order('created_at', ascending: false)
+                  .limit(100);
 
               if (allOwned.isNotEmpty) {
                 final allBizIds = allOwned
@@ -394,7 +395,8 @@ class CurrentBusinessService extends ChangeNotifier {
                       .from('onboarding_sessions')
                       .select('business_id, status')
                       .inFilter('business_id', allBizIds)
-                      .eq('status', 'complete');
+                      .eq('status', 'complete')
+                      .limit(200);
 
                   if (completedSessions.isNotEmpty) {
                     final completedIdSet = completedSessions
@@ -504,7 +506,8 @@ class CurrentBusinessService extends ChangeNotifier {
           .from('memberships')
           .select('business_id, businesses(*)')
           .eq('user_id', currentUserId)
-          .eq('status', 'active');
+          .eq('status', 'active')
+          .limit(100);
 
       if (memberRows.isNotEmpty) {
         for (final row in memberRows) {
@@ -554,7 +557,8 @@ class CurrentBusinessService extends ChangeNotifier {
           .from('businesses')
           .select()
           .eq('owner_user_id', currentUserId)
-          .order('created_at', ascending: false);
+          .order('created_at', ascending: false)
+          .limit(100);
 
       if (ownedRows.isNotEmpty) {
         final bizIds = ownedRows
@@ -744,7 +748,8 @@ class CurrentBusinessService extends ChangeNotifier {
               .from('businesses')
               .select('id')
               .eq('owner_user_id', authUserId)
-              .order('created_at', ascending: false);
+              .order('created_at', ascending: false)
+              .limit(1);
 
           if (ownedExisting.isNotEmpty) {
             final discoveredBizId = ownedExisting.first['id'] as String;
@@ -909,14 +914,16 @@ class CurrentBusinessService extends ChangeNotifier {
         .from('memberships')
         .select('business_id, businesses(*)')
         .eq('user_id', currentUserId)
-        .eq('status', 'active');
+        .eq('status', 'active')
+        .limit(100);
 
     // 2. Fetch businesses owned by this user
     final ownedRows = await sb
         .from('businesses')
         .select()
         .eq('owner_user_id', currentUserId)
-        .order('created_at', ascending: false);
+        .order('created_at', ascending: false)
+        .limit(100);
 
     // Merge and deduplicate by business ID
     final Map<String, Business> businessesById = {};
@@ -976,7 +983,8 @@ class CurrentBusinessService extends ChangeNotifier {
             .from('team_members')
             .select('business_id, status, roles(name)')
             .eq('user_id', currentUserId)
-            .inFilter('business_id', nonOwnerBizIds);
+            .inFilter('business_id', nonOwnerBizIds)
+            .limit(100);
 
         for (final tm in (tmRows as List)) {
           final bId = tm['business_id'] as String?;

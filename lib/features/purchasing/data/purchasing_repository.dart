@@ -616,7 +616,8 @@ class PurchasingRepository {
             )
           ''')
           .eq('purchase_order_id', purchaseOrderId)
-          .order('received_at', ascending: false);
+          .order('received_at', ascending: false)
+          .limit(200);
 
       final list = receiptRows as List;
       if (list.isEmpty) {

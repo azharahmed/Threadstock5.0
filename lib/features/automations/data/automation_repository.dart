@@ -115,7 +115,8 @@ class _SupabaseAutomationDataSource implements AutomationDataSource {
         .from('automation_rules')
         .select()
         .eq('business_id', businessId)
-        .order('created_at', ascending: false);
+        .order('created_at', ascending: false)
+        .limit(200);
   }
 
   @override
@@ -188,7 +189,8 @@ class _SupabaseAutomationDataSource implements AutomationDataSource {
         .select()
         .eq('business_id', businessId)
         .eq('automation_rule_id', ruleId)
-        .order('created_at', ascending: false);
+        .order('created_at', ascending: false)
+        .limit(200);
   }
 
   @override
@@ -198,7 +200,8 @@ class _SupabaseAutomationDataSource implements AutomationDataSource {
         .select('*, automation_runs!inner(business_id)')
         .eq('automation_run_id', runId)
         .eq('automation_runs.business_id', businessId)
-        .order('step_index', ascending: true);
+        .order('step_index', ascending: true)
+        .limit(200);
   }
 
   @override

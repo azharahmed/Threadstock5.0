@@ -20,6 +20,7 @@ import '../widgets/transfer_order_detail_view.dart';
 import '../../../inventory/data/location_repository.dart';
 import '../../../inventory/domain/models/stock_location.dart';
 import '../../data/transfers_repository.dart';
+import '../../domain/transfers_change_notifier.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
 enum TransfersViewMode {
@@ -156,7 +157,21 @@ class _TransfersPageState extends State<TransfersPage> {
       setState(() {});
     });
     CurrentBusinessService.instance.addListener(_handleBusinessContextChanged);
+    TransfersChangeNotifier.instance.addListener(_handleTransfersRealtimeChanged);
     _loadInitialData();
+  }
+
+  void _handleTransfersRealtimeChanged() {
+    if (!mounted) return;
+    final activeBiz = CurrentBusinessService.instance.currentBusinessId;
+    final changedBiz = TransfersChangeNotifier.instance.lastBusinessId;
+    if (changedBiz != null && activeBiz != null && changedBiz != activeBiz) {
+      return;
+    }
+    if (_mode == TransfersViewMode.overview ||
+        _mode == TransfersViewMode.receivingQueue) {
+      unawaited(_loadTransfers());
+    }
   }
 
   @override
@@ -493,6 +508,9 @@ class _TransfersPageState extends State<TransfersPage> {
   void dispose() {
     CurrentBusinessService.instance.removeListener(
       _handleBusinessContextChanged,
+    );
+    TransfersChangeNotifier.instance.removeListener(
+      _handleTransfersRealtimeChanged,
     );
     _searchController.dispose();
     super.dispose();

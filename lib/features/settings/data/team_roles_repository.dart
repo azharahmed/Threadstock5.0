@@ -450,7 +450,8 @@ class TeamRolesRepository extends ChangeNotifier {
         .select()
         .eq('business_id', bizId)
         .order('is_system', ascending: false)
-        .order('name', ascending: true);
+        .order('name', ascending: true)
+        .limit(200);
 
     final rolesData = List<Map<String, dynamic>>.from(
       rolesResp as List,
@@ -470,7 +471,8 @@ class TeamRolesRepository extends ChangeNotifier {
           .from('role_locations')
           .select('role_id, location_id, locations!inner(business_id)')
           .inFilter('role_id', selectedRoleIds)
-          .eq('locations.business_id', bizId);
+          .eq('locations.business_id', bizId)
+          .limit(2000);
       for (final assignment in assignments) {
         final role = assignment['role_id'] as String;
         final location = assignment['location_id'] as String;
@@ -482,7 +484,8 @@ class TeamRolesRepository extends ChangeNotifier {
     final rolePermsResp = await sb
         .from('role_permissions')
         .select('role_id, permissions(code)')
-        .inFilter('role_id', roleIds);
+        .inFilter('role_id', roleIds)
+        .limit(2000);
 
     final Map<String, Set<String>> permsByRole = {};
     for (final rp in List<Map<String, dynamic>>.from(rolePermsResp as List)) {
@@ -499,7 +502,8 @@ class TeamRolesRepository extends ChangeNotifier {
         .from('team_members')
         .select('role_id')
         .eq('business_id', bizId)
-        .neq('status', 'removed');
+        .neq('status', 'removed')
+        .limit(1000);
 
     final Map<String, int> countsByRole = {};
     for (final tm in List<Map<String, dynamic>>.from(membersResp as List)) {
@@ -639,7 +643,8 @@ class TeamRolesRepository extends ChangeNotifier {
         .from('team_members')
         .select('id, business_id, user_id, role_id, status')
         .eq('business_id', businessId)
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .limit(2);
     if (rows.length != 1 ||
         rows.single['id'] != memberId ||
         rows.single['business_id'] != businessId ||
@@ -670,7 +675,8 @@ class TeamRolesRepository extends ChangeNotifier {
         .from('memberships')
         .select('business_id, user_id, status')
         .eq('business_id', businessId)
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .limit(2);
     checkScope();
     if (memberships.length != 1 ||
         memberships.single['business_id'] != businessId ||
@@ -682,7 +688,8 @@ class TeamRolesRepository extends ChangeNotifier {
         .from('team_members')
         .select('id')
         .eq('business_id', businessId)
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .limit(1);
     if (rows.isNotEmpty) throw UnconfirmedWrite(_unconfirmedMemberChange);
   });
 
@@ -763,7 +770,8 @@ class TeamRolesRepository extends ChangeNotifier {
           .from('business_invitations')
           .select('id, location_was_assigned')
           .eq('business_id', id)
-          .inFilter('id', missingScopeIds);
+          .inFilter('id', missingScopeIds)
+          .limit(500);
       final scopes = {
         for (final row in scopeRows) row['id']: row['location_was_assigned'],
       };
@@ -939,7 +947,8 @@ class TeamRolesRepository extends ChangeNotifier {
               : header,
         )
         .eq('business_id', businessId)
-        .eq('id', roleId);
+        .eq('id', roleId)
+        .limit(2);
     if (rows.length != 1) throw UnconfirmedWrite(_unconfirmedRoleChange);
     final row = rows.single;
     final name = row['name'];
@@ -1178,7 +1187,8 @@ class TeamRolesRepository extends ChangeNotifier {
           .from('roles')
           .select('id')
           .eq('business_id', biz)
-          .eq('id', roleId);
+          .eq('id', roleId)
+          .limit(1);
       if (remaining.isNotEmpty) throw UnconfirmedWrite(_unconfirmedRoleChange);
     });
   }

@@ -126,8 +126,9 @@ export async function handleTaxMonitorRequest(
 
     const { data: sources, error: sourceError } = await supabase
       .from('tax_source_registry')
-      .select('*')
-      .eq('enabled', true);
+      .select('id, enabled')
+      .eq('enabled', true)
+      .limit(200);
 
     if (sourceError) {
       throw sourceError;

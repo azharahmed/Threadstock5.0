@@ -983,7 +983,9 @@ class TransfersRepository {
         query = query.eq('request_id', requestId.trim());
       }
 
-      final res = await query.order('recovered_at', ascending: false);
+      final res = await query
+          .order('recovered_at', ascending: false)
+          .limit(200);
       return (res as List).map((r) => Map<String, dynamic>.from(r as Map)).toList();
     } catch (e) {
       if (e is PostgrestException) {

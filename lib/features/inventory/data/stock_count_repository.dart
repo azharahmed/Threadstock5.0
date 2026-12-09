@@ -353,7 +353,8 @@ class StockCountRepository {
         )
       ''')
           .eq('count_id', countId)
-          .order('created_at', ascending: true);
+          .order('created_at', ascending: true)
+          .limit(2000);
 
       return (response as List<dynamic>)
           .map((row) => StockCountLine.fromJson(row as Map<String, dynamic>))

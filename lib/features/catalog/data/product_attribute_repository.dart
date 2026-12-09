@@ -154,7 +154,8 @@ class ProductAttributeRepository {
           .from('product_attribute_definitions')
           .select()
           .eq('business_id', resolvedBusinessId)
-          .order('name', ascending: true);
+          .order('name', ascending: true)
+          .limit(500);
 
       final remoteList = (response as List)
           .map(

@@ -150,7 +150,8 @@ class CollectionRepository {
           .from('collections')
           .select()
           .eq('business_id', resolvedBusinessId)
-          .order('name', ascending: true);
+          .order('name', ascending: true)
+          .limit(500);
 
       final remoteList = (response as List)
           .map((row) => ProductCollection.fromJson(row as Map<String, dynamic>))

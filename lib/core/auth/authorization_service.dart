@@ -467,7 +467,8 @@ class AuthorizationService extends ChangeNotifier {
                 final rpRows = await sb
                     .from('role_permissions')
                     .select('permissions(code)')
-                    .eq('role_id', localRoleId);
+                    .eq('role_id', localRoleId)
+                    .limit(200);
 
                 for (final row in rpRows) {
                   final pData = row['permissions'];
@@ -484,7 +485,8 @@ class AuthorizationService extends ChangeNotifier {
                   final rlRows = await sb
                       .from('role_locations')
                       .select('location_id')
-                      .eq('role_id', localRoleId);
+                      .eq('role_id', localRoleId)
+                      .limit(500);
 
                   for (final row in rlRows) {
                     final locId = row['location_id']?.toString();

@@ -144,7 +144,10 @@ class BusinessProfileRepository {
               cached.remove(key);
             }
           }
-          AppLogger.warn('BusinessProfileRepository', 'commerce profile load error: $e');
+          AppLogger.warn(
+            'BusinessProfileRepository',
+            'commerce profile load error: $e',
+          );
         }
 
         // 4. Refresh the logo on each load, keeping the cache if Storage fails.
@@ -318,10 +321,11 @@ class BusinessProfileRepository {
         return (url: null, confirmed: false);
       }
       final currentUrl = preferences.getCompanyLogoUrl(businessId);
-      return (
-        url: currentUrl?.startsWith('mock_logo_') == true ? null : currentUrl,
-        confirmed: false,
-      );
+      final isInvalidCachedUrl =
+          currentUrl == null ||
+          currentUrl.startsWith('mock_logo_') ||
+          SignedMediaUrlService.needsResigning(currentUrl);
+      return (url: isInvalidCachedUrl ? null : currentUrl, confirmed: false);
     }
   }
 
@@ -460,6 +464,11 @@ class BusinessProfileRepository {
     if (!CurrentBusinessService.isValidUuid(businessId)) {
       throw ArgumentError.value(businessId, 'businessId');
     }
+    const maxLogoFileSizeBytes =
+        10 * 1024 * 1024; // Matches Migration 088 bucket limit
+    if (bytes.isEmpty || bytes.length > maxLogoFileSizeBytes) {
+      throw ArgumentError('Logo image must be between 1 byte and 10 MB.');
+    }
 
     final contentType = switch (fileName.split('.').last.toLowerCase()) {
       'png' => 'image/png',
@@ -496,7 +505,10 @@ class BusinessProfileRepository {
       );
     } catch (_) {
       // Storage has confirmed the object even if local preferences cannot save.
-      AppLogger.warn('BusinessProfileRepository', 'Could not cache the confirmed company logo.');
+      AppLogger.warn(
+        'BusinessProfileRepository',
+        'Could not cache the confirmed company logo.',
+      );
     }
     return signedUrl;
   }

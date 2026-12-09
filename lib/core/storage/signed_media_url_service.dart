@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -91,6 +92,116 @@ class SignedMediaUrlService {
     return '$businessId/company/logo_$token.$ext';
   }
 
+  /// Extracts the bucket-relative storage path from a Supabase Storage URL
+  /// (`/storage/v1/object/(public|sign|authenticated)/<bucket>/<path>`).
+  ///
+  /// Returns `null` for non-Supabase URLs (e.g. external CDNs) or URLs for a
+  /// different bucket.
+  static String? extractStoragePath(
+    String input, {
+    String bucket = productMediaBucket,
+  }) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return null;
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return null;
+    final segments = uri.pathSegments;
+    // Expected pattern: [..., 'storage', 'v1', 'object', 'public'|'sign'|'authenticated', bucket, ...objectPath]
+    final objectIdx = segments.indexOf('object');
+    if (objectIdx < 0 || objectIdx + 3 >= segments.length) {
+      return null;
+    }
+    final mode = segments[objectIdx + 1];
+    if (mode != 'public' && mode != 'sign' && mode != 'authenticated') {
+      return null;
+    }
+    if (segments[objectIdx + 2] != bucket) {
+      return null;
+    }
+    final relativeSegments = segments.sublist(objectIdx + 3);
+    if (relativeSegments.isEmpty) return null;
+    final decoded = relativeSegments.map(Uri.decodeComponent).join('/');
+    if (decoded.isEmpty || decoded.contains('..')) return null;
+    return decoded;
+  }
+
+  /// Returns `true` when [url] is a Supabase Storage URL for [bucket] whose
+  /// public access mode is no longer valid (`public`/`authenticated`) or whose
+  /// signed JWT `token` query parameter is missing, unparseable, or within
+  /// [refreshMargin] of expiry.
+  ///
+  /// Returns `false` for non-Supabase URLs and for fresh signed URLs.
+  static bool needsResigning(
+    String url, {
+    String bucket = productMediaBucket,
+    DateTime? now,
+  }) {
+    final trimmed = url.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return false;
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return false;
+    final segments = uri.pathSegments;
+    final objectIdx = segments.indexOf('object');
+    if (objectIdx < 0 || objectIdx + 3 >= segments.length) {
+      return false;
+    }
+    if (segments[objectIdx + 2] != bucket) {
+      return false;
+    }
+    final mode = segments[objectIdx + 1];
+    if (mode == 'public' || mode == 'authenticated') {
+      return true;
+    }
+    if (mode != 'sign') {
+      return false;
+    }
+
+    final token = uri.queryParameters['token'];
+    if (token == null || token.isEmpty) {
+      return true;
+    }
+    final exp = _extractJwtExpiryUtc(token);
+    if (exp == null) {
+      return true;
+    }
+    final currentUtc = (now ?? DateTime.now()).toUtc();
+    return !currentUtc.isBefore(exp.subtract(refreshMargin));
+  }
+
+  static DateTime? _extractJwtExpiryUtc(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) return null;
+    try {
+      var normalized = parts[1].replaceAll('-', '+').replaceAll('_', '/');
+      switch (normalized.length % 4) {
+        case 2:
+          normalized += '==';
+          break;
+        case 3:
+          normalized += '=';
+          break;
+      }
+      final payload =
+          jsonDecode(utf8.decode(base64.decode(normalized)))
+              as Map<String, dynamic>;
+      final exp = payload['exp'];
+      if (exp is num) {
+        return DateTime.fromMillisecondsSinceEpoch(
+          exp.toInt() * 1000,
+          isUtc: true,
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   String _cacheKey(String bucket, String storagePath) => '$bucket::$storagePath';
 
   String? getCachedUrl(
@@ -140,20 +251,29 @@ class SignedMediaUrlService {
   }) async {
     final trimmed = storagePath.trim();
     if (trimmed.isEmpty) return '';
+
+    String effectivePath = trimmed;
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      return trimmed;
+      if (!needsResigning(trimmed, bucket: bucket, now: _clock())) {
+        return trimmed;
+      }
+      final extracted = extractStoragePath(trimmed, bucket: bucket);
+      if (extracted == null || extracted.isEmpty) {
+        return trimmed;
+      }
+      effectivePath = extracted;
     }
 
-    final cached = getCachedUrl(trimmed, bucket: bucket);
+    final cached = getCachedUrl(effectivePath, bucket: bucket);
     if (cached != null) return cached;
 
     try {
       final signed = await client.storage
           .from(bucket)
-          .createSignedUrl(trimmed, expiresInSeconds);
+          .createSignedUrl(effectivePath, expiresInSeconds);
       if (signed.isNotEmpty) {
         cacheSignedUrl(
-          storagePath: trimmed,
+          storagePath: effectivePath,
           signedUrl: signed,
           bucket: bucket,
           expiresInSeconds: expiresInSeconds,
@@ -163,13 +283,13 @@ class SignedMediaUrlService {
     } catch (error, stackTrace) {
       AppLogger.swallowed(
         'SignedMediaUrlService',
-        'Signed URL generation failed for $bucket/$trimmed; using fallback URL',
+        'Signed URL generation failed for $bucket/$effectivePath; using fallback URL',
         error,
         stackTrace,
       );
     }
 
-    return client.storage.from(bucket).getPublicUrl(trimmed);
+    return client.storage.from(bucket).getPublicUrl(effectivePath);
   }
 
   /// Resolves a batch of storage paths into short-lived signed URLs with
@@ -183,19 +303,37 @@ class SignedMediaUrlService {
     final result = <String, String>{};
     final missing = <String>[];
     final seen = <String>{};
+    // Maps normalized storagePath -> original keys requested by caller so
+    // legacy public/expired URL inputs resolve back under their original key.
+    final originalKeysByPath = <String, List<String>>{};
 
     for (final rawPath in storagePaths) {
       final path = rawPath.trim();
       if (path.isEmpty || !seen.add(path)) continue;
+
+      String effectivePath = path;
       if (path.startsWith('http://') || path.startsWith('https://')) {
-        result[path] = path;
-        continue;
+        if (!needsResigning(path, bucket: bucket, now: _clock())) {
+          result[path] = path;
+          continue;
+        }
+        final extracted = extractStoragePath(path, bucket: bucket);
+        if (extracted == null || extracted.isEmpty) {
+          result[path] = path;
+          continue;
+        }
+        effectivePath = extracted;
       }
-      final cached = getCachedUrl(path, bucket: bucket);
+
+      final cached = getCachedUrl(effectivePath, bucket: bucket);
       if (cached != null) {
         result[path] = cached;
       } else {
-        missing.add(path);
+        final keys = originalKeysByPath.putIfAbsent(effectivePath, () => []);
+        if (keys.isEmpty) {
+          missing.add(effectivePath);
+        }
+        keys.add(path);
       }
     }
 
@@ -221,7 +359,9 @@ class SignedMediaUrlService {
               bucket: bucket,
               expiresInSeconds: expiresInSeconds,
             );
-            result[path] = url;
+            for (final originalKey in originalKeysByPath[path] ?? [path]) {
+              result[originalKey] = url;
+            }
           }
         }
       } catch (error, stackTrace) {
@@ -236,13 +376,17 @@ class SignedMediaUrlService {
       // Resolve any path missing from the batch response (e.g. partial failure
       // or mock storage backend) without failing the whole catalog load.
       for (final path in chunk) {
-        if (!result.containsKey(path)) {
-          result[path] = await resolveUrl(
+        final originalKeys = originalKeysByPath[path] ?? [path];
+        if (originalKeys.any((k) => !result.containsKey(k))) {
+          final resolved = await resolveUrl(
             client: client,
             storagePath: path,
             bucket: bucket,
             expiresInSeconds: expiresInSeconds,
           );
+          for (final originalKey in originalKeys) {
+            result[originalKey] = resolved;
+          }
         }
       }
     }

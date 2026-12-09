@@ -462,7 +462,9 @@ class DashboardRepository {
         final categories = await sb
             .from('categories')
             .select('id, name')
-            .eq('business_id', resolvedBusinessId);
+            .eq('business_id', resolvedBusinessId)
+            .order('name')
+            .limit(500);
 
         if (categories.isNotEmpty) {
           final thirtyDaysAgo = nowBusiness.subtract(const Duration(days: 30));

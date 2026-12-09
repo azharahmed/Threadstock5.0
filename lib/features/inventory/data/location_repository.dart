@@ -251,7 +251,7 @@ class LocationRepository {
         query = query.eq('status', 'active');
       }
 
-      final response = await query.order('name', ascending: true);
+      final response = await query.order('name', ascending: true).limit(500);
       final remoteList = (response as List)
           .map((row) => StockLocation.fromJson(row as Map<String, dynamic>))
           .toList();
@@ -369,7 +369,8 @@ class LocationRepository {
       final existing = await sb
           .from('locations')
           .select('name')
-          .eq('business_id', businessId);
+          .eq('business_id', businessId)
+          .limit(500);
       if (!isCurrent()) throw UnconfirmedWrite(unconfirmedLocationWrite);
       if (existing.any(
         (row) =>

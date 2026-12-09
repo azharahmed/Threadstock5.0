@@ -146,7 +146,8 @@ class BrandRepository {
           .from('brands')
           .select()
           .eq('business_id', resolvedBusinessId)
-          .order('name', ascending: true);
+          .order('name', ascending: true)
+          .limit(500);
 
       final remoteList = (response as List)
           .map((row) => Brand.fromJson(row as Map<String, dynamic>))
