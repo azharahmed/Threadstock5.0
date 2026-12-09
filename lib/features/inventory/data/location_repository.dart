@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/network/unconfirmed_write.dart';
 import '../../../core/auth/auth_service.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/config/app_runtime_storage.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../domain/inventory_change_notifier.dart';
 import '../domain/models/stock_location.dart';
@@ -78,15 +79,7 @@ class LocationRepository {
     if (customCacheFileForTesting != null) {
       return customCacheFileForTesting;
     }
-    try {
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/locations_cache.json');
-    } catch (_) {
-      return null;
-    }
+    return AppRuntimeStorage.resolveFile('locations_cache.json');
   }
 
   static void _saveToDiskCache(

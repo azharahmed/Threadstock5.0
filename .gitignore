@@ -2,7 +2,12 @@
 *.class
 *.log
 *.pyc
+**/__pycache__/
 *.swp
+*.bak
+*.original
+*.rejected
+*.zip
 .DS_Store
 .atom/
 .build/
@@ -62,8 +67,20 @@ config/onboarding_progress_*.json
 config/locations_cache.json
 config/*_cache.json
 config/user_preferences.json
+config/pending_*.json
+config/insights_snapshots.json
 scratch/
 .cursor/
+
+# External archive, evidence, backup, and personal media directories
+review_packages/
+build_backups/
+build_evidence/
+build_preservation/
+build_runtime/
+execution_evidence/
+isolated_patch_verification/
+Making reels/
 
 
 # Automated UI test outputs / secrets

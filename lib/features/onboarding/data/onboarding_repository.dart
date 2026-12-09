@@ -9,6 +9,7 @@ import '../domain/onboarding_completion_evaluator.dart';
 import '../../../core/auth/auth_service.dart';
 import '../../../core/business/current_business_service.dart';
 import '../../../core/config/app_preferences_service.dart';
+import '../../../core/config/app_runtime_storage.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../../business/domain/models/business.dart';
 import '../../inventory/data/location_repository.dart';
@@ -51,23 +52,22 @@ class OnboardingRepository {
   OnboardingProgress get currentProgress => _progress;
 
   static File? _resolveCacheFile([String? businessId]) {
-    try {
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      final bizId =
-          businessId ??
-          CurrentBusinessService.instance.currentBusinessId ??
-          AppPreferencesService.instance.currentBusinessId;
-      if (bizId != null && bizId.isNotEmpty) {
-        return File('config/onboarding_progress_$bizId.json');
-      }
-      return File('config/onboarding_progress.json');
-    } catch (_) {
-      return null;
+    final bizId =
+        businessId ??
+        CurrentBusinessService.instance.currentBusinessId ??
+        AppPreferencesService.instance.currentBusinessId;
+    if (bizId != null && bizId.isNotEmpty) {
+      final safeBizId = AppRuntimeStorage.sanitizeFilenameSegment(bizId);
+      return AppRuntimeStorage.resolveFile(
+        'onboarding_progress_$safeBizId.json',
+      );
     }
+    return AppRuntimeStorage.resolveFile('onboarding_progress.json');
   }
+
+  @visibleForTesting
+  static File? resolveCacheFileForTesting([String? businessId]) =>
+      _resolveCacheFile(businessId);
 
   /// Loads progress from disk cache ONLY if it belongs to the currently
   /// active business (matched by businessId). If the cached businessId
@@ -85,8 +85,10 @@ class OnboardingRepository {
       final file = _resolveCacheFile(targetBizId);
       if (file == null || !file.existsSync()) {
         // Fallback: check legacy un-scoped cache only if its businessId matches targetBizId
-        final legacyFile = File('config/onboarding_progress.json');
-        if (legacyFile.existsSync()) {
+        final legacyFile = AppRuntimeStorage.resolveFile(
+          'onboarding_progress.json',
+        );
+        if (legacyFile != null && legacyFile.existsSync()) {
           final content = legacyFile.readAsStringSync();
           final json =
               JsonResponseHelper.decodeOptionalJsonResponse<
@@ -158,8 +160,8 @@ class OnboardingRepository {
       if (file != null && file.existsSync()) {
         file.deleteSync();
       }
-      final legacy = File('config/onboarding_progress.json');
-      if (legacy.existsSync()) {
+      final legacy = AppRuntimeStorage.resolveFile('onboarding_progress.json');
+      if (legacy != null && legacy.existsSync()) {
         legacy.deleteSync();
       }
     } catch (e) {
@@ -179,8 +181,8 @@ class OnboardingRepository {
       if (file != null && file.existsSync()) {
         file.deleteSync();
       }
-      final legacy = File('config/onboarding_progress.json');
-      if (legacy.existsSync()) {
+      final legacy = AppRuntimeStorage.resolveFile('onboarding_progress.json');
+      if (legacy != null && legacy.existsSync()) {
         try {
           final content = legacy.readAsStringSync();
           final json =

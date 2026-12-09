@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -144,10 +143,12 @@ void main() {
       repo.clearCacheForBusiness(businessLaunchGridId);
       repo.clearCacheForBusiness(businessOtherId);
 
-      final fileA = File(
-        'config/onboarding_progress_$businessLaunchGridId.json',
-      );
-      final fileB = File('config/onboarding_progress_$businessOtherId.json');
+      final fileA = OnboardingRepository.resolveCacheFileForTesting(
+        businessLaunchGridId,
+      )!;
+      final fileB = OnboardingRepository.resolveCacheFileForTesting(
+        businessOtherId,
+      )!;
 
       expect(fileA.existsSync(), isFalse);
       expect(fileB.existsSync(), isFalse);

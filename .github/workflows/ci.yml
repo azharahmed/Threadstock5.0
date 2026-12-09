@@ -24,7 +24,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify no secret or local cache files are tracked
+      - name: Verify no secret, cache, backup, or archive files are tracked
         run: |
           set -euo pipefail
           FORBIDDEN=$(git ls-files \
@@ -32,14 +32,29 @@ jobs:
             'config/supabase.local.json' \
             'config/*_cache.json' \
             'config/onboarding_progress*.json' \
+            'config/pending_*.json' \
+            'config/insights_snapshots.json' \
             'supabase/functions/.env' \
-            'supabase/functions/.env.local')
+            'supabase/functions/.env.local' \
+            '*.bak' \
+            '*.original' \
+            '*.rejected' \
+            '*.pyc' \
+            '*.zip' \
+            '**/__pycache__/**' \
+            'review_packages/**' \
+            'build_backups/**' \
+            'build_evidence/**' \
+            'build_preservation/**' \
+            'build_runtime/**' \
+            'execution_evidence/**' \
+            'isolated_patch_verification/**')
           if [ -n "$FORBIDDEN" ]; then
-            echo "::error::Forbidden secret or local cache files tracked in git:"
+            echo "::error::Forbidden secret, cache, backup, or archive files tracked in git:"
             echo "$FORBIDDEN"
             exit 1
           fi
-          echo "PASS: Zero forbidden secret/cache files tracked."
+          echo "PASS: Zero forbidden secret/cache/backup/archive files tracked."
 
       - name: Run Gitleaks secret scan
         uses: gitleaks/gitleaks-action@v2

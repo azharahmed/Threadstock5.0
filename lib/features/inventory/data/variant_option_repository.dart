@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/config/app_runtime_storage.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../domain/models/variant_option_value.dart';
 import '../domain/services/sku_generator_service.dart';
@@ -40,17 +41,8 @@ class VariantOptionRepository {
   static final Map<String, Map<String, List<VariantOptionValue>>>
   _inMemoryCache = {};
 
-  static File? _resolveCacheFile() {
-    try {
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/variant_options_cache.json');
-    } catch (_) {
-      return null;
-    }
-  }
+  static File? _resolveCacheFile() =>
+      AppRuntimeStorage.resolveFile('variant_options_cache.json');
 
   static void _saveToDiskCache(
     String businessId,

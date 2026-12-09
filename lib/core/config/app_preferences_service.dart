@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'package:flutter/foundation.dart';
+import 'app_runtime_storage.dart';
 import '../services/json_response_helper.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
@@ -56,21 +57,15 @@ class AppPreferencesService {
         }
       }
 
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/user_preferences.json');
-    } catch (_) {
-      try {
-        final configDir = Directory('config');
-        if (!configDir.existsSync()) {
-          configDir.createSync(recursive: true);
-        }
-        return File('config/user_preferences.json');
-      } catch (_) {
-        return null;
-      }
+      return AppRuntimeStorage.resolveFile('user_preferences.json');
+    } catch (error, stackTrace) {
+      AppLogger.swallowed(
+        'AppPreferencesService',
+        'Fallback to AppRuntimeStorage in _resolvePrefsFile',
+        error,
+        stackTrace,
+      );
+      return AppRuntimeStorage.resolveFile('user_preferences.json');
     }
   }
 

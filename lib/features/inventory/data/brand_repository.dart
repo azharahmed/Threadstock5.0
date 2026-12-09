@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/config/app_runtime_storage.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../../onboarding/data/onboarding_repository.dart';
 import '../domain/models/brand.dart';
@@ -25,18 +26,9 @@ class BrandRepository {
   // In-memory local fallback store by businessId
   static final Map<String, List<Brand>> _localFallbackBrandsByBusiness = {};
 
-  // Persistent disk cache file for surviving restarts in offline / local development mode
-  static File? _resolveCacheFile() {
-    try {
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/brands_cache.json');
-    } catch (_) {
-      return null;
-    }
-  }
+  // Persistent OS-level disk cache file for surviving restarts in offline mode
+  static File? _resolveCacheFile() =>
+      AppRuntimeStorage.resolveFile('brands_cache.json');
 
   static void _saveToDiskCache(String businessId, List<Brand> brands) {
     try {

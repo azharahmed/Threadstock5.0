@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import '../../../../core/config/app_runtime_storage.dart';
 import '../../../../core/services/json_response_helper.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
@@ -239,11 +240,7 @@ class PendingPurchaseOrderReceiptStore {
           return File('$appData\\ThreadStock\\pending_po_receipts.json');
         }
       }
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/pending_po_receipts.json');
+      return AppRuntimeStorage.resolveFile('pending_po_receipts.json');
     } catch (_) {
       return null;
     }

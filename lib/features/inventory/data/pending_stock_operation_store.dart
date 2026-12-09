@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import '../../../../core/config/app_runtime_storage.dart';
 import '../../../../core/services/json_response_helper.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
@@ -244,11 +245,7 @@ class PendingStockOperationStore {
         }
       }
 
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/pending_stock_operations.json');
+      return AppRuntimeStorage.resolveFile('pending_stock_operations.json');
     } catch (_) {
       return null;
     }

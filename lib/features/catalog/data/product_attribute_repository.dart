@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/auth/authorization_service.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/config/app_runtime_storage.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../../onboarding/data/onboarding_repository.dart';
 import '../domain/models/product_attribute_definition.dart';
@@ -27,18 +28,9 @@ class ProductAttributeRepository {
   static final Map<String, List<ProductAttributeDefinition>>
   _localFallbackAttributesByBusiness = {};
 
-  // Persistent disk cache file
-  static File? _resolveCacheFile() {
-    try {
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/attributes_cache.json');
-    } catch (_) {
-      return null;
-    }
-  }
+  // Persistent OS-level disk cache file
+  static File? _resolveCacheFile() =>
+      AppRuntimeStorage.resolveFile('attributes_cache.json');
 
   static void _saveToDiskCache(
     String businessId,

@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:threadstock/core/auth/authorization_service.dart';
 import 'package:threadstock/core/business/current_business_service.dart';
+import 'package:threadstock/core/config/app_runtime_storage.dart';
 import 'package:threadstock/core/navigation/navigation_guard.dart';
 import 'package:threadstock/core/services/google_places_service.dart';
 import 'package:threadstock/features/business/domain/models/business.dart';
@@ -52,8 +52,8 @@ void main() {
     GooglePlacesService.mockPredictions = null;
     GooglePlacesService.mockDetails = null;
     try {
-      final cache = File('config/locations_cache.json');
-      if (cache.existsSync()) cache.deleteSync();
+      final cache = AppRuntimeStorage.resolveFile('locations_cache.json');
+      if (cache != null && cache.existsSync()) cache.deleteSync();
     } catch (_) {}
   });
 

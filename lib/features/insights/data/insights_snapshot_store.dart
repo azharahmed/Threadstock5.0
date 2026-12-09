@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import '../../../core/config/app_runtime_storage.dart';
 import '../domain/models/insights_snapshot_validation.dart';
 
 /// Pure-Dart standard SHA-256 implementation to verify disk payload integrity without external packages.
@@ -566,21 +567,9 @@ class InsightsSnapshotStore {
         }
       }
 
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/insights_snapshots.json');
+      return AppRuntimeStorage.resolveFile('insights_snapshots.json');
     } catch (_) {
-      try {
-        final configDir = Directory('config');
-        if (!configDir.existsSync()) {
-          configDir.createSync(recursive: true);
-        }
-        return File('config/insights_snapshots.json');
-      } catch (_) {
-        return null;
-      }
+      return AppRuntimeStorage.resolveFile('insights_snapshots.json');
     }
   }
 

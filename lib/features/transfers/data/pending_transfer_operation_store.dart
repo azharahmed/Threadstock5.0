@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/config/app_runtime_storage.dart';
 import '../../../../core/services/json_response_helper.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
@@ -344,11 +345,7 @@ class PendingTransferOperationStore {
           return File('$appData\\ThreadStock\\pending_transfer_operations.json');
         }
       }
-      final configDir = Directory('config');
-      if (!configDir.existsSync()) {
-        configDir.createSync(recursive: true);
-      }
-      return File('config/pending_transfer_operations.json');
+      return AppRuntimeStorage.resolveFile('pending_transfer_operations.json');
     } catch (_) {
       return null;
     }
