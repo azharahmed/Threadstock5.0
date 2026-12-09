@@ -151,9 +151,6 @@ class _SystemSettingsViewState extends State<SystemSettingsView> {
       items: [
         SettingsCategoryItem(
           title: 'System Integration Sync',
-          badgeText: 'LIVE',
-          badgeBgColor: Color(0xFFFEF3C7),
-          badgeTextColor: Color(0xFFD97706),
           sectionKey: 'sync_queue',
         ),
         SettingsCategoryItem(title: 'Integrations', sectionKey: 'integrations'),

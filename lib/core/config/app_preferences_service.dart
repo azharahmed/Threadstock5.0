@@ -203,23 +203,94 @@ class AppPreferencesService {
   // ---------------------------------------------------------------------------
 
   static final Map<String, String> _billingEmails = {};
+  static final Map<String, Map<String, dynamic>> _workspacePreferences = {};
 
-  /// Gets the billing contact email for the business.
+  static const String defaultDateFormat = 'DD/MM/YYYY';
+  static const String defaultFirstDayOfWeek = 'Monday';
+  static const String defaultTableDensity = 'Compact Density';
+  static const String defaultRowsPerPage = '50 Items';
+  static const bool defaultEnableQuickKeyboardShortcuts = true;
+
+  /// Gets the locally stored billing contact email for the business, or empty
+  /// string when none has been configured on this device.
   String getBillingContactEmail(String businessId) {
     if (!_loaded) {
       _loadFromDisk();
     }
-    return _billingEmails[businessId] ?? 'finance@threadstock.ai';
+    return _billingEmails[businessId] ?? '';
   }
 
-  /// Sets the billing contact email for the business.
+  /// Sets the locally stored billing contact email for the business.
   Future<void> setBillingContactEmail(String businessId, String email) async {
     if (!_loaded) {
       _loadFromDisk();
     }
-    _billingEmails[businessId] = email.trim();
+    final normalized = email.trim();
+    if (normalized.isEmpty) {
+      _billingEmails.remove(businessId);
+    } else {
+      _billingEmails[businessId] = normalized;
+    }
     _saveToDisk();
   }
+
+  Map<String, dynamic> _prefsForBusiness(String businessId) {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    return _workspacePreferences[businessId] ?? const <String, dynamic>{};
+  }
+
+  Future<void> _setWorkspacePref(
+    String businessId,
+    String key,
+    Object value,
+  ) async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    final existing = Map<String, dynamic>.from(
+      _workspacePreferences[businessId] ?? const <String, dynamic>{},
+    );
+    existing[key] = value;
+    _workspacePreferences[businessId] = existing;
+    _saveToDisk();
+  }
+
+  String getDateFormat(String businessId) =>
+      (_prefsForBusiness(businessId)['dateFormat'] as String?) ??
+      defaultDateFormat;
+
+  Future<void> setDateFormat(String businessId, String value) =>
+      _setWorkspacePref(businessId, 'dateFormat', value);
+
+  String getFirstDayOfWeek(String businessId) =>
+      (_prefsForBusiness(businessId)['firstDayOfWeek'] as String?) ??
+      defaultFirstDayOfWeek;
+
+  Future<void> setFirstDayOfWeek(String businessId, String value) =>
+      _setWorkspacePref(businessId, 'firstDayOfWeek', value);
+
+  String getTableDensity(String businessId) =>
+      (_prefsForBusiness(businessId)['tableDensity'] as String?) ??
+      defaultTableDensity;
+
+  Future<void> setTableDensity(String businessId, String value) =>
+      _setWorkspacePref(businessId, 'tableDensity', value);
+
+  String getDefaultRowsPerPage(String businessId) =>
+      (_prefsForBusiness(businessId)['defaultRowsPerPage'] as String?) ??
+      defaultRowsPerPage;
+
+  Future<void> setDefaultRowsPerPage(String businessId, String value) =>
+      _setWorkspacePref(businessId, 'defaultRowsPerPage', value);
+
+  bool getEnableQuickKeyboardShortcuts(String businessId) =>
+      (_prefsForBusiness(businessId)['enableQuickKeyboardShortcuts'] as bool?) ??
+      defaultEnableQuickKeyboardShortcuts;
+
+  Future<void> setEnableQuickKeyboardShortcuts(String businessId, bool value) =>
+      _setWorkspacePref(businessId, 'enableQuickKeyboardShortcuts', value);
 
   static final Map<String, String> _inventoryLocationByBusiness = {};
 
@@ -380,6 +451,16 @@ class AppPreferencesService {
           }
         }
       }
+      final rawWorkspacePrefs = data['workspacePreferences'];
+      if (rawWorkspacePrefs is Map) {
+        _workspacePreferences.clear();
+        for (final entry in rawWorkspacePrefs.entries) {
+          if (entry.key is String && entry.value is Map) {
+            _workspacePreferences[entry.key as String] =
+                Map<String, dynamic>.from(entry.value as Map);
+          }
+        }
+      }
       final rawDashboardLayouts = data['dashboardLayouts'];
       if (rawDashboardLayouts is Map) {
         _dashboardLayouts.clear();
@@ -416,6 +497,7 @@ class AppPreferencesService {
         'currentLocationByBusiness': _currentLocationByBusiness,
         'inventoryLocationByBusiness': _inventoryLocationByBusiness,
         'billingEmails': _billingEmails,
+        'workspacePreferences': _workspacePreferences,
         'dashboardLayouts': _dashboardLayouts,
         'updatedAt': DateTime.now().toIso8601String(),
       };
@@ -459,6 +541,8 @@ class AppPreferencesService {
     _currentBusinessId = null;
     _currentLocationByBusiness.clear();
     _inventoryLocationByBusiness.clear();
+    _billingEmails.clear();
+    _workspacePreferences.clear();
     saveFailureSimulatedForTesting = false;
   }
 
@@ -468,6 +552,8 @@ class AppPreferencesService {
     _currentBusinessId = businessId;
     _currentLocationByBusiness.clear();
     _inventoryLocationByBusiness.clear();
+    _billingEmails.clear();
+    _workspacePreferences.clear();
     saveFailureSimulatedForTesting = false;
     customPrefsFilePathForTesting = null;
     _loaded = true;

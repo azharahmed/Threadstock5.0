@@ -2,145 +2,25 @@
 part of '../settings_page.dart';
 
 extension _SettingsSupportStatus on _SettingsPageState {
-  // Single Resource Metric Usage Card
-  Widget _buildResourceMetricCard({
-    required IconData icon,
-    required String label,
-    required String value,
-    required double fraction,
-    required String percentText,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.90),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFEADBCA)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFAF6F0),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFE8DFD3)),
-                ),
-                child: Center(
-                  child: Icon(icon, size: 15, color: const Color(0xFFBA8A55)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF6B6358),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                value,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF1E1C1A),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    value: fraction.clamp(0.0, 1.0),
-                    minHeight: 6,
-                    backgroundColor: const Color(0xFFEDE5DA),
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      Color(0xFFBA8A55),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                percentText,
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF7A7268),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+  String _formatLocalTimestamp(DateTime dt) {
+    final local = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
   }
 
   // ========================================================
-  // HELP & SUPPORT PANEL (Exact visual match to screenshot)
+  // HELP & SUPPORT PANEL (Honest actions + zero dead cards)
   // ========================================================
   Widget _buildHelpPanel() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Tier 1: Top 4 Quick Resource Cards
-        Row(
-          children: [
-            Expanded(
-              child: _buildTopQuickCard(
-                icon: Icons.menu_book_outlined,
-                title: 'Documentation',
-                subtitle: 'Comprehensive step-by-step feature guides',
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildTopQuickCard(
-                icon: Icons.smart_display_outlined,
-                title: 'Video Tutorials',
-                subtitle:
-                    'Screencasts detailing ThreadStock setup and workflows',
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildTopQuickCard(
-                icon: Icons.people_outline_rounded,
-                title: 'Community Forum',
-                subtitle: 'Discuss best stock strategies with global admins',
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _buildTopQuickCard(
-                icon: Icons.code_rounded,
-                title: 'API Reference',
-                subtitle: 'Guides for webhooks, custom nodes and imports',
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 22),
-
-        // Tier 2: Middle Split Row (Contact Technical Support & Recent Support Tickets)
+        // Tier 1: Middle Split Row (Technical Support & Recent Support Tickets)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Left: Contact Technical Support Card
+            // Left: Contact Technical Support Card (Honest read-only notice + real actions)
             Expanded(
               flex: 12,
               child: Container(
@@ -163,7 +43,6 @@ extension _SettingsSupportStatus on _SettingsPageState {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Header
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -205,278 +84,72 @@ extension _SettingsSupportStatus on _SettingsPageState {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFAF2E6),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFDECDB9)),
-                          ),
-                          child: Text(
-                            'PRIORITY ASSISTANCE',
-                            style: GoogleFonts.inter(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.6,
-                              color: const Color(0xFF9E7744),
-                            ),
-                          ),
-                        ),
+                        _buildReadOnlyPill('NOT CONNECTED'),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Send us a message and our team will get back to you shortly.',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                        color: const Color(0xFF6B6358),
-                      ),
+                    const SizedBox(height: 12),
+                    _buildSettingsInfoNotice(
+                      'In-app ticket submission is not yet connected to a live support backend. Copy the redacted diagnostics snapshot below and email support@threadstock.ai or contact your workspace administrator.',
                     ),
                     const SizedBox(height: 18),
-
-                    // Field 1: Subject
-                    Container(
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.85),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFDCCFBE)),
-                      ),
-                      child: TextField(
-                        controller: _supportSubjectController,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF1E1C1A),
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Subject of query',
-                          hintStyle: GoogleFonts.inter(
-                            fontSize: 12.5,
-                            color: const Color(0xFF9E958A),
-                          ),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Field 2: Category Dropdown
-                    Container(
-                      height: 40,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.85),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFDCCFBE)),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: _selectedSupportCategory,
-                          isExpanded: true,
-                          icon: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 18,
-                            color: Color(0xFF7A7268),
-                          ),
-                          dropdownColor: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            color: const Color(0xFF1E1C1A),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'Inventory Reconciliation & Auditing',
-                              child: Text(
-                                'Inventory Reconciliation & Auditing',
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Barcode Scanner & POS Hardware',
-                              child: Text('Barcode Scanner & POS Hardware'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Shopify & Multi-channel Sync',
-                              child: Text('Shopify & Multi-channel Sync'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Billing & Subscription Inquiries',
-                              child: Text('Billing & Subscription Inquiries'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'User Roles & Location Permissions',
-                              child: Text('User Roles & Location Permissions'),
-                            ),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              _updateState(() => _selectedSupportCategory = val);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Field 3: Multiline Details
-                    Container(
-                      height: 110,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.85),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFDCCFBE)),
-                      ),
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _supportDescController,
-                              maxLines: null,
-                              onChanged: (_) => _updateState(() {}),
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                color: const Color(0xFF1E1C1A),
-                              ),
-                              decoration: InputDecoration(
-                                hintText:
-                                    'Explain details of your operational issue...',
-                                hintStyle: GoogleFonts.inter(
-                                  fontSize: 12.5,
-                                  color: const Color(0xFF9E958A),
-                                ),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          ),
-                          Align(
-                            alignment: Alignment.bottomRight,
-                            child: Text(
-                              '${_supportDescController.text.length}/1000',
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                color: const Color(0xFF8C8478),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Bottom Action Row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
                       children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.attach_file_rounded,
-                                size: 18,
-                                color: Color(0xFF7A7268),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Attach stock logs or reports',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: const Color(0xFF5E574E),
-                                      ),
-                                    ),
-                                    Text(
-                                      'PDF, CSV, XLS, or images (max 10 MB)',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        color: const Color(0xFF8C8478),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                        ElevatedButton.icon(
+                          onPressed: _copyRedactedDiagnostics,
+                          icon: const Icon(
+                            Icons.file_download_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            'Copy Redacted Diagnostics',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF1E1C1A),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                Color(0xFF171717),
-                                Color(0xFF1D1B19),
-                                Color(0xFF30271F),
-                                Color(0xFF423225),
-                              ],
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x2814100C),
-                                blurRadius: 10,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
+                        OutlinedButton.icon(
+                          onPressed: () => _copyTextWithFeedback(
+                            'support@threadstock.ai',
+                            'Copied support@threadstock.ai to clipboard.',
                           ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'In-app support ticketing is not yet connected. Please contact your workspace administrator.',
-                                    ),
-                                  ),
-                                );
-                              },
+                          icon: const Icon(
+                            Icons.copy_rounded,
+                            size: 15,
+                            color: Color(0xFFBA8A55),
+                          ),
+                          label: Text(
+                            'Copy Support Email',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF1E1C1A),
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.white.withOpacity(0.85),
+                            foregroundColor: const Color(0xFF1E1C1A),
+                            side: const BorderSide(color: Color(0xFFDECDB9)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 11,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      'Submit Request',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: const Color(0xFFFAF7F2),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    const Icon(
-                                      Icons.arrow_forward_rounded,
-                                      size: 15,
-                                      color: Color(0xFFD3A75F),
-                                    ),
-                                  ],
-                                ),
-                              ),
                             ),
                           ),
                         ),
@@ -511,48 +184,39 @@ extension _SettingsSupportStatus on _SettingsPageState {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Header
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFAF6F0),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: const Color(0xFFDECDB9),
-                                  ),
-                                ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.description_outlined,
-                                    size: 19,
-                                    color: Color(0xFFBA8A55),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Text(
-                                  'Recent Support Tickets',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF161412),
-                                  ),
-                                ),
-                              ),
-                            ],
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFAF6F0),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFDECDB9),
+                            ),
+                          ),
+                          child: const Center(
+                            child: Icon(
+                              Icons.description_outlined,
+                              size: 19,
+                              color: Color(0xFFBA8A55),
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            'Recent Support Tickets',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF161412),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -590,7 +254,7 @@ extension _SettingsSupportStatus on _SettingsPageState {
         ),
         const SizedBox(height: 22),
 
-        // Tier 3: Bottom Additional Support Resources Card
+        // Tier 2: Support Resources & Diagnostics (All interactive cards genuinely wired)
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
@@ -627,64 +291,71 @@ extension _SettingsSupportStatus on _SettingsPageState {
                     ),
                   ),
                   const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Additional Support Resources',
-                        style: GoogleFonts.inter(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF161412),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Support Resources & Diagnostics',
+                          style: GoogleFonts.inter(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF161412),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Explore more ways to get help and learn.',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF6B6358),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Available in-app troubleshooting tools and support channels.',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                            color: const Color(0xFF6B6358),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 20),
-
-              // 4 Bottom Quick Resource Sub-Cards
               Row(
                 children: [
                   Expanded(
-                    child: _buildBottomResourceCard(
-                      icon: Icons.menu_book_outlined,
-                      title: 'Knowledge Base',
-                      subtitle: 'Search articles and guides',
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _buildBottomResourceCard(
-                      icon: Icons.chat_bubble_outline_rounded,
-                      title: 'Live Chat',
-                      subtitle: 'Chat with our support team',
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _buildBottomResourceCard(
+                    child: _buildSupportResourceCard(
                       icon: Icons.file_download_outlined,
                       title: 'Download Diagnostics',
-                      subtitle: 'Help us troubleshoot faster',
+                      subtitle: 'Copy redacted runtime logs',
+                      onTap: _copyRedactedDiagnostics,
                     ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
-                    child: _buildBottomResourceCard(
+                    child: _buildSupportResourceCard(
+                      icon: Icons.keyboard_outlined,
+                      title: 'Keyboard Shortcuts',
+                      subtitle: 'View desktop shortcut guide',
+                      onTap: () => KeyboardShortcutsDialog.show(context),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _buildSupportResourceCard(
                       icon: Icons.mail_outline_rounded,
                       title: 'Email Support',
-                      subtitle: 'support@threadstock.ai',
+                      subtitle: 'Copy support@threadstock.ai',
+                      onTap: () => _copyTextWithFeedback(
+                        'support@threadstock.ai',
+                        'Copied support@threadstock.ai to clipboard.',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _buildSupportResourceCard(
+                      icon: Icons.menu_book_outlined,
+                      title: 'Docs & Live Chat',
+                      subtitle: 'Not yet published',
+                      onTap: null,
                     ),
                   ),
                 ],
@@ -696,16 +367,19 @@ extension _SettingsSupportStatus on _SettingsPageState {
     );
   }
 
-  // Helper: Bottom Quick Resource Card
-  Widget _buildBottomResourceCard({
+  // Helper: Support Resource Card (interactive only when onTap != null)
+  Widget _buildSupportResourceCard({
     required IconData icon,
     required String title,
     required String subtitle,
+    required VoidCallback? onTap,
   }) {
-    return Container(
+    final content = Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.90),
+        color: onTap != null
+            ? Colors.white.withOpacity(0.92)
+            : const Color(0xFFF6F1EA),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: const Color(0xFFEADBCA)),
       ),
@@ -715,12 +389,28 @@ extension _SettingsSupportStatus on _SettingsPageState {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(icon, size: 18, color: const Color(0xFFBA8A55)),
-              const Icon(
-                Icons.arrow_forward_rounded,
-                size: 14,
-                color: Color(0xFFBA8A55),
+              Icon(
+                icon,
+                size: 18,
+                color: onTap != null
+                    ? const Color(0xFFBA8A55)
+                    : const Color(0xFF9E958A),
               ),
+              if (onTap != null)
+                const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 14,
+                  color: Color(0xFFBA8A55),
+                )
+              else
+                Text(
+                  'Soon',
+                  style: GoogleFonts.inter(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF8C8478),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -729,7 +419,9 @@ extension _SettingsSupportStatus on _SettingsPageState {
             style: GoogleFonts.inter(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: const Color(0xFF1E1C1A),
+              color: onTap != null
+                  ? const Color(0xFF1E1C1A)
+                  : const Color(0xFF6B6358),
             ),
           ),
           const SizedBox(height: 3),
@@ -746,165 +438,225 @@ extension _SettingsSupportStatus on _SettingsPageState {
         ],
       ),
     );
-  }
 
-  // ========================================================
-  // SYSTEM STATUS PANEL (Exact visual match to mockup)
-  // ========================================================
-  Widget _buildStatusPanel() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Tier 1: Overall Status Banner
-        _buildOverallStatusBanner(),
-        const SizedBox(height: 20),
+    if (onTap == null) {
+      return content;
+    }
 
-        // Tier 2: Active Core Services Card
-        _buildActiveCoreServicesCard(),
-        const SizedBox(height: 20),
-
-        // Tier 3: Bottom Split Row (Recent Incidents & Scheduled Maintenance)
-        _buildBottomStatusRow(),
-      ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: content,
+      ),
     );
   }
 
-  // Tier 1: Top Status Banner
-  Widget _buildOverallStatusBanner() {
+  // ========================================================
+  // SYSTEM STATUS PANEL (Live local client diagnostics only)
+  // ========================================================
+  Widget _buildStatusPanel() {
+    return ValueListenableBuilder<bool>(
+      valueListenable: RealtimeSyncService.instance.isConnected,
+      builder: (context, realtimeConnected, _) {
+        final backendUri = AppEnvironment.validatedSupabaseUrl;
+        final isSignedIn = AuthService.instance.currentUser != null;
+        final activeBiz = CurrentBusinessService.instance.currentBusinessId;
+        final eventCount = RealtimeSyncService.instance.totalEventsReceived;
+        final logCount = AppLogger.recentRecords.length;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Tier 1: Honest Client Diagnostics Banner
+            _buildDiagnosticsStatusBanner(
+              realtimeConnected: realtimeConnected,
+              backendConfigured: backendUri != null,
+              isSignedIn: isSignedIn,
+            ),
+            const SizedBox(height: 20),
+
+            // Tier 2: Client Runtime Diagnostics Card
+            _buildClientDiagnosticsCard(
+              backendHost: backendUri?.host,
+              isSignedIn: isSignedIn,
+              activeBusinessId: activeBiz,
+              realtimeConnected: realtimeConnected,
+              eventCount: eventCount,
+              logCount: logCount,
+            ),
+            const SizedBox(height: 20),
+
+            // Tier 3: Bottom Split Row (Recent Incidents & Scheduled Maintenance)
+            _buildBottomStatusRow(),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDiagnosticsStatusBanner({
+    required bool realtimeConnected,
+    required bool backendConfigured,
+    required bool isSignedIn,
+  }) {
+    final isLive = realtimeConnected && backendConfigured && isSignedIn;
+    final bgColor = isLive ? const Color(0xFFF1F8F4) : const Color(0xFFFAF6F0);
+    final borderColor =
+        isLive ? const Color(0xFFD0E6D8) : const Color(0xFFE5D8C6);
+    final accentColor =
+        isLive ? const Color(0xFF2E7D32) : const Color(0xFF9E7744);
+    final titleColor =
+        isLive ? const Color(0xFF1B4D2E) : const Color(0xFF1E1C1A);
+
+    final bannerTitle = isLive
+        ? 'Workspace Sync Connected'
+        : 'Client Runtime Diagnostics';
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F8F4),
+        color: bgColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD0E6D8), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2E7D32).withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: borderColor, width: 1.0),
       ),
       child: Row(
         children: [
-          // Left checkmark circle
           Container(
             width: 36,
             height: 36,
-            decoration: const BoxDecoration(
-              color: Color(0xFF2E7D32),
+            decoration: BoxDecoration(
+              color: accentColor,
               shape: BoxShape.circle,
             ),
-            child: const Center(
-              child: Icon(Icons.check_rounded, size: 22, color: Colors.white),
+            child: Center(
+              child: Icon(
+                isLive ? Icons.check_rounded : Icons.monitor_heart_outlined,
+                size: 20,
+                color: Colors.white,
+              ),
             ),
           ),
           const SizedBox(width: 16),
-
-          // Title & Subtitle
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'All Systems Operational',
+                  bannerTitle,
                   style: GoogleFonts.inter(
-                    fontSize: 22,
+                    fontSize: 20,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF1B4D2E),
+                    color: titleColor,
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'ThreadStock cloud platform is operating normally. No global incidents reported in past 24 hours.',
+                  'Showing local client diagnostics observed by this app. A global cloud status feed is not yet connected.',
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     fontWeight: FontWeight.w400,
-                    color: const Color(0xFF4A6B56),
+                    color: const Color(0xFF5A4E42),
                   ),
                 ),
               ],
             ),
           ),
-
-          // Right timestamp with status dot
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          const SizedBox(width: 16),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF2E7D32),
-                  shape: BoxShape.circle,
+              Text(
+                'Snapshot captured',
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF6B7280),
                 ),
               ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    'Last updated',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                      color: const Color(0xFF6B7280),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Oct 15, 2024, 10:24 AM',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF1F2937),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              OutlinedButton.icon(
-                onPressed: () {
-                  _updateState(() => _currentSection = 'sync_queue');
-                  widget.onSubNavChanged?.call(
-                    'Sync Queue > System Status > Sync',
-                    'Monitor real-time data flows between ThreadStock and connected external integrations.',
-                  );
-                },
-                icon: const Icon(
-                  Icons.sync_rounded,
-                  size: 15,
-                  color: Color(0xFF1B4D2E),
-                ),
-                label: Text(
-                  'Live Sync Queue',
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF1B4D2E),
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFFB0D5BE)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+              const SizedBox(height: 2),
+              Text(
+                _formatLocalTimestamp(_diagnosticsCheckedAt),
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF1F2937),
                 ),
               ),
             ],
+          ),
+          const SizedBox(width: 12),
+          OutlinedButton.icon(
+            onPressed: () {
+              _updateState(() => _diagnosticsCheckedAt = DateTime.now());
+            },
+            icon: const Icon(
+              Icons.refresh_rounded,
+              size: 15,
+              color: Color(0xFF1E1C1A),
+            ),
+            label: Text(
+              'Refresh',
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF1E1C1A),
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              side: const BorderSide(color: Color(0xFFDECDB9)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: () {
+              _updateState(() => _currentSection = 'sync_queue');
+              widget.onSubNavChanged?.call(
+                'Sync Queue > System Status > Sync',
+                'External integration sync status.',
+              );
+            },
+            icon: const Icon(
+              Icons.sync_rounded,
+              size: 15,
+              color: Color(0xFF1E1C1A),
+            ),
+            label: Text(
+              'Integration Sync',
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF1E1C1A),
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              side: const BorderSide(color: Color(0xFFDECDB9)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  // Tier 2: Active Core Services Card
-  Widget _buildActiveCoreServicesCard() {
+  Widget _buildClientDiagnosticsCard({
+    required String? backendHost,
+    required bool isSignedIn,
+    required String? activeBusinessId,
+    required bool realtimeConnected,
+    required int eventCount,
+    required int logCount,
+  }) {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -922,10 +674,9 @@ extension _SettingsSupportStatus on _SettingsPageState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Row(
@@ -952,7 +703,7 @@ extension _SettingsSupportStatus on _SettingsPageState {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Active Core Services',
+                            'Client Runtime Diagnostics',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
@@ -963,7 +714,7 @@ extension _SettingsSupportStatus on _SettingsPageState {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            'Real-time status of all critical system components.',
+                            'Verified runtime state reported directly by this application instance.',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
@@ -979,121 +730,86 @@ extension _SettingsSupportStatus on _SettingsPageState {
                 ),
               ),
               const SizedBox(width: 16),
-
-              // Overall Uptime metrics
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Overall Uptime',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF8C8478),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Icons.bar_chart_rounded,
-                        size: 16,
-                        color: Color(0xFFBA8A55),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        '99.92%',
-                        style: GoogleFonts.inter(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF161412),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Last 30 days',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF8C8478),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+              _buildReadOnlyPill('LOCAL TELEMETRY'),
             ],
           ),
           const SizedBox(height: 18),
           const Divider(color: Color(0xFFEDE5DA), height: 1),
           const SizedBox(height: 6),
-
-          // 6 Core Service Rows
-          _buildServiceRow(
+          _buildDiagnosticRow(
             icon: Icons.dns_rounded,
-            title: 'Core Retail Database Platform',
-            uptime: '99.98% uptime',
+            title: 'Supabase Backend Target',
+            subtitle: backendHost ?? 'Backend URL not initialized',
             description:
-                'Primary database, authentication and core data services.',
-            status: 'Operational',
-            isDegraded: false,
+                'Configured remote database, authentication, and storage endpoint.',
+            status: backendHost != null ? 'Configured' : 'Not Initialized',
+            tone: backendHost != null
+                ? _DiagnosticTone.positive
+                : _DiagnosticTone.neutral,
           ),
           _buildServiceDivider(),
-          _buildServiceRow(
-            icon: Icons.cloud_outlined,
-            title: 'Real-time Inventory Sync Engine',
-            uptime: '99.92% uptime',
+          _buildDiagnosticRow(
+            icon: Icons.verified_user_outlined,
+            title: 'Workspace Session',
+            subtitle: activeBusinessId != null && activeBusinessId.isNotEmpty
+                ? 'Active workspace selected'
+                : 'No workspace selected',
+            description: isSignedIn
+                ? 'Authenticated user session active in this client.'
+                : 'No signed-in user session detected.',
+            status: isSignedIn ? 'Signed In' : 'Signed Out',
+            tone: isSignedIn
+                ? _DiagnosticTone.positive
+                : _DiagnosticTone.neutral,
+          ),
+          _buildServiceDivider(),
+          _buildDiagnosticRow(
+            icon: Icons.cloud_sync_outlined,
+            title: 'Real-time Inventory & Sales Sync',
+            subtitle: realtimeConnected
+                ? 'Subscribed ($eventCount live events received)'
+                : 'Realtime disconnected — polling fallback active',
             description:
-                'Synchronizes inventory across all locations in real-time.',
-            status: 'Operational',
-            isDegraded: false,
+                'Subscribes to tenant-scoped inventory, sales, and transfer updates.',
+            status: realtimeConnected ? 'Connected' : 'Standby',
+            tone: realtimeConnected
+                ? _DiagnosticTone.positive
+                : _DiagnosticTone.warning,
           ),
           _buildServiceDivider(),
-          _buildServiceRow(
-            icon: Icons.credit_card_outlined,
-            title: 'POS and Payment Gateways Processing',
-            uptime: '100% uptime',
+          _buildDiagnosticRow(
+            icon: Icons.receipt_long_outlined,
+            title: 'Redacted Diagnostic Log Buffer',
+            subtitle: '$logCount recent entries in memory',
             description:
-                'Payment processing, card terminals and transaction services.',
-            status: 'Operational',
-            isDegraded: false,
+                'Tokens, JWTs, and API keys are automatically redacted before export.',
+            status: 'Ready',
+            tone: _DiagnosticTone.neutral,
+            trailingAction: OutlinedButton(
+              onPressed: _copyRedactedDiagnostics,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF1E1C1A),
+                side: const BorderSide(color: Color(0xFFDECDB9)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text('Copy Logs'),
+            ),
           ),
           _buildServiceDivider(),
-          _buildServiceRow(
-            icon: Icons.psychology_outlined,
-            title: 'ThreadStock AI Prediction Engines',
-            uptime: '94.20% uptime',
-            description: 'AI forecasting, recommendation and analytics models.',
-            status: 'Degraded Performance',
-            isDegraded: true,
-          ),
-          _buildServiceDivider(),
-          _buildServiceRow(
-            icon: Icons.alt_route_rounded,
-            title: 'Global Warehousing API Integrations',
-            uptime: '99.95% uptime',
+          _buildDiagnosticRow(
+            icon: Icons.public_off_outlined,
+            title: 'Global Platform SLA & AI Uptime',
+            subtitle: 'External status feed not connected',
             description:
-                'Third-party integrations and warehouse sync services.',
-            status: 'Operational',
-            isDegraded: false,
-          ),
-          _buildServiceDivider(),
-          _buildServiceRow(
-            icon: Icons.bar_chart_rounded,
-            title: 'Executive Report & Analytics Engine',
-            uptime: '99.90% uptime',
-            description: 'Business intelligence and reporting services.',
-            status: 'Operational',
-            isDegraded: false,
-            isLast: true,
+                'Historical 30-day cloud uptime metrics require a connected status page API.',
+            status: 'Unavailable',
+            tone: _DiagnosticTone.neutral,
           ),
         ],
       ),
@@ -1104,31 +820,38 @@ extension _SettingsSupportStatus on _SettingsPageState {
     return const Divider(color: Color(0xFFF0E8DD), height: 1);
   }
 
-  Widget _buildServiceRow({
+  Widget _buildDiagnosticRow({
     required IconData icon,
     required String title,
-    required String uptime,
+    required String subtitle,
     required String description,
     required String status,
-    required bool isDegraded,
-    bool isLast = false,
+    required _DiagnosticTone tone,
+    Widget? trailingAction,
   }) {
-    final statusColor = isDegraded
-        ? const Color(0xFFC26100)
-        : const Color(0xFF2E7D32);
-    final statusBg = isDegraded
-        ? const Color(0xFFFFF3E0)
-        : const Color(0xFFE8F5E9);
-    final statusBorder = isDegraded
-        ? const Color(0xFFFFE0B2)
-        : const Color(0xFFC8E6C9);
+    final (statusColor, statusBg, statusBorder) = switch (tone) {
+      _DiagnosticTone.positive => (
+        const Color(0xFF2E7D32),
+        const Color(0xFFE8F5E9),
+        const Color(0xFFC8E6C9),
+      ),
+      _DiagnosticTone.warning => (
+        const Color(0xFFC26100),
+        const Color(0xFFFFF3E0),
+        const Color(0xFFFFE0B2),
+      ),
+      _DiagnosticTone.neutral => (
+        const Color(0xFF5E574E),
+        const Color(0xFFF5EFE6),
+        const Color(0xFFE5D8C6),
+      ),
+    };
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Service Icon inside circular badge
           Container(
             width: 36,
             height: 36,
@@ -1140,8 +863,6 @@ extension _SettingsSupportStatus on _SettingsPageState {
             child: Center(child: Icon(icon, size: 18, color: statusColor)),
           ),
           const SizedBox(width: 14),
-
-          // Title & Uptime column
           Expanded(
             flex: 3,
             child: Column(
@@ -1159,7 +880,7 @@ extension _SettingsSupportStatus on _SettingsPageState {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  uptime,
+                  subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
@@ -1172,8 +893,6 @@ extension _SettingsSupportStatus on _SettingsPageState {
             ),
           ),
           const SizedBox(width: 16),
-
-          // Description column (Middle)
           Expanded(
             flex: 4,
             child: Text(
@@ -1188,46 +907,40 @@ extension _SettingsSupportStatus on _SettingsPageState {
             ),
           ),
           const SizedBox(width: 16),
-
-          // Status Pill with dot
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: statusBg,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: statusBorder),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: statusColor,
-                    shape: BoxShape.circle,
-                  ),
+          trailingAction ??
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  status,
-                  style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: statusColor,
-                  ),
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: statusBorder),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-
-          // Right Chevron
-          const Icon(
-            Icons.chevron_right_rounded,
-            size: 18,
-            color: Color(0xFF9E958A),
-          ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      status,
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
         ],
       ),
     );
@@ -1238,7 +951,6 @@ extension _SettingsSupportStatus on _SettingsPageState {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Left: Recent Incidents
         Expanded(
           child: Container(
             padding: const EdgeInsets.all(22),
@@ -1257,48 +969,37 @@ extension _SettingsSupportStatus on _SettingsPageState {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Header
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFAF6F0),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: const Color(0xFFDECDB9),
-                              ),
-                            ),
-                            child: const Center(
-                              child: Icon(
-                                Icons.warning_amber_rounded,
-                                size: 18,
-                                color: Color(0xFFBA8A55),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Recent Incidents (Past 7 Days)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF161412),
-                              ),
-                            ),
-                          ),
-                        ],
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF6F0),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFDECDB9)),
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.warning_amber_rounded,
+                          size: 18,
+                          color: Color(0xFFBA8A55),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Recent Incidents (Past 7 Days)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF161412),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -1311,7 +1012,6 @@ extension _SettingsSupportStatus on _SettingsPageState {
                   ),
                 ),
                 const SizedBox(height: 16),
-
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
@@ -1333,8 +1033,6 @@ extension _SettingsSupportStatus on _SettingsPageState {
           ),
         ),
         const SizedBox(width: 18),
-
-        // Right: Scheduled Maintenance
         Expanded(
           child: Container(
             padding: const EdgeInsets.all(22),
@@ -1353,48 +1051,37 @@ extension _SettingsSupportStatus on _SettingsPageState {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Header
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFAF6F0),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: const Color(0xFFDECDB9),
-                              ),
-                            ),
-                            child: const Center(
-                              child: Icon(
-                                Icons.build_outlined,
-                                size: 18,
-                                color: Color(0xFFBA8A55),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Scheduled Maintenance',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF161412),
-                              ),
-                            ),
-                          ),
-                        ],
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF6F0),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFDECDB9)),
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.build_outlined,
+                          size: 18,
+                          color: Color(0xFFBA8A55),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Scheduled Maintenance',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF161412),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -1407,7 +1094,6 @@ extension _SettingsSupportStatus on _SettingsPageState {
                   ),
                 ),
                 const SizedBox(height: 16),
-
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
@@ -1432,3 +1118,5 @@ extension _SettingsSupportStatus on _SettingsPageState {
     );
   }
 }
+
+enum _DiagnosticTone { positive, warning, neutral }

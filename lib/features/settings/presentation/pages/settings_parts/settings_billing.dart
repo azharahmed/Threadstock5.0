@@ -2,111 +2,32 @@
 part of '../settings_page.dart';
 
 extension _SettingsBilling on _SettingsPageState {
-  TableRow _buildMatrixRow({
-    required String capability,
-    required String starter,
-    required String professional,
-    required String enterprise,
-    bool isProBold = false,
-    bool isLast = false,
-  }) {
-    return TableRow(
-      decoration: BoxDecoration(
-        border: isLast
-            ? null
-            : const Border(
-                bottom: BorderSide(color: Color(0xFFEDE5DA), width: 1.0),
-              ),
-      ),
-      children: [
-        // Capabilities (Left)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Text(
-            capability,
-            style: GoogleFonts.inter(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w500,
-              color: const Color(0xFF1E1C1A),
-            ),
-          ),
-        ),
-
-        // Starter (Center)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Center(
-            child: Text(
-              starter,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: const Color(0xFF5E574E),
-              ),
-            ),
-          ),
-        ),
-
-        // Professional (Center - Highlighted column background)
-        Container(
-          color: const Color(0xFFFAF5EC),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Center(
-            child: Text(
-              professional,
-              style: GoogleFonts.inter(
-                fontSize: 13.5,
-                fontWeight: isProBold ? FontWeight.w700 : FontWeight.w500,
-                color: const Color(0xFF161412),
-              ),
-            ),
-          ),
-        ),
-
-        // Enterprise (Center)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          child: Center(
-            child: Text(
-              enterprise,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: const Color(0xFF5E574E),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ========================================================
-  // OTHER SUB-TABS (Clean and interactive)
-  // ========================================================
   Widget _buildBillingPanel() {
+    final hasBillingEmail = _billingContactEmail.trim().isNotEmpty;
     return _buildCard(
       icon: Icons.receipt_long_outlined,
       title: 'Billing & Invoicing',
       subtitle:
-          'Manage payment instruments, corporate GSTIN, and past statements.',
+          'Online billing provider integration and automated statements for this workspace.',
       children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 8),
+          child: _buildSettingsInfoNotice(
+            'Online subscription billing, payment instruments, corporate GSTIN invoicing, and past statements are not yet connected to a live billing provider.',
+          ),
+        ),
         _buildSettingRow(
           title: 'Payment Method',
-          subtitle: 'Corporate Visa ending in •••• 4242 (Expires 08/29)',
-          control: Text(
-            'Primary Default',
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: const Color(0xFF2E6B4B),
-            ),
-          ),
+          subtitle:
+              'No payment method on file — live billing provider is not yet connected.',
+          control: _buildReadOnlyPill('Not connected'),
         ),
         _buildDivider(),
         _buildSettingRow(
           title: 'Billing Contact Email',
-          subtitle: '$_billingContactEmail (Receives invoices and receipts)',
+          subtitle: hasBillingEmail
+              ? '$_billingContactEmail (Saved locally on this device)'
+              : 'Not configured (Saved locally on this device)',
           control: OutlinedButton(
             onPressed: _showEditBillingEmailDialog,
             style: OutlinedButton.styleFrom(
@@ -116,8 +37,14 @@ extension _SettingsBilling on _SettingsPageState {
                 borderRadius: BorderRadius.circular(8),
               ),
             ),
-            child: const Text('Edit Email'),
+            child: Text(hasBillingEmail ? 'Edit Email' : 'Set Email'),
           ),
+        ),
+        _buildDivider(),
+        _buildSettingRow(
+          title: 'Invoices & Statements',
+          subtitle: 'No billing statements are recorded for this workspace.',
+          control: _buildReadOnlyPill('Unavailable'),
         ),
       ],
     );

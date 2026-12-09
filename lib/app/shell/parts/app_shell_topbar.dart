@@ -219,25 +219,25 @@ extension _AppShellTopBar on AppShellState {
                             ThreadStockDropdownItem(
                               value: 'sync_queue',
                               title: 'System Integration Sync',
-                              subtitle: 'Live Sync Queue & Jobs',
+                              subtitle: 'Integration Sync Status',
                               icon: Icons.sync_rounded,
                             ),
                             ThreadStockDropdownItem(
                               value: 'preferences',
                               title: 'Preferences',
-                              subtitle: 'Theme & Language',
+                              subtitle: 'Local Workspace Defaults',
                               icon: Icons.grid_view_rounded,
                             ),
                             ThreadStockDropdownItem(
                               value: 'subscription',
                               title: 'Subscription & Plan',
-                              subtitle: 'Tier & Entitlements',
+                              subtitle: 'Plan & Quota Status',
                               icon: Icons.subtitles_outlined,
                             ),
                             ThreadStockDropdownItem(
                               value: 'billing',
                               title: 'Billing',
-                              subtitle: 'Invoices & Payment',
+                              subtitle: 'Billing Contact & Status',
                               icon: Icons.receipt_long_outlined,
                             ),
                             ThreadStockDropdownItem(

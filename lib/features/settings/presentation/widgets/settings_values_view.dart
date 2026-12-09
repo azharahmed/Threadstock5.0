@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/logging/app_logger.dart';
 import '../../../../core/responsive/desktop_layout.dart';
 import '../../../../core/widgets/threadstock_page_header.dart';
 import '../../data/business_profile_repository.dart';
@@ -24,6 +25,9 @@ enum SettingsValues {
   shopifyConnector,
   salesChannels,
   posChannel,
+  paymentsGateway,
+  receiptPos,
+  pricingPromotions,
 }
 
 class SettingsValuesView extends StatefulWidget {
@@ -89,7 +93,13 @@ class _SettingsValuesViewState extends State<SettingsValuesView>
         _events = events;
         _loading = false;
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.warn(
+        'SettingsValuesView',
+        'Failed loading settings section ${section.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!isCurrentSettingsRead(revision)) return;
       setState(() {
         _loading = false;
@@ -118,6 +128,9 @@ class _SettingsValuesViewState extends State<SettingsValuesView>
       SettingsValues.shopifyConnector => 'Shopify Connector',
       SettingsValues.salesChannels => 'Sales Channels',
       SettingsValues.posChannel => 'In-Store POS Channel',
+      SettingsValues.paymentsGateway => 'Payments & Gateway',
+      SettingsValues.receiptPos => 'Receipt & POS Settings',
+      SettingsValues.pricingPromotions => 'Pricing & Promotions',
     };
     final registration = _taxes['gst_registered'];
     return DesktopContentConstraint(
@@ -240,6 +253,18 @@ class _SettingsValuesViewState extends State<SettingsValuesView>
               SettingsValues.posChannel => _comingSoonItems(
                 'Advanced POS terminal hardware presets are not yet configured. Active store checkout runs under Sales > New Sale.',
                 ['Receipt hardware profiles', 'Cash drawer policies'],
+              ),
+              SettingsValues.paymentsGateway => _comingSoonItems(
+                'External payment gateway integrations (card terminals, UPI links, online gateways) are not yet connected for this workspace. Manual tender recording is active under Sales > New Sale.',
+                ['Connected payment gateways', 'Settlement & payout rules'],
+              ),
+              SettingsValues.receiptPos => _comingSoonItems(
+                'Custom receipt templates and POS hardware presets are not yet configured for this workspace.',
+                ['Thermal receipt layout', 'Register print rules'],
+              ),
+              SettingsValues.pricingPromotions => _comingSoonItems(
+                'Automated campaign promotions and multi-tier price lists are not yet configured. Line-item discounts can be applied during checkout under Sales > New Sale.',
+                ['Price lists & markdown schedules', 'Coupon & promotion rules'],
               ),
             },
         ],

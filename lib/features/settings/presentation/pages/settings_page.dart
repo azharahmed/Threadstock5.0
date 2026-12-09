@@ -1,9 +1,15 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/widgets/keyboard_shortcuts_dialog.dart';
+import '../../../../core/auth/auth_service.dart';
 import '../../../../core/business/current_business_service.dart';
+import '../../../../core/config/app_environment.dart';
 import '../../../../core/config/app_preferences_service.dart';
+import '../../../../core/logging/app_logger.dart';
+import '../../../../core/network/realtime_sync_service.dart';
+import '../../../../core/widgets/dialog_controller_scope.dart';
 import '../widgets/add_location_view.dart';
 import '../widgets/business_profile_view.dart';
 import '../widgets/locations_view.dart';
@@ -38,31 +44,15 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _currentSection;
   int _selectedNavIndex = 0;
 
-  // Preferences: Appearance & Localization
-  String _visualTheme = 'Light Theme';
-  String _primaryLanguage = 'English (Global US)';
-  String _dateFormat = 'DD/MM/YYYY';
-  String _firstDayOfWeek = 'Monday';
+  // Persisted local workspace preferences (stored in AppPreferencesService)
+  String _dateFormat = AppPreferencesService.defaultDateFormat;
+  String _firstDayOfWeek = AppPreferencesService.defaultFirstDayOfWeek;
+  String _tableDensity = AppPreferencesService.defaultTableDensity;
+  String _defaultRowsPerPage = AppPreferencesService.defaultRowsPerPage;
+  bool _enableQuickKeyboardShortcuts =
+      AppPreferencesService.defaultEnableQuickKeyboardShortcuts;
 
-  // Preferences: Operational Defaults
-  String _defaultLandingDashboard = 'Global Executive Overview';
-  bool _enableGuidedOnboarding = true;
-  String _tableDensity = 'Compact Density';
-  String _defaultRowsPerPage = '50 Items';
-  bool _enableQuickKeyboardShortcuts = true;
-
-  // Help & Support form state
-  final TextEditingController _supportSubjectController =
-      TextEditingController();
-  String _selectedSupportCategory = 'Inventory Reconciliation & Auditing';
-  final TextEditingController _supportDescController = TextEditingController();
-
-  @override
-  void dispose() {
-    _supportSubjectController.dispose();
-    _supportDescController.dispose();
-    super.dispose();
-  }
+  DateTime _diagnosticsCheckedAt = DateTime.now();
 
   final List<_SettingsNavItem> _navItems = const [
     _SettingsNavItem(label: 'Preferences', icon: Icons.grid_view_rounded),
@@ -75,16 +65,129 @@ class _SettingsPageState extends State<SettingsPage> {
     _SettingsNavItem(label: 'System Status', icon: Icons.show_chart_rounded),
   ];
 
-  String _billingContactEmail = 'finance@threadstock.ai';
+  String _billingContactEmail = '';
+
+  String get _activePreferenceBusinessId =>
+      CurrentBusinessService.instance.currentBusinessId ?? 'default';
+
+  void _loadLocalPreferences() {
+    final bizId = _activePreferenceBusinessId;
+    final prefs = AppPreferencesService.instance;
+    _billingContactEmail = prefs.getBillingContactEmail(bizId);
+    _dateFormat = prefs.getDateFormat(bizId);
+    _firstDayOfWeek = prefs.getFirstDayOfWeek(bizId);
+    _tableDensity = prefs.getTableDensity(bizId);
+    _defaultRowsPerPage = prefs.getDefaultRowsPerPage(bizId);
+    _enableQuickKeyboardShortcuts = prefs.getEnableQuickKeyboardShortcuts(bizId);
+  }
+
+  void _syncNavIndexFromSection(String section) {
+    switch (section) {
+      case 'preferences':
+        _selectedNavIndex = 0;
+        break;
+      case 'subscription':
+        _selectedNavIndex = 1;
+        break;
+      case 'billing':
+        _selectedNavIndex = 2;
+        break;
+      case 'help':
+        _selectedNavIndex = 3;
+        break;
+      case 'status':
+      case 'system_status':
+        _selectedNavIndex = 4;
+        break;
+      default:
+        break;
+    }
+  }
+
+  Future<void> _persistLocalPreference(
+    Future<void> Function(String businessId) writer, {
+    required String label,
+  }) async {
+    try {
+      await writer(_activePreferenceBusinessId);
+    } catch (error, stackTrace) {
+      AppLogger.warn(
+        'SettingsPage',
+        'Failed persisting local preference "$label"',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not save "$label" locally on this device. Please retry.',
+          ),
+          backgroundColor: const Color(0xFF8B2E2E),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _copyTextWithFeedback(String value, String feedback) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: value));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(feedback),
+          backgroundColor: const Color(0xFF1E1C1A),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error, stackTrace) {
+      AppLogger.warn(
+        'SettingsPage',
+        'Failed copying text to clipboard',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not access clipboard on this device.'),
+          backgroundColor: Color(0xFF8B2E2E),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _copyRedactedDiagnostics() async {
+    final realtime = RealtimeSyncService.instance;
+    final uri = AppEnvironment.validatedSupabaseUrl;
+    final activeBiz = CurrentBusinessService.instance.currentBusinessId;
+    final records = AppLogger.recentRecords;
+    final jsonl = AppLogger.exportDiagnosticsJsonl();
+    final header = [
+      '# ThreadStock Redacted Client Diagnostics',
+      'captured_at_utc=${DateTime.now().toUtc().toIso8601String()}',
+      'backend_host=${uri?.host ?? 'not_initialized'}',
+      'auth_signed_in=${AuthService.instance.currentUser != null}',
+      'active_business_selected=${activeBiz != null && activeBiz.isNotEmpty}',
+      'realtime_connected=${realtime.isConnected.value}',
+      'realtime_events_received=${realtime.totalEventsReceived}',
+      'log_entries=${records.length}',
+    ].join('\n');
+    final payload = jsonl.isEmpty ? header : '$header\n$jsonl';
+    await _copyTextWithFeedback(
+      payload,
+      'Copied redacted diagnostics snapshot (${records.length} log entries) to clipboard.',
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     _currentSection = widget.initialSection;
-    final activeBizId =
-        CurrentBusinessService.instance.currentBusinessId ?? 'default';
-    _billingContactEmail = AppPreferencesService.instance
-        .getBillingContactEmail(activeBizId);
+    _syncNavIndexFromSection(_currentSection);
+    _loadLocalPreferences();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_currentSection == 'settings_search' || _currentSection == 'search') {
         widget.onSubNavChanged?.call('Settings Search', '');
@@ -216,8 +319,23 @@ class _SettingsPageState extends State<SettingsPage> {
           'Sync Queue > System Status > Sync',
           'Monitor real-time data flows between ThreadStock and connected external integrations.',
         );
+      } else if (_currentSection == 'payments_gateway') {
+        widget.onSubNavChanged?.call(
+          'Settings > Payments & Gateway',
+          'Configure payment gateway connections and settlement defaults.',
+        );
+      } else if (_currentSection == 'receipt_pos') {
+        widget.onSubNavChanged?.call(
+          'Settings > Receipt & POS Settings',
+          'Configure receipt templates and POS hardware presets.',
+        );
+      } else if (_currentSection == 'pricing_promotions') {
+        widget.onSubNavChanged?.call(
+          'Settings > Pricing & Promotions',
+          'Configure price lists, markdowns, and promotional rules.',
+        );
       } else {
-        _notifyNavChanged(0);
+        _notifyNavChanged(_selectedNavIndex);
       }
     });
   }
@@ -228,6 +346,8 @@ class _SettingsPageState extends State<SettingsPage> {
     if (oldWidget.initialSection != widget.initialSection) {
       setState(() {
         _currentSection = widget.initialSection;
+        _syncNavIndexFromSection(_currentSection);
+        _loadLocalPreferences();
       });
     }
   }
@@ -422,6 +542,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 'Sync Queue > System Status > Sync',
                 'Monitor real-time data flows between ThreadStock and connected external integrations.',
               );
+            } else if (section == 'payments_gateway') {
+              widget.onSubNavChanged?.call(
+                'Settings > Payments & Gateway',
+                'Configure payment gateway connections and settlement defaults.',
+              );
+            } else if (section == 'receipt_pos') {
+              widget.onSubNavChanged?.call(
+                'Settings > Receipt & POS Settings',
+                'Configure receipt templates and POS hardware presets.',
+              );
+            } else if (section == 'pricing_promotions') {
+              widget.onSubNavChanged?.call(
+                'Settings > Pricing & Promotions',
+                'Configure price lists, markdowns, and promotional rules.',
+              );
             }
           });
         },
@@ -564,6 +699,33 @@ class _SettingsPageState extends State<SettingsPage> {
         },
       );
     }
+    if (_currentSection == 'payments_gateway') {
+      return SettingsValuesView(
+        SettingsValues.paymentsGateway,
+        onBackToSettings: () {
+          setState(() => _currentSection = 'system_settings');
+          widget.onSubNavChanged?.call('Settings', '');
+        },
+      );
+    }
+    if (_currentSection == 'receipt_pos') {
+      return SettingsValuesView(
+        SettingsValues.receiptPos,
+        onBackToSettings: () {
+          setState(() => _currentSection = 'system_settings');
+          widget.onSubNavChanged?.call('Settings', '');
+        },
+      );
+    }
+    if (_currentSection == 'pricing_promotions') {
+      return SettingsValuesView(
+        SettingsValues.pricingPromotions,
+        onBackToSettings: () {
+          setState(() => _currentSection = 'system_settings');
+          widget.onSubNavChanged?.call('Settings', '');
+        },
+      );
+    }
     if (_currentSection == 'security_sso' || _currentSection == 'security') {
       return const SettingsValuesView(SettingsValues.security);
     }
@@ -690,296 +852,129 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
 
-  // ========================================================
-  // MATRIX HELPER BUILDERS
-  // ========================================================
-  Widget _buildTableHeaderCell(
-    String label, {
-    bool isLeft = false,
-    bool isHighlighted = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      color: isHighlighted ? const Color(0xFFFAF5EC) : Colors.transparent,
-      alignment: isLeft ? Alignment.centerLeft : Alignment.center,
-      child: Text(
-        label,
-        style: GoogleFonts.inter(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.6,
-          color: isHighlighted
-              ? const Color(0xFFBA8A55)
-              : const Color(0xFF6B6358),
-        ),
-      ),
-    );
-  }
-
-
-  void _showEnterpriseInquiryDialog() {
-    final nameCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFDECDB9)),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFAF2E6),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(
-                Icons.business_center_outlined,
-                color: Color(0xFFB45309),
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              'Enterprise Workspace Inquiry',
-              style: GoogleFonts.inter(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1E1C1A),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'ThreadStock Enterprise offers dedicated database sharding, custom ERP/Tally connectors, multi-region failover, and dedicated 24/7 account management.',
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  color: const Color(0xFF6B6358),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Contact Name',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF374151),
-                ),
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                controller: nameCtrl,
-                decoration: InputDecoration(
-                  hintText: 'Your Full Name',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Work Email',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF374151),
-                ),
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                controller: emailCtrl,
-                decoration: InputDecoration(
-                  hintText: 'e.g. founder@brand.com',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Operational Scale / Requirements',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF374151),
-                ),
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                controller: notesCtrl,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  hintText: 'Locations, SKU volume, POS terminals needed...',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Cancel',
-              style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Enterprise inquiry received. Our solutions team will contact ${emailCtrl.text.isNotEmpty ? emailCtrl.text.trim() : "you"} within 24 hours.',
-                  ),
-                  backgroundColor: const Color(0xFF1E1C1A),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1E1C1A),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: const Text('Submit Inquiry'),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showEditBillingEmailDialog() {
-    final activeBizId =
-        CurrentBusinessService.instance.currentBusinessId ?? 'default';
+    final activeBizId = _activePreferenceBusinessId;
     final ctrl = TextEditingController(text: _billingContactEmail);
     String? errorText;
 
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFFDECDB9)),
-          ),
-          title: Text(
-            'Edit Billing Contact Email',
-            style: GoogleFonts.inter(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF1E1C1A),
+      builder: (ctx) => DialogControllerScope(
+        onDispose: ctrl.dispose,
+        child: StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Color(0xFFDECDB9)),
             ),
-          ),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Invoices, tax receipts, and payment renewal notifications will be sent to this verified address.',
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    color: const Color(0xFF6B6358),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: ctrl,
-                  decoration: InputDecoration(
-                    labelText: 'Billing Email Address',
-                    errorText: errorText,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(
-                'Cancel',
-                style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
+            title: Text(
+              'Edit Billing Contact Email',
+              style: GoogleFonts.inter(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1E1C1A),
               ),
             ),
-            ElevatedButton(
-              onPressed: () async {
-                final text = ctrl.text.trim();
-                final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-                if (!emailRegex.hasMatch(text)) {
-                  setDialogState(() {
-                    errorText = 'Please enter a valid email address';
-                  });
-                  return;
-                }
-
-                final nav = Navigator.of(ctx);
-                final messenger = ScaffoldMessenger.of(context);
-                await AppPreferencesService.instance.setBillingContactEmail(
-                  activeBizId,
-                  text,
-                );
-                nav.pop();
-                if (mounted) {
-                  setState(() {
-                    _billingContactEmail = text;
-                  });
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Billing contact email updated to $text.'),
-                      backgroundColor: const Color(0xFF1E1C1A),
-                      behavior: SnackBarBehavior.floating,
+            content: SizedBox(
+              width: 400,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Saved locally on this device for this workspace. Automated billing statements will connect once a live billing provider is enabled.',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF6B6358),
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: ctrl,
+                    decoration: InputDecoration(
+                      labelText: 'Billing Email Address',
+                      hintText: 'e.g. billing@yourcompany.com',
+                      errorText: errorText,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(
+                  'Cancel',
+                  style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
+                ),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final text = ctrl.text.trim();
+                  final emailRegex = RegExp(
+                    r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$',
                   );
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1E1C1A),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  if (!emailRegex.hasMatch(text)) {
+                    setDialogState(() {
+                      errorText = 'Please enter a valid email address';
+                    });
+                    return;
+                  }
+
+                  final nav = Navigator.of(ctx);
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    await AppPreferencesService.instance.setBillingContactEmail(
+                      activeBizId,
+                      text,
+                    );
+                  } catch (error, stackTrace) {
+                    AppLogger.warn(
+                      'SettingsPage',
+                      'Failed saving local billing contact email',
+                      error: error,
+                      stackTrace: stackTrace,
+                    );
+                    setDialogState(() {
+                      errorText = 'Could not save email locally. Please retry.';
+                    });
+                    return;
+                  }
+                  nav.pop();
+                  if (mounted) {
+                    setState(() {
+                      _billingContactEmail = text;
+                    });
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Billing contact email saved locally as $text.',
+                        ),
+                        backgroundColor: const Color(0xFF1E1C1A),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1E1C1A),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
+                child: const Text('Save Email'),
               ),
-              child: const Text('Save Email'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
