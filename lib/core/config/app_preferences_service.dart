@@ -12,6 +12,8 @@ class AppPreferencesService {
 
   static bool _dashboardSearchShortcutHintSeen = false;
   static String? _currentBusinessId;
+  static int _terminalIdleTimeoutMinutes = 15;
+  static bool _terminalAutoSignOutOnIdle = false;
   static bool _loaded = false;
 
   @visibleForTesting
@@ -448,6 +450,14 @@ class AppPreferencesService {
           }
         }
       }
+      final rawIdleMinutes = data['terminalIdleTimeoutMinutes'];
+      if (rawIdleMinutes is int && rawIdleMinutes >= 0 && rawIdleMinutes <= 240) {
+        _terminalIdleTimeoutMinutes = rawIdleMinutes;
+      }
+      final rawAutoSignOut = data['terminalAutoSignOutOnIdle'];
+      if (rawAutoSignOut is bool) {
+        _terminalAutoSignOutOnIdle = rawAutoSignOut;
+      }
       final rawDashboardLayouts = data['dashboardLayouts'];
       if (rawDashboardLayouts is Map) {
         _dashboardLayouts.clear();
@@ -486,6 +496,8 @@ class AppPreferencesService {
         'billingEmails': _billingEmails,
         'workspacePreferences': _workspacePreferences,
         'dashboardLayouts': _dashboardLayouts,
+        'terminalIdleTimeoutMinutes': _terminalIdleTimeoutMinutes,
+        'terminalAutoSignOutOnIdle': _terminalAutoSignOutOnIdle,
         'updatedAt': DateTime.now().toIso8601String(),
       };
       file.writeAsStringSync(jsonEncode(data), flush: true);
@@ -497,6 +509,36 @@ class AppPreferencesService {
 
   bool get dashboardSearchShortcutHintSeen =>
       isDashboardSearchShortcutHintSeenSync;
+
+  int get terminalIdleTimeoutMinutes {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    return _terminalIdleTimeoutMinutes;
+  }
+
+  Future<void> setTerminalIdleTimeoutMinutes(int minutes) async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    _terminalIdleTimeoutMinutes = minutes.clamp(0, 240);
+    _saveToDisk();
+  }
+
+  bool get terminalAutoSignOutOnIdle {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    return _terminalAutoSignOutOnIdle;
+  }
+
+  Future<void> setTerminalAutoSignOutOnIdle(bool enabled) async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    _terminalAutoSignOutOnIdle = enabled;
+    _saveToDisk();
+  }
 
   Future<void> setDashboardSearchShortcutHintSeen(bool seen) async {
     _dashboardSearchShortcutHintSeen = seen;
@@ -537,6 +579,8 @@ class AppPreferencesService {
   static void resetForTesting({bool seen = false, String? businessId}) {
     _dashboardSearchShortcutHintSeen = seen;
     _currentBusinessId = businessId;
+    _terminalIdleTimeoutMinutes = 15;
+    _terminalAutoSignOutOnIdle = false;
     _currentLocationByBusiness.clear();
     _inventoryLocationByBusiness.clear();
     _billingEmails.clear();

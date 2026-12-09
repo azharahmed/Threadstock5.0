@@ -143,7 +143,7 @@ class PendingPurchaseOrderReceiptOperation {
 
 /// Durable, restart-resilient store for purchase order receipts.
 /// Follows ThreadStock local storage architecture (%APPDATA%\ThreadStock on Windows,
-/// config/ fallback, and custom testing paths) with atomic temporary file writes,
+/// OS application-support fallback via AppRuntimeStorage, and custom testing paths) with atomic temporary file writes,
 /// backup recovery, corruption guards, and user/business isolation.
 class PendingPurchaseOrderReceiptStore {
   PendingPurchaseOrderReceiptStore._();

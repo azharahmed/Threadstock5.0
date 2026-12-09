@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# ThreadStock 5.0 pre-commit secret & repo hygiene guard (SEC-2 / Section 5.2).
+# Enable once per clone with:
+#   git config core.hooksPath .githooks
+
+set -eu
+
+STAGED=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$STAGED" ] && exit 0
+
+# 1. Block forbidden secret, runtime cache, backup, and archive paths
+FORBIDDEN=$(printf '%s\n' "$STAGED" | grep -E \
+  '(^config/(supabase\.service\.json|supabase\.local\.json|.*_cache\.json|onboarding_progress.*\.json|user_preferences\.json|pending_.*\.json|insights_snapshots\.json)$|^supabase/functions/\.env|\.(bak|original|rejected|pyc|zip)$|(^|/)__pycache__/|^(review_packages|build_backups|build_evidence|build_preservation|build_runtime|execution_evidence|isolated_patch_verification)/)' \
+  || true)
+
+if [ -n "$FORBIDDEN" ]; then
+  echo "ERROR [pre-commit]: Blocked forbidden secret, cache, backup, or archive file(s):" >&2
+  printf '  %s\n' $FORBIDDEN >&2
+  exit 1
+fi
+
+# 2. Block high-confidence secret literals in staged diffs (service_role JWTs, Google API keys, PATs)
+DIFF_ADDED=$(git diff --cached -U0 -- . ':!.githooks/pre-commit' | grep -E '^\+[^+]' || true)
+if printf '%s\n' "$DIFF_ADDED" | grep -E -q '(sb_secret_[A-Za-z0-9_-]{20,}|sbp_[a-f0-9]{32,}|AIza[0-9A-Za-z_-]{35}|"role"[[:space:]]*:[[:space:]]*"service_role")'; then
+  echo "ERROR [pre-commit]: Possible secret/credential detected in staged diff. Remove before committing." >&2
+  exit 1
+fi
+
+exit 0

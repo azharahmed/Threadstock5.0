@@ -1,0 +1,11 @@
+# ThreadStock 5.0 Default Code Owners (for GitHub PR-only branch protection on main)
+* @azharahmed
+
+# Security-critical infrastructure, migrations, Edge Functions, and CI gates
+/supabase/migrations/ @azharahmed
+/supabase/functions/ @azharahmed
+/supabase/tests/ @azharahmed
+/.github/ @azharahmed
+/lib/core/auth/ @azharahmed
+/lib/core/network/ @azharahmed
+/lib/core/storage/ @azharahmed

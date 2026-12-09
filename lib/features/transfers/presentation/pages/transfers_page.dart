@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/threadstock_page_header.dart';
@@ -354,7 +355,7 @@ class _TransfersPageState extends State<TransfersPage> {
         }
       });
       if (_selectedTransferId != null) {
-        _loadSidePanelDetails(_selectedTransferId);
+        unawaited(_loadSidePanelDetails(_selectedTransferId));
       }
     } catch (e) {
       AppLogger.warn('TransfersPage', 'Failed to load transfers: $e');

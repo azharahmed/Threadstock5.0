@@ -148,7 +148,7 @@ extension _NewSaleCartPanel on _NewSaleViewState {
     ActiveSaleSession.instance.locationId = loc.id;
     ActiveSaleSession.instance.locationName = loc.name;
     if (businessId != null && businessId.isNotEmpty) {
-      AppPreferencesService.instance.setCurrentLocationId(businessId, loc.id);
+      unawaited(AppPreferencesService.instance.setCurrentLocationId(businessId, loc.id));
     }
     _persistActiveSession();
 

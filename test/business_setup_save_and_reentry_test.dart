@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -61,7 +62,7 @@ void main() {
     AppRouter.setAuthOverrideForTesting(true);
     AppPreferencesService.instance.reset();
     CurrentBusinessService.instance.resetForTesting();
-    OnboardingRepository.instance.reset();
+    unawaited(OnboardingRepository.instance.reset());
     await AppPreferencesService.instance.setCurrentBusinessId(
       businessLaunchGridId,
     );
@@ -113,7 +114,7 @@ void main() {
         CurrentBusinessService.instance.setCurrentBusiness(launchGrid);
 
         final repo = OnboardingRepository();
-        repo.saveProgress(
+        unawaited(repo.saveProgress(
           const OnboardingProgress(
             businessId: businessLaunchGridId,
             businessName: 'LaunchGrid',
@@ -128,7 +129,7 @@ void main() {
             isTeamCompleted: true,
             isOnboardingCompleted: true,
           ),
-        );
+        ));
         AppRouter.setRepositoryForTesting(repo);
 
         // Router level check: direct request to /onboarding/business immediately routes to overview
@@ -189,7 +190,7 @@ void main() {
       CurrentBusinessService.instance.setCurrentBusiness(launchGrid);
 
       final repo = OnboardingRepository();
-      repo.saveProgress(
+      unawaited(repo.saveProgress(
         const OnboardingProgress(
           businessId: businessLaunchGridId,
           businessName: 'LaunchGrid',
@@ -197,7 +198,7 @@ void main() {
           currencyCode: 'INR',
           locationRange: '2-5',
         ),
-      );
+      ));
 
       final updatedProgress = await repo.markStepComplete(
         1,
@@ -327,14 +328,14 @@ void main() {
 
         // Incomplete session for a different business
         final otherRepo = OnboardingRepository();
-        otherRepo.saveProgress(
+        unawaited(otherRepo.saveProgress(
           const OnboardingProgress(
             businessId: businessOtherIncompleteId,
             businessName: 'Incomplete Other Business',
             isBusinessCompleted: false,
             isOnboardingCompleted: false,
           ),
-        );
+        ));
 
         AppRouter.setRepositoryForTesting(otherRepo);
 
@@ -357,7 +358,7 @@ void main() {
       '8. Completed onboarding reset protection: saveProgress refuses to reset complete to in_progress',
       () async {
         final repo = OnboardingRepository();
-        repo.saveProgress(
+        unawaited(repo.saveProgress(
           const OnboardingProgress(
             businessId: businessLaunchGridId,
             businessName: 'LaunchGrid',
@@ -368,7 +369,7 @@ void main() {
             isInventoryCompleted: true,
             isTeamCompleted: true,
           ),
-        );
+        ));
 
         expect(repo.currentProgress.isOnboardingCompleted, true);
 

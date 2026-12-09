@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'dart:io';
@@ -827,13 +828,13 @@ void main() {
         expect(find.byType(ScheduleAutomatedReportDialog), findsOneWidget);
 
         // 2. Push an unrelated route on top of Schedule dialog
-        Navigator.of(rootCtx).push(
+        unawaited(Navigator.of(rootCtx).push(
           MaterialPageRoute<void>(
             builder: (_) => const Scaffold(
               body: Center(child: Text('Unrelated Toast / Route Above Schedule')),
             ),
           ),
-        );
+        ));
         await tester.pumpAndSettle();
 
         expect(find.text('Unrelated Toast / Route Above Schedule'), findsOneWidget);

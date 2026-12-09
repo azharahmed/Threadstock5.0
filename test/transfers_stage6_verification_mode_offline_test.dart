@@ -1,5 +1,6 @@
 // ignore_for_file: depend_on_referenced_packages
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1008,7 +1009,7 @@ void main() {
       // 1. Production bootstrap with expired session
       final bootstrapFuture = AppBootstrapService.bootstrap();
       BootstrapResult? bootstrapResult;
-      bootstrapFuture.then((r) => bootstrapResult = r);
+      unawaited(bootstrapFuture.then((r) => bootstrapResult = r));
       while (bootstrapResult == null) {
         await tester.pump(const Duration(milliseconds: 500));
       }

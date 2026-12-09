@@ -163,11 +163,11 @@ class NavigationGuard {
           }
         });
       } else {
-        Navigator.of(context).pushReplacementNamed<T, TO>(
+        unawaited(Navigator.of(context).pushReplacementNamed<T, TO>(
           routeName,
           result: result,
           arguments: arguments,
-        );
+        ));
         _isNavigating = false;
       }
       return null;
@@ -228,11 +228,11 @@ class NavigationGuard {
           }
         });
       } else {
-        Navigator.of(context).pushNamedAndRemoveUntil<T>(
+        unawaited(Navigator.of(context).pushNamedAndRemoveUntil<T>(
           newRouteName,
           predicate,
           arguments: arguments,
-        );
+        ));
         _isNavigating = false;
       }
       return null;
@@ -287,7 +287,7 @@ class NavigationGuard {
           }
         });
       } else {
-        Navigator.of(context).pushNamed<T>(routeName, arguments: arguments);
+        unawaited(Navigator.of(context).pushNamed<T>(routeName, arguments: arguments));
         _isNavigating = false;
       }
       return null;

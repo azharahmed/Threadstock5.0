@@ -253,7 +253,7 @@ void main() {
       // Fire 5 rapid switches
       for (int i = 0; i < 5; i++) {
         service.setSelectedLocation(i.isEven ? locA : locB);
-        fetchLocationData(service.locationGeneration);
+        unawaited(fetchLocationData(service.locationGeneration));
       }
 
       await Future.delayed(const Duration(milliseconds: 60));

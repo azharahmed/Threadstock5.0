@@ -7,11 +7,13 @@ import 'app/theme/app_theme.dart';
 import 'core/auth/auth_network_utils.dart';
 import 'core/business/app_bootstrap_service.dart';
 import 'core/config/app_environment.dart';
+import 'core/config/app_runtime_storage.dart';
 import 'core/logging/app_logger.dart';
 import 'core/navigation/navigation_guard.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppRuntimeStorage.initialize();
   NavigationGuard.initializeAuthRedirect();
 
   FlutterError.onError = (FlutterErrorDetails details) {

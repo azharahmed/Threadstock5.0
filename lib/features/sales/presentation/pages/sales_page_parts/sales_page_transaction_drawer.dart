@@ -120,7 +120,7 @@ extension _SalesPageTransactionDrawer on _SalesPageState {
 
     if (!mounted || scope != _historyScopeGeneration) return;
     if (invoice != null) {
-      FullInvoicePreviewDialog.show(context: context, invoice: invoice);
+      unawaited(FullInvoicePreviewDialog.show(context: context, invoice: invoice));
     } else {
       _showFeedback('Invoice record not found for $saleId');
     }

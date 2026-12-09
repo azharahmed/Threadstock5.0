@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -570,7 +571,7 @@ void main() {
       expectOnlyActive(tester, 15);
 
       // Programmatic navigation
-      nav.currentState!.pushNamed('/transfers/TR-1042');
+      unawaited(nav.currentState!.pushNamed('/transfers/TR-1042'));
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 4);
 
@@ -580,7 +581,7 @@ void main() {
       expectOnlyActive(tester, 15);
 
       // Forward (Navigator 1.0 has no forward stack; re-navigation)
-      nav.currentState!.pushNamed('/transfers/TR-1042');
+      unawaited(nav.currentState!.pushNamed('/transfers/TR-1042'));
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 4);
     });
@@ -593,7 +594,7 @@ void main() {
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 3);
 
-      nav.currentState!.pushNamed('/inventory');
+      unawaited(nav.currentState!.pushNamed('/inventory'));
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 1);
 
@@ -611,10 +612,10 @@ void main() {
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 4);
 
-      showDialog<void>(
+      unawaited(showDialog<void>(
         context: nav.currentContext!,
         builder: (_) => const AlertDialog(content: Text('x')),
-      );
+      ));
       await tester.pumpAndSettle();
       nav.currentState!.pop();
       await tester.pumpAndSettle();
@@ -627,15 +628,15 @@ void main() {
       final nav = await pumpRouted(tester, '/purchasing/create');
       expectOnlyActive(tester, 3);
 
-      nav.currentState!.pushReplacementNamed('/purchasing');
+      unawaited(nav.currentState!.pushReplacementNamed('/purchasing'));
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 3);
 
-      nav.currentState!.pushNamedAndRemoveUntil('/suppliers', (_) => false);
+      unawaited(nav.currentState!.pushNamedAndRemoveUntil('/suppliers', (_) => false));
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 5);
 
-      nav.currentState!.pushNamedAndRemoveUntil('/overview', (_) => false);
+      unawaited(nav.currentState!.pushNamedAndRemoveUntil('/overview', (_) => false));
       await tester.pumpAndSettle();
       expectOnlyActive(tester, 0);
     });

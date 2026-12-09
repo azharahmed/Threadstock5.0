@@ -370,7 +370,7 @@ class NewStockTransferViewState extends State<NewStockTransferView> {
       }
     }
 
-    fetchVariants();
+    unawaited(fetchVariants());
 
     if (!mounted) return;
 

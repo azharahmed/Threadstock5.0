@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -630,7 +631,7 @@ SELECT json_build_object(
     );
     await tester.pumpAndSettle();
 
-    navKey.currentState!.pushNamed(AppRoutes.acceptInvite, arguments: rawToken);
+    unawaited(navKey.currentState!.pushNamed(AppRoutes.acceptInvite, arguments: rawToken));
     await pumpUntilFound(find.byKey(const Key('invite_accept_button')));
     await tester.pumpAndSettle();
 
@@ -700,7 +701,7 @@ SELECT json_build_object(
     );
 
     // STEP 4C: Repeat Acceptance Rejection (Rows Unchanged)
-    navKey.currentState!.pushNamed(AppRoutes.acceptInvite, arguments: rawToken);
+    unawaited(navKey.currentState!.pushNamed(AppRoutes.acceptInvite, arguments: rawToken));
     await pumpUntilFound(find.byKey(const Key('invite_accept_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('invite_accept_button')));
@@ -932,7 +933,7 @@ SELECT json_build_object(
 
     // STEP 6: Sign Out Both Owner Sessions
     await session2Client.auth.signOut();
-    session2Client.dispose();
+    await session2Client.dispose();
     await AuthService.instance.signOut();
     CurrentBusinessService.instance.resetForTesting();
     AuthorizationService.instance.resetForTesting();

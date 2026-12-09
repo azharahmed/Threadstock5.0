@@ -1755,7 +1755,7 @@ extension _InventoryProductsHeaderFilters on _InventoryProductsViewState {
       final fullProd = await repo.getProduct(product.id);
       if (fullProd != null) {
         await repo.updateProduct(fullProd.copyWith(trackStockLevels: true));
-        _loadData();
+        unawaited(_loadData());
       }
     } catch (e) {
       if (mounted) {

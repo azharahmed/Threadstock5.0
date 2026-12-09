@@ -126,7 +126,7 @@ extension _AppShellSidebar on AppShellState {
                     if (val == 'profile') {
                       _updateState(() => _selectedIndex = 10);
                     } else if (val == 'shortcuts') {
-                      KeyboardShortcutsDialog.show(context);
+                      unawaited(KeyboardShortcutsDialog.show(context));
                     } else if (val == 'switch_business') {
                       if (_accessibleBusinessesError != null) {
                         AppLogger.warn('AppShell', 'Opening switch dialog after load error: $_accessibleBusinessesError');
@@ -138,10 +138,10 @@ extension _AppShellSidebar on AppShellState {
                         if (shouldDiscard != true) return;
                       }
                       if (!mounted) return;
-                      SwitchBusinessDialog.show(
+                      unawaited(SwitchBusinessDialog.show(
                         context,
                         onBusinessSelected: _handleBusinessSwitch,
-                      );
+                      ));
                     } else if (val == 'sign_out') {
                       AppLogger.debug('Logout', 'tapped');
                       AppLogger.debug('Logout', 'calling Supabase signOut');

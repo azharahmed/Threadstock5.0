@@ -653,11 +653,11 @@ extension _NewSaleCheckout on _NewSaleViewState {
         });
 
         // Trigger background refresh of products/inventory
-        _loadProducts();
+        unawaited(_loadProducts());
 
         // 4. Show polished Sale Complete modal
         if (invoiceData != null && mounted) {
-          SaleCompleteModal.show(
+          unawaited(SaleCompleteModal.show(
             context: context,
             invoice: invoiceData,
             onStartNewSale: () {
@@ -665,7 +665,7 @@ extension _NewSaleCheckout on _NewSaleViewState {
                 _clearActiveSaleState(preserveLocation: true);
               });
             },
-          );
+          ));
         } else if (mounted) {
           _showSaleReceiptDialog(completedSale);
         }
@@ -851,7 +851,7 @@ extension _NewSaleCheckout on _NewSaleViewState {
                 preloadedSale: sale,
               );
               if (inv != null && ctx.mounted) {
-                FullInvoicePreviewDialog.show(context: ctx, invoice: inv);
+                unawaited(FullInvoicePreviewDialog.show(context: ctx, invoice: inv));
               } else if (ctx.mounted) {
                 _showToast(
                   'Invoice preview not available for ${sale.saleNumber}',

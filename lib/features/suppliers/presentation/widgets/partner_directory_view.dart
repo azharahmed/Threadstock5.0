@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -364,7 +365,7 @@ class _PartnerDirectoryViewState extends State<PartnerDirectoryView> {
                             behavior: SnackBarBehavior.floating,
                           ),
                         );
-                        _loadSuppliers();
+                        unawaited(_loadSuppliers());
                       } catch (e) {
                         setModalState(() => isSaving = false);
                         final message = e
@@ -535,7 +536,7 @@ class _PartnerDirectoryViewState extends State<PartnerDirectoryView> {
                             behavior: SnackBarBehavior.floating,
                           ),
                         );
-                        _loadSuppliers();
+                        unawaited(_loadSuppliers());
                       } catch (e) {
                         setModalState(() => isSaving = false);
                         if (!mounted) return;
@@ -609,7 +610,7 @@ class _PartnerDirectoryViewState extends State<PartnerDirectoryView> {
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
-                _loadSuppliers();
+                unawaited(_loadSuppliers());
               } catch (e) {
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -672,7 +673,7 @@ class _PartnerDirectoryViewState extends State<PartnerDirectoryView> {
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
-                _loadSuppliers();
+                unawaited(_loadSuppliers());
               } catch (e) {
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(

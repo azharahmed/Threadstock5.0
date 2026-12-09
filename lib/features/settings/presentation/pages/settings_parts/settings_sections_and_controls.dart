@@ -276,8 +276,121 @@ extension _SettingsSectionsAndControls on _SettingsPageState {
             ),
           ],
         ),
+        const SizedBox(height: 22),
+
+        // Card 3: Shared POS Terminal Security (SEC-9)
+        _buildCard(
+          icon: Icons.lock_clock_outlined,
+          title: 'Shared POS Terminal Security',
+          subtitle:
+              'Protect shared Windows workstations with idle locking, password re-authentication, and automatic cache wiping on sign-out.',
+          children: [
+            _buildSettingRow(
+              title: 'Idle Timeout',
+              subtitle:
+                  'Automatically lock or sign out this workstation after inactivity.',
+              control: _buildDropdown(
+                value: _idleTimeoutLabel(_terminalIdleTimeoutMinutes),
+                options: const [
+                  '5 Minutes',
+                  '15 Minutes',
+                  '30 Minutes',
+                  '60 Minutes',
+                  'Manual Only',
+                ],
+                onChanged: (val) {
+                  final minutes = _idleTimeoutMinutesFromLabel(val);
+                  _updateState(() => _terminalIdleTimeoutMinutes = minutes);
+                  unawaited(
+                    _persistLocalPreference(
+                      (_) => TerminalSessionLockService.instance
+                          .setIdleTimeoutMinutes(minutes),
+                      label: 'Idle Timeout',
+                    ),
+                  );
+                },
+              ),
+            ),
+            _buildDivider(),
+            _buildSettingRow(
+              title: 'Auto-Sign-Out on Idle',
+              subtitle:
+                  'Sign out and wipe local caches completely on idle timeout instead of showing the password lock screen.',
+              control: _buildSwitch(
+                value: _terminalAutoSignOutOnIdle,
+                onChanged: (val) {
+                  _updateState(() => _terminalAutoSignOutOnIdle = val);
+                  unawaited(
+                    _persistLocalPreference(
+                      (_) => TerminalSessionLockService.instance
+                          .setAutoSignOutOnIdle(val),
+                      label: 'Auto-Sign-Out on Idle',
+                    ),
+                  );
+                },
+              ),
+            ),
+            _buildDivider(),
+            _buildSettingRow(
+              title: 'Quick Terminal Lock',
+              subtitle:
+                  'Lock this workstation immediately before stepping away from the POS counter.',
+              control: OutlinedButton.icon(
+                onPressed: () => TerminalSessionLockService.instance.lockNow(),
+                icon: const Icon(Icons.lock_outline_rounded, size: 15),
+                label: Text(
+                  'Lock Terminal Now',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF181513),
+                  side: const BorderSide(color: Color(0xFFDFD4C5)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     );
+  }
+
+  String _idleTimeoutLabel(int minutes) {
+    switch (minutes) {
+      case 0:
+        return 'Manual Only';
+      case 5:
+        return '5 Minutes';
+      case 30:
+        return '30 Minutes';
+      case 60:
+        return '60 Minutes';
+      case 15:
+      default:
+        return '15 Minutes';
+    }
+  }
+
+  int _idleTimeoutMinutesFromLabel(String label) {
+    switch (label) {
+      case 'Manual Only':
+        return 0;
+      case '5 Minutes':
+        return 5;
+      case '30 Minutes':
+        return 30;
+      case '60 Minutes':
+        return 60;
+      case '15 Minutes':
+      default:
+        return 15;
+    }
   }
 
   // ========================================================

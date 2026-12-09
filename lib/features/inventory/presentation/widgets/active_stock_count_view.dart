@@ -518,7 +518,12 @@ class _ActiveStockCountViewState extends State<ActiveStockCountView> {
                             if (code.isEmpty) return;
                             try {
                               final variant = await _productRepo
-                                  .findVariantBySkuOrBarcode(code);
+                                  .findVariantBySkuOrBarcode(
+                                    code,
+                                    businessId: CurrentBusinessService
+                                        .instance
+                                        .currentBusinessId,
+                                  );
                               setModalState(() {
                                 foundVariant = variant;
                                 modalError = variant == null

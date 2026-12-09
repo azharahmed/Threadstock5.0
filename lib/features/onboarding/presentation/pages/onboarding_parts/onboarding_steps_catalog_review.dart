@@ -301,12 +301,12 @@ extension _OnboardingStepsCatalogReview on _OnboardingPageState {
     }
 
     if (mounted && NavigationGuard.navigatorKey.currentState == null) {
-      NavigationGuard.safePushNamedAndRemoveUntil(
+      unawaited(NavigationGuard.safePushNamedAndRemoveUntil(
         context,
         AppRoutes.login,
         (route) => false,
         source: 'OnboardingPage._handleSignOut.fallback',
-      );
+      ));
     }
   }
 

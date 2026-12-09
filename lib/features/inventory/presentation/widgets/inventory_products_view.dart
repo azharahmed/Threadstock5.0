@@ -1179,7 +1179,7 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
                                         backgroundColor: Color(0xFF15803D),
                                       ),
                                     );
-                                    _loadData();
+                                    unawaited(_loadData());
                                   }
                                 }
                               } catch (e) {

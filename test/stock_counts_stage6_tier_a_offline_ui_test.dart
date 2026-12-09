@@ -182,7 +182,10 @@ class Stage6MockProductRepo extends ProductRepository {
   final Future<ProductVariant?> Function(String query)? onFindVariant;
 
   @override
-  Future<ProductVariant?> findVariantBySkuOrBarcode(String query) async {
+  Future<ProductVariant?> findVariantBySkuOrBarcode(
+    String query, {
+    String? businessId,
+  }) async {
     if (onFindVariant != null) {
       return onFindVariant!(query);
     }

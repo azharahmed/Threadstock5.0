@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -99,7 +100,7 @@ Future<void> goToRoute(WidgetTester t, String route) async {
   final navFinder = find.byType(Navigator);
   if (navFinder.evaluate().isEmpty) failTest('No Navigator on screen');
   final nav = t.state<NavigatorState>(navFinder.first);
-  nav.pushNamedAndRemoveUntil(route, (_) => false);
+  unawaited(nav.pushNamedAndRemoveUntil(route, (_) => false));
   await pumpFor(t, 900);
 }
 

@@ -196,7 +196,7 @@ class PendingStockOperation {
 
 /// Durable, restart-resilient store for stock adjustment operations.
 /// Follows ThreadStock local storage architecture (%APPDATA%\ThreadStock on Windows,
-/// config/ fallback, and custom testing paths).
+/// OS application-support fallback via AppRuntimeStorage, and custom testing paths).
 class PendingStockOperationStore {
   PendingStockOperationStore._();
   static final PendingStockOperationStore instance =

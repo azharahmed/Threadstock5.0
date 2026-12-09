@@ -1,9 +1,11 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/widgets/keyboard_shortcuts_dialog.dart';
 import '../../../../core/auth/auth_service.dart';
+import '../../../../core/auth/terminal_session_lock_service.dart';
 import '../../../../core/business/current_business_service.dart';
 import '../../../../core/config/app_environment.dart';
 import '../../../../core/config/app_preferences_service.dart';
@@ -51,6 +53,8 @@ class _SettingsPageState extends State<SettingsPage> {
   String _defaultRowsPerPage = AppPreferencesService.defaultRowsPerPage;
   bool _enableQuickKeyboardShortcuts =
       AppPreferencesService.defaultEnableQuickKeyboardShortcuts;
+  int _terminalIdleTimeoutMinutes = 15;
+  bool _terminalAutoSignOutOnIdle = false;
 
   DateTime _diagnosticsCheckedAt = DateTime.now();
 
@@ -79,6 +83,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _tableDensity = prefs.getTableDensity(bizId);
     _defaultRowsPerPage = prefs.getDefaultRowsPerPage(bizId);
     _enableQuickKeyboardShortcuts = prefs.getEnableQuickKeyboardShortcuts(bizId);
+    _terminalIdleTimeoutMinutes = prefs.terminalIdleTimeoutMinutes;
+    _terminalAutoSignOutOnIdle = prefs.terminalAutoSignOutOnIdle;
   }
 
   void _syncNavIndexFromSection(String section) {

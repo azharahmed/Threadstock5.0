@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -154,7 +155,7 @@ class _RolesPermissionsViewState extends State<RolesPermissionsView>
         _isLoading = false;
         _roleNeedsRefresh = false;
       });
-      if (_roles.isNotEmpty) _loadRoleAuditEvents();
+      if (_roles.isNotEmpty) unawaited(_loadRoleAuditEvents());
     } catch (_) {
       if (!isCurrentSettingsRead(revision)) return;
       setState(() {

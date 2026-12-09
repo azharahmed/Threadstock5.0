@@ -32,6 +32,7 @@ jobs:
             'config/supabase.local.json' \
             'config/*_cache.json' \
             'config/onboarding_progress*.json' \
+            'config/user_preferences.json' \
             'config/pending_*.json' \
             'config/insights_snapshots.json' \
             'supabase/functions/.env' \
@@ -43,6 +44,7 @@ jobs:
             '*.zip' \
             '**/__pycache__/**' \
             'review_packages/**' \
+            'scratch/**' \
             'build_backups/**' \
             'build_evidence/**' \
             'build_preservation/**' \
@@ -78,7 +80,7 @@ jobs:
         run: flutter pub get
 
       - name: Static analysis (zero issues gate)
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-pub --fatal-infos --fatal-warnings lib test integration_test tool
 
       - name: Run full hermetic test suite
         run: flutter test --no-pub --exclude-tags live_local_docker
@@ -156,8 +158,14 @@ jobs:
       - name: Run SQL RLS & authorization regression tests
         run: |
           set -euo pipefail
+          shopt -s nullglob
           DB_URL=$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')
-          for sql_file in supabase/tests/*.sql; do
+          SQL_TESTS=(supabase/tests/*.sql)
+          if [ ${#SQL_TESTS[@]} -eq 0 ]; then
+            echo "::error::No SQL regression test files found under supabase/tests/*.sql"
+            exit 1
+          fi
+          for sql_file in "${SQL_TESTS[@]}"; do
             echo "=== Running $sql_file ==="
             psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$sql_file"
           done

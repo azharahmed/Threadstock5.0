@@ -1,0 +1,27 @@
+# ThreadStock 5.0 Gitleaks Configuration
+# Extends the default Gitleaks ruleset while allowlisting only explicitly
+# synthetic, non-production unit-test fixtures so CI secret scanning runs
+# with zero false positives.
+
+title = "ThreadStock 5.0 Gitleaks Policy"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Explicitly synthetic unit-test JWTs and dummy test keys in hermetic test suites"
+paths = [
+  '''^test/helpers/test_supabase_harness\.dart$''',
+  '''^test/core_app_logger_test\.dart$''',
+  '''^test/automations_stage1_real_data_test\.dart$''',
+  '''^test/restock_recommendation_contract_test\.dart$''',
+  '''^\.githooks/pre-commit$''',
+]
+regexes = [
+  '''dummy_test_anon_key_for_hermetic_unit_tests_only''',
+  '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9\.signature123456''',
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjMifQ\.sigvalue123''',
+  '''eyJhbGciOiJub25lIn0\.eyJleHAiOjQxMDI0NDQ4MDB9\.''',
+  '''sb_secret_abcdefghijklmnop1234''',
+  '''tok_live_9876543210''',
+]

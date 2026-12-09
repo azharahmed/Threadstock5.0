@@ -11,13 +11,16 @@ const BASE_CORS_HEADERS = {
   Vary: 'Origin',
 };
 
-// In-memory rate limiting per user (max 60 requests per minute)
+// Process-local fallback rate limiter (used only when the authoritative
+// PostgreSQL `check_and_increment_edge_rate_limit` RPC is unavailable, e.g.
+// unit-test mocks without an `.rpc()` stub).
 interface RateLimitEntry {
   count: number;
   resetAt: number;
 }
 const rateLimits = new Map<string, RateLimitEntry>();
 const MAX_REQUESTS_PER_MINUTE = 60;
+const RATE_LIMIT_WINDOW_SECONDS = 60;
 
 export function resetRateLimitsForTesting(): void {
   rateLimits.clear();
@@ -174,25 +177,71 @@ export async function handlePlacesSearchRequest(
       );
     }
 
-    // 2. Enforce Rate Limiting per authenticated user
-    const now = Date.now();
-    const entry = rateLimits.get(user.id);
-    if (entry && now < entry.resetAt) {
-      if (entry.count >= MAX_REQUESTS_PER_MINUTE) {
-        return new Response(
-          JSON.stringify({
-            ok: false,
-            error: 'Rate limit exceeded. Please wait a moment before searching again.',
-          }),
+    // 2. Enforce Rate Limiting per authenticated user.
+    // Primary: PostgreSQL-backed atomic quota shared across all Edge isolates
+    // and cold starts (Migration 088). Falls back to in-memory limiter if RPC
+    // is unavailable (e.g. unit test mocks).
+    let rateLimited = false;
+    let retryAfterSeconds = 60;
+    let usedDbRateLimit = false;
+
+    if (typeof (supabase as { rpc?: unknown }).rpc === 'function') {
+      try {
+        const { data: rlData, error: rlError } = await supabase.rpc(
+          'check_and_increment_edge_rate_limit',
           {
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            status: 429,
+            p_endpoint: 'places-search',
+            p_max_requests: MAX_REQUESTS_PER_MINUTE,
+            p_window_seconds: RATE_LIMIT_WINDOW_SECONDS,
           },
         );
+        if (!rlError && rlData && typeof rlData === 'object' && 'allowed' in rlData) {
+          usedDbRateLimit = true;
+          const allowed = Boolean((rlData as Record<string, unknown>).allowed);
+          if (!allowed) {
+            rateLimited = true;
+            const rawRetry = Number((rlData as Record<string, unknown>).retry_after_seconds);
+            retryAfterSeconds = Number.isFinite(rawRetry) && rawRetry > 0 ? Math.ceil(rawRetry) : 60;
+          }
+        }
+      } catch {
+        // Fall through to in-memory fallback so transient RPC issues do not cause 500s.
       }
-      entry.count++;
-    } else {
-      rateLimits.set(user.id, { count: 1, resetAt: now + 60_000 });
+    }
+
+    if (!usedDbRateLimit) {
+      const now = nowFn();
+      const entry = rateLimits.get(user.id);
+      if (entry && now < entry.resetAt) {
+        if (entry.count >= MAX_REQUESTS_PER_MINUTE) {
+          rateLimited = true;
+          retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+        } else {
+          entry.count++;
+        }
+      } else {
+        rateLimits.set(user.id, {
+          count: 1,
+          resetAt: now + RATE_LIMIT_WINDOW_SECONDS * 1000,
+        });
+      }
+    }
+
+    if (rateLimited) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: 'Rate limit exceeded. Please wait a moment before searching again.',
+        }),
+        {
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'application/json',
+            'Retry-After': String(retryAfterSeconds),
+          },
+          status: 429,
+        },
+      );
     }
 
     // 3. Verify Server-side Google API Key Secret

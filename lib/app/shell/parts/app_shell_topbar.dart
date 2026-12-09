@@ -826,14 +826,16 @@ extension _AppShellTopBar on AppShellState {
                       elevation: 8,
                       onSelected: (val) async {
                         if (val == 'switch_business') {
-                          SwitchBusinessDialog.show(
+                          unawaited(SwitchBusinessDialog.show(
                             context,
                             onBusinessSelected: _handleBusinessSwitch,
-                          );
+                          ));
                         } else if (val == 'profile') {
                           _updateState(() => _selectedIndex = 10);
                         } else if (val == 'shortcuts') {
-                          KeyboardShortcutsDialog.show(context);
+                          unawaited(KeyboardShortcutsDialog.show(context));
+                        } else if (val == 'lock_terminal') {
+                          TerminalSessionLockService.instance.lockNow();
                         } else if (val == 'sign_out') {
                           AppLogger.debug('Logout', 'tapped');
                           AppLogger.debug('Logout', 'calling Supabase signOut');
@@ -913,6 +915,29 @@ extension _AppShellTopBar on AppShellState {
                               const SizedBox(width: 10),
                               Text(
                                 'Keyboard Shortcuts',
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF1E1C1A),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuDivider(height: 1),
+                        PopupMenuItem<String>(
+                          value: 'lock_terminal',
+                          height: 38,
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 17,
+                                color: Color(0xFF5E574E),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                'Lock Terminal',
                                 style: GoogleFonts.inter(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w500,

@@ -166,7 +166,7 @@ void main() {
         );
 
         // Cleanup
-        service.resetToDefault();
+        await service.resetToDefault();
       },
     );
   });

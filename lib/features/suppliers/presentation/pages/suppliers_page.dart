@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -87,7 +88,7 @@ class _SuppliersPageState extends State<SuppliersPage> {
         _isLoading = false;
       });
       if (_selectedTab == 1) {
-        _loadSupplierPurchaseOrders();
+        unawaited(_loadSupplierPurchaseOrders());
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);

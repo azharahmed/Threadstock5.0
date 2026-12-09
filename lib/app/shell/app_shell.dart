@@ -42,8 +42,10 @@ import '../widgets/switch_business_dialog.dart';
 import '../widgets/search_shortcut_coachmark.dart';
 import '../../core/auth/auth_service.dart';
 import '../../core/auth/authorization_service.dart';
+import '../../core/auth/terminal_session_lock_service.dart';
 import '../../core/navigation/navigation_guard.dart';
 import '../router/app_router.dart';
+import 'widgets/terminal_lock_overlay.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
 part 'parts/app_shell_selectors.dart';
@@ -394,9 +396,15 @@ class AppShellState extends State<AppShell> {
     AuthorizationService.instance.addListener(_onAuthChanged);
     AuthService.instance.addListener(_onLocationActorChanged);
     UserProfileService.instance.addListener(_onProfileChanged);
+    TerminalSessionLockService.instance.addListener(_onTerminalLockChanged);
+    TerminalSessionLockService.instance.attachShell();
     _refreshSidebarLogo();
     _refreshHeldSalesCount();
     AppShell.handleBusinessSwitchHandler = _handleBusinessSwitch;
+  }
+
+  void _onTerminalLockChanged() {
+    _safeSetState(() {});
   }
 
   void _onProfileChanged() {
@@ -560,7 +568,7 @@ class AppShellState extends State<AppShell> {
       if (progress.isOnboardingCompleted) {
         // Business is fully onboarded — stay in (or navigate to) the app shell.
         // Reload locations/workspace name for the new business.
-        _loadRealBusinessAndLocations();
+        unawaited(_loadRealBusinessAndLocations());
         if (!mounted) return;
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -597,12 +605,12 @@ class AppShellState extends State<AppShell> {
         final firstIncomplete = progress.firstIncompleteStep;
         final targetRoute = AppBootstrapService.routeForStep(firstIncomplete);
         if (!mounted) return;
-        NavigationGuard.safePushNamedAndRemoveUntil(
+        unawaited(NavigationGuard.safePushNamedAndRemoveUntil(
           context,
           targetRoute,
           (route) => false,
           source: 'AppShell._handleBusinessSwitch.midOnboarding',
-        );
+        ));
       }
     } catch (e) {
       AppLogger.warn('AppShell', 'Failed business switch to $newBusinessId: $e');
@@ -698,6 +706,8 @@ class AppShellState extends State<AppShell> {
     AuthorizationService.instance.removeListener(_onAuthChanged);
     AuthService.instance.removeListener(_onLocationActorChanged);
     UserProfileService.instance.removeListener(_onProfileChanged);
+    TerminalSessionLockService.instance.removeListener(_onTerminalLockChanged);
+    TerminalSessionLockService.instance.detachShell();
     _locationTooltipSuppressed.dispose();
     _settingsSearchPreviewController.dispose();
     super.dispose();
@@ -888,7 +898,7 @@ class AppShellState extends State<AppShell> {
       return;
     }
     _lastLoadedBusinessId = bizId;
-    _loadOperationalLocations(bizId);
+    unawaited(_loadOperationalLocations(bizId));
     final biz = CurrentBusinessService.instance.currentBusiness;
     final onboardingProgress = OnboardingRepository.instance.currentProgress;
 
@@ -1122,6 +1132,10 @@ class AppShellState extends State<AppShell> {
         }
 
         if (event is KeyDownEvent) {
+          TerminalSessionLockService.instance.recordActivity();
+          if (TerminalSessionLockService.instance.isLocked) {
+            return KeyEventResult.ignored;
+          }
           if (event.logicalKey == LogicalKeyboardKey.escape &&
               _showSearchShortcutCoachmark) {
             AppPreferencesService.instance
@@ -1145,8 +1159,16 @@ class AppShellState extends State<AppShell> {
         }
         return KeyEventResult.ignored;
       },
-      child: Scaffold(
-        body: Row(
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) =>
+            TerminalSessionLockService.instance.recordActivity(),
+        onPointerSignal: (_) =>
+            TerminalSessionLockService.instance.recordActivity(),
+        child: Stack(
+          children: [
+            Scaffold(
+              body: Row(
           children: [
             // Left ThreadStock Desktop Sidebar
             _buildSidebar(),
@@ -1236,6 +1258,13 @@ class AppShellState extends State<AppShell> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+            if (TerminalSessionLockService.instance.isLocked)
+              const Positioned.fill(
+                child: TerminalLockOverlay(),
+              ),
           ],
         ),
       ),

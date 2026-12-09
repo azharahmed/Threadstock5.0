@@ -170,8 +170,8 @@ Future<void> main(List<String> args) async {
       email: emailOther,
       password: password,
     );
-    clientB.realtime.setAuth(authB.session!.accessToken);
-    clientOther.realtime.setAuth(authOther.session!.accessToken);
+    await clientB.realtime.setAuth(authB.session!.accessToken);
+    await clientOther.realtime.setAuth(authOther.session!.accessToken);
     // Sanity check: confirm Client B can SELECT the row under RLS before subscribing
     final rlsCheck = await clientB
         .from('inventory_balances')

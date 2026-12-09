@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -405,7 +406,7 @@ class _PurchaseOrderDetailViewState extends State<PurchaseOrderDetailView> {
               try {
                 await _repo.approvePurchaseOrder(po.id);
                 _showFeedback('Purchase Order ${po.poNumber} approved.');
-                _loadData();
+                unawaited(_loadData());
                 widget.onOrderUpdated?.call();
               } catch (e) {
                 _showFeedback(
@@ -441,7 +442,7 @@ class _PurchaseOrderDetailViewState extends State<PurchaseOrderDetailView> {
               try {
                 await _repo.rejectPurchaseOrder(po.id);
                 _showFeedback('Purchase Order ${po.poNumber} rejected.');
-                _loadData();
+                unawaited(_loadData());
                 widget.onOrderUpdated?.call();
               } catch (e) {
                 _showFeedback(

@@ -11,6 +11,7 @@ import '../../sales/domain/models/sale_return.dart';
 import '../../settings/data/business_profile_repository.dart';
 import '../../inventory/domain/models/product_inventory_summary.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/postgrest_filter_sanitizer.dart';
 import 'package:threadstock/core/network/supabase_pagination.dart';
 
 class DashboardData {
@@ -916,8 +917,11 @@ class DashboardRepository {
             .inFilter('status', ['draft', 'pending', 'in_transit']);
 
         if (resolvedLocationId != null) {
+          final quotedLocationId = PostgrestFilterSanitizer.quoteValue(
+            resolvedLocationId,
+          );
           transferQuery = transferQuery.or(
-            'source_location_id.eq.$resolvedLocationId,destination_location_id.eq.$resolvedLocationId',
+            'source_location_id.eq.$quotedLocationId,destination_location_id.eq.$quotedLocationId',
           );
         }
 

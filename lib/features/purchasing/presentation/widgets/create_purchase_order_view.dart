@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/threadstock_hover_row.dart';
@@ -519,10 +520,10 @@ class _CreatePurchaseOrderViewState extends State<CreatePurchaseOrderView> {
                               .map((v) => v.productId)
                               .toSet();
                           for (final pid in distinctProdIds) {
-                            PurchasingRepository.instance.linkProductToSupplier(
+                            unawaited(PurchasingRepository.instance.linkProductToSupplier(
                               productId: pid,
                               supplierId: selectedSuppId,
-                            );
+                            ));
                           }
                         }
 

@@ -1,0 +1,27 @@
+#!/usr/bin/env sh
+# ThreadStock 5.0 pre-push PR-only main branch guard (Section 5.2).
+# Prevents accidental direct pushes to `main` so all changes go through
+# Pull Requests and automated CI checks.
+#
+# Enable once per clone with:
+#   git config core.hooksPath .githooks
+#
+# Emergency release-admin override (requires explicit opt-in):
+#   ALLOW_DIRECT_MAIN_PUSH=1 git push origin main
+
+set -eu
+
+if [ "${ALLOW_DIRECT_MAIN_PUSH:-0}" = "1" ]; then
+  exit 0
+fi
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "ERROR [pre-push]: Direct pushes to 'main' are blocked by ThreadStock 5.0 PR-only policy." >&2
+    echo "Create a topic branch (e.g. 'git checkout -b fix/my-change'), push it, and open a Pull Request." >&2
+    echo "If you are performing an explicitly owner-approved release operation, set ALLOW_DIRECT_MAIN_PUSH=1." >&2
+    exit 1
+  fi
+done
+
+exit 0

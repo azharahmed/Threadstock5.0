@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -215,7 +216,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
       preloadedSale: _sale,
     );
     if (inv != null && mounted) {
-      FullInvoicePreviewDialog.show(context: context, invoice: inv);
+      unawaited(FullInvoicePreviewDialog.show(context: context, invoice: inv));
     } else if (mounted) {
       _showFeedback('Invoice record not found for ${_sale!.saleNumber}');
     }
@@ -1910,7 +1911,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                             saleId: sale.id,
                           );
                           if (res != null && mounted) {
-                            _loadSale();
+                            unawaited(_loadSale());
                           }
                         }
                       : null,

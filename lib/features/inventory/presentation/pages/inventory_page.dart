@@ -642,11 +642,11 @@ class _InventoryPageState extends State<InventoryPage> {
               _inventoryRefreshKey++;
               _notifyTitle();
             });
-            _loadProducts();
+            unawaited(_loadProducts());
             if (widget.onBackFromUpload != null) {
               widget.onBackFromUpload!();
             } else if (Navigator.canPop(context)) {
-              Navigator.maybePop(context);
+              unawaited(Navigator.maybePop(context));
             }
           },
           onBack: () {

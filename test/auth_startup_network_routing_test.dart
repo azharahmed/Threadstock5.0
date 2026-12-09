@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -157,7 +158,7 @@ void main() {
         );
 
         CurrentBusinessService.instance.setCurrentBusiness(biz);
-        OnboardingRepository.instance.saveProgress(
+        unawaited(OnboardingRepository.instance.saveProgress(
           const OnboardingProgress(
             isBusinessCompleted: true,
             isLocationCompleted: true,
@@ -167,7 +168,7 @@ void main() {
             isOnboardingCompleted: true,
             businessId: bizId,
           ),
-        );
+        ));
 
         final result = await AppBootstrapService.bootstrap();
 

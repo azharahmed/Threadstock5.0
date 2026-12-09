@@ -5,12 +5,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../business/app_bootstrap_service.dart';
 import '../business/current_business_service.dart';
 import '../config/app_preferences_service.dart';
+import '../config/app_runtime_storage.dart';
+import '../storage/signed_media_url_service.dart';
 import '../../features/inventory/data/location_repository.dart';
 import '../../features/onboarding/data/onboarding_repository.dart';
 import '../../features/profile/data/user_profile_service.dart';
 import '../../features/sales/presentation/active_sale_session.dart';
 import 'auth_network_utils.dart';
 import 'authorization_service.dart';
+import 'terminal_session_lock_service.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
 enum AuthStatus {
@@ -302,7 +305,10 @@ class AuthService extends ChangeNotifier {
         OnboardingRepository.instance.clearCache();
         ActiveSaleSession.instance.clear(preserveLocation: false);
         UserProfileService.instance.clear();
-        AppPreferencesService.instance.clearAuthDependentCache();
+        SignedMediaUrlService.instance.clearCache();
+        TerminalSessionLockService.instance.handleSignedOut();
+        unawaited(AppPreferencesService.instance.clearAuthDependentCache());
+        unawaited(AppRuntimeStorage.wipeAllRuntimeCaches());
         break;
 
       case AuthChangeEvent.passwordRecovery:
@@ -525,7 +531,10 @@ class AuthService extends ChangeNotifier {
         OnboardingRepository.instance.clearCache();
         ActiveSaleSession.instance.clear(preserveLocation: false);
         UserProfileService.instance.clear();
+        SignedMediaUrlService.instance.clearCache();
+        TerminalSessionLockService.instance.handleSignedOut();
         await AppPreferencesService.instance.clearAuthDependentCache();
+        await AppRuntimeStorage.wipeAllRuntimeCaches();
       }
     }
   }

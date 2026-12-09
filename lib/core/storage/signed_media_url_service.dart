@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../logging/app_logger.dart';
@@ -124,7 +123,7 @@ class SignedMediaUrlService {
     _cache.remove(_cacheKey(bucket, storagePath));
   }
 
-  @visibleForTesting
+  /// Clears all cached signed URLs (invoked on sign-out and in tests).
   void clearCache() {
     _cache.clear();
   }

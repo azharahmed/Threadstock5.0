@@ -178,7 +178,7 @@ class PendingTransferOperation {
 
 /// Durable, restart-resilient recovery journal for stock transfer operations.
 /// Follows ThreadStock local storage architecture (%APPDATA%\ThreadStock on Windows,
-/// config/ fallback, and custom testing paths) with atomic temporary file writes,
+/// OS application-support fallback via AppRuntimeStorage, and custom testing paths) with atomic temporary file writes,
 /// serialized async writer queue, backup recovery, corruption guards, and actor/tenant isolation.
 class PendingTransferOperationStore {
   PendingTransferOperationStore._();

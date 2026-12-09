@@ -907,7 +907,7 @@ extension _InventoryProductsDialogs on _InventoryProductsViewState {
                                           ),
                                         );
                                       }
-                                      _loadData();
+                                      unawaited(_loadData());
                                     }
                                   },
                             style: FilledButton.styleFrom(

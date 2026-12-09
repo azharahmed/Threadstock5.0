@@ -10,6 +10,7 @@
 //   6. Incomplete onboarding requirements are preserved (routes to step, not overview).
 // ==============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,7 +168,7 @@ void main() {
           isOnboardingCompleted: false,
         );
 
-        OnboardingRepository.instance.saveProgress(targetProgress);
+        unawaited(OnboardingRepository.instance.saveProgress(targetProgress));
         OnboardingRepository.loadProgressForBusinessOverride = (bId) async => targetProgress;
 
         final targetBusiness = Business(
@@ -609,7 +610,7 @@ void main() {
         isTeamCompleted: true,
         isOnboardingCompleted: true,
       );
-      OnboardingRepository.instance.saveProgress(completedProgress);
+      unawaited(OnboardingRepository.instance.saveProgress(completedProgress));
       OnboardingRepository.loadProgressForBusinessOverride = (bId) async => completedProgress;
       AppBootstrapService.setLastResultForTesting(
         const BootstrapResult(

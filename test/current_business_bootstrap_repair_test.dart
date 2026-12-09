@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:threadstock/app/router/app_router.dart';
@@ -148,7 +149,7 @@ void main() {
         );
 
         CurrentBusinessService.instance.setCurrentBusiness(biz);
-        OnboardingRepository.instance.saveProgress(
+        unawaited(OnboardingRepository.instance.saveProgress(
           const OnboardingProgress(
             isBusinessCompleted: true,
             isLocationCompleted: true,
@@ -158,7 +159,7 @@ void main() {
             isOnboardingCompleted: true,
             businessId: launchGridBizId,
           ),
-        );
+        ));
 
         AuthService.instance.setAuthenticatedForTesting(
           user: const User(
@@ -197,7 +198,7 @@ void main() {
         // Force preference to malformed ID
         AppPreferencesService.resetForTesting(businessId: 'biz_launchgrid_001');
 
-        OnboardingRepository.instance.saveProgress(
+        unawaited(OnboardingRepository.instance.saveProgress(
           const OnboardingProgress(
             isBusinessCompleted: true,
             isLocationCompleted: true,
@@ -207,7 +208,7 @@ void main() {
             isOnboardingCompleted: true,
             businessId: launchGridBizId,
           ),
-        );
+        ));
 
         AuthService.instance.setAuthenticatedForTesting(
           user: const User(

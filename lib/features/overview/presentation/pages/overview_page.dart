@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/auth/auth_service.dart';
@@ -255,7 +256,7 @@ class _OverviewPageState extends State<OverviewPage> {
       _isManualRefreshing = false;
       if (mounted && _hasPendingReload) {
         _hasPendingReload = false;
-        _loadDashboardData();
+        unawaited(_loadDashboardData());
       }
     }
   }
@@ -342,10 +343,10 @@ class _OverviewPageState extends State<OverviewPage> {
             if (!mounted) return;
             if (res == 'save') {
               await layoutService.saveCurrentLayout();
-              if (mounted) Navigator.of(this.context).maybePop();
+              if (mounted) unawaited(Navigator.of(this.context).maybePop());
             } else if (res == 'discard') {
               layoutService.cancelCustomizing();
-              if (mounted) Navigator.of(this.context).maybePop();
+              if (mounted) unawaited(Navigator.of(this.context).maybePop());
             }
           },
           child: Column(
@@ -875,7 +876,7 @@ class _OverviewPageState extends State<OverviewPage> {
                                       .setCurrentLocationId(created.id);
                                   if (context.mounted) {
                                     Navigator.of(dialogCtx).pop();
-                                    _loadDashboardData();
+                                    unawaited(_loadDashboardData());
                                   }
                                 } catch (e) {
                                   setDialogState(() {
@@ -1691,7 +1692,7 @@ class _OverviewPageState extends State<OverviewPage> {
                         );
                         if (!isCurrentWorkspace()) return;
                         if (ctx.mounted) Navigator.of(ctx).pop();
-                        _loadDashboardData();
+                        unawaited(_loadDashboardData());
                       } catch (e) {
                         if (!ctx.mounted || !isCurrentWorkspace()) return;
                         setDialogState(() => isSaving = false);

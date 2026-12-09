@@ -25,7 +25,8 @@ class PendingSaleOperation {
   final List<Map<String, dynamic>> items;
   final List<Map<String, dynamic>> payments;
   final DateTime dispatchedAt;
-  final String status; // 'in_flight', 'outcome_uncertain', 'confirmed_posted', 'definitely_rejected'
+  final String
+  status; // 'in_flight', 'outcome_uncertain', 'confirmed_posted', 'definitely_rejected'
   final DateTime? resolvedAt;
   final String? errorDetails;
   final String? serverSaleId;
@@ -61,9 +62,9 @@ class PendingSaleOperation {
   bool get isDefinitelyRejected => status == 'definitely_rejected';
 
   int get totalQuantity => items.fold<int>(
-        0,
-        (sum, item) => sum + ((item['quantity'] as num?)?.toInt() ?? 0),
-      );
+    0,
+    (sum, item) => sum + ((item['quantity'] as num?)?.toInt() ?? 0),
+  );
 
   bool matchesExactIntent({
     required String businessId,
@@ -179,7 +180,8 @@ class PendingReturnOperation {
   final List<Map<String, dynamic>> items;
   final String reason;
   final DateTime dispatchedAt;
-  final String status; // 'in_flight', 'outcome_uncertain', 'confirmed_posted', 'definitely_rejected'
+  final String
+  status; // 'in_flight', 'outcome_uncertain', 'confirmed_posted', 'definitely_rejected'
   final DateTime? resolvedAt;
   final String? errorDetails;
   final String? serverReturnId;
@@ -324,7 +326,12 @@ class PendingSaleOperationStore {
         if (bakFile.existsSync()) bakFile.deleteSync();
       }
     } catch (error, stackTrace) {
-      AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in clearForTesting', error, stackTrace);
+      AppLogger.swallowed(
+        'PendingSaleOperationStore',
+        'Handled exception in clearForTesting',
+        error,
+        stackTrace,
+      );
     }
     _loaded = false;
     _saveLock = null;
@@ -404,7 +411,12 @@ class PendingSaleOperationStore {
             );
           }
         } catch (error, stackTrace) {
-          AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in file', error, stackTrace);
+          AppLogger.swallowed(
+            'PendingSaleOperationStore',
+            'Handled exception in loadTmpPreflight',
+            error,
+            stackTrace,
+          );
         }
       }
 
@@ -415,7 +427,10 @@ class PendingSaleOperationStore {
           content = file.readAsStringSync();
         } catch (e) {
           primaryHadReadError = true;
-          AppLogger.warn('PendingSaleOperationStore', 'Error reading primary file: $e');
+          AppLogger.warn(
+            'PendingSaleOperationStore',
+            'Error reading primary file: $e',
+          );
         }
       }
 
@@ -428,9 +443,14 @@ class PendingSaleOperationStore {
           );
         } catch (e) {
           _hasCorruption = true;
-          AppLogger.warn('PendingSaleOperationStore', 'Primary file corrupted, attempting backup recovery: $e');
+          AppLogger.warn(
+            'PendingSaleOperationStore',
+            'Primary file corrupted, attempting backup recovery: $e',
+          );
         }
-      } else if (file.existsSync() && content != null && content.trim().isEmpty) {
+      } else if (file.existsSync() &&
+          content != null &&
+          content.trim().isEmpty) {
         _hasCorruption = true;
       }
 
@@ -441,7 +461,12 @@ class PendingSaleOperationStore {
           try {
             tmpFile.renameSync(file.path);
           } catch (error, stackTrace) {
-            AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in operation', error, stackTrace);
+            AppLogger.swallowed(
+              'PendingSaleOperationStore',
+              'Handled exception promoting tmp file',
+              error,
+              stackTrace,
+            );
           }
         }
       }
@@ -461,7 +486,12 @@ class PendingSaleOperationStore {
                   'Primary pending sale operations storage was corrupted. Recovered from local backup copy.';
             }
           } catch (error, stackTrace) {
-            AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in operation', error, stackTrace);
+            AppLogger.swallowed(
+              'PendingSaleOperationStore',
+              'Handled exception loading backup file',
+              error,
+              stackTrace,
+            );
           }
         }
       }
@@ -480,14 +510,20 @@ class PendingSaleOperationStore {
           if (it is Map) {
             try {
               var op = PendingSaleOperation.fromJson(
-                  Map<String, dynamic>.from(it));
+                Map<String, dynamic>.from(it),
+              );
               // In-flight transactions on startup indicate termination before completion
               if (op.status == 'in_flight') {
                 op = op.copyWith(status: 'outcome_uncertain');
               }
               _salesCache[op.operationId] = op;
             } catch (error, stackTrace) {
-              AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in operation', error, stackTrace);
+              AppLogger.swallowed(
+                'PendingSaleOperationStore',
+                'Handled exception decoding sale operation',
+                error,
+                stackTrace,
+              );
             }
           }
         }
@@ -496,19 +532,28 @@ class PendingSaleOperationStore {
           if (it is Map) {
             try {
               var op = PendingReturnOperation.fromJson(
-                  Map<String, dynamic>.from(it));
+                Map<String, dynamic>.from(it),
+              );
               if (op.status == 'in_flight') {
                 op = op.copyWith(status: 'outcome_uncertain');
               }
               _returnsCache[op.operationId] = op;
             } catch (error, stackTrace) {
-              AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in operation', error, stackTrace);
+              AppLogger.swallowed(
+                'PendingSaleOperationStore',
+                'Handled exception decoding return operation',
+                error,
+                stackTrace,
+              );
             }
           }
         }
       }
     } catch (e) {
-      AppLogger.warn('PendingSaleOperationStore', 'Error loading from disk: $e');
+      AppLogger.warn(
+        'PendingSaleOperationStore',
+        'Error loading from disk: $e',
+      );
     }
     _loaded = true;
   }
@@ -537,7 +582,12 @@ class PendingSaleOperationStore {
         try {
           await prev;
         } catch (error, stackTrace) {
-          AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in FileSystemException', error, stackTrace);
+          AppLogger.swallowed(
+            'PendingSaleOperationStore',
+            'Handled exception waiting for prior save lock',
+            error,
+            stackTrace,
+          );
         }
       }
       await _executeSaveToDisk();
@@ -595,18 +645,29 @@ class PendingSaleOperationStore {
             }
           }
         } catch (_) {
-          AppLogger.debug('PendingSaleOperationStore', 'Preserving existing .bak; current file unparseable');
+          AppLogger.debug(
+            'PendingSaleOperationStore',
+            'Preserving existing .bak; current file unparseable',
+          );
         }
         try {
           file.deleteSync();
         } catch (error, stackTrace) {
-          AppLogger.swallowed('PendingSaleOperationStore', 'Handled exception in operation', error, stackTrace);
+          AppLogger.swallowed(
+            'PendingSaleOperationStore',
+            'Handled exception deleting superseded primary file',
+            error,
+            stackTrace,
+          );
         }
       }
 
       tmpFile.renameSync(file.path);
     } catch (e) {
-      AppLogger.warn('PendingSaleOperationStore', 'Critical error saving to disk: $e');
+      AppLogger.warn(
+        'PendingSaleOperationStore',
+        'Critical error saving to disk: $e',
+      );
       rethrow;
     }
   }

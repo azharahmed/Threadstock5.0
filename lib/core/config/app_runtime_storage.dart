@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Centralized OS-level runtime storage resolver for ThreadStock caches and
@@ -12,14 +13,77 @@ import 'package:threadstock/core/logging/app_logger.dart';
 /// - Under `flutter test` (`FLUTTER_TEST=true`): resolves to an isolated
 ///   per-isolate directory under [Directory.systemTemp].
 /// - On Windows: resolves to `%LOCALAPPDATA%\ThreadStock` (falling back to
-///   `%APPDATA%\ThreadStock` or system temp).
-/// - On macOS / Linux: resolves to `$XDG_CACHE_HOME/ThreadStock` or
-///   `$HOME/.local/share/ThreadStock` (falling back to system temp).
+///   `path_provider`'s [getApplicationSupportDirectory], `%APPDATA%\ThreadStock`,
+///   or system temp).
+/// - On Android / iOS / macOS / Linux: initialized at app startup via
+///   `path_provider`'s [getApplicationSupportDirectory], with OS environment
+///   (`$XDG_CACHE_HOME/ThreadStock`, `$HOME/.local/share/ThreadStock`) and
+///   system temp fallbacks when called synchronously before binding init.
 abstract final class AppRuntimeStorage {
   @visibleForTesting
   static String? customDirectoryPathForTesting;
 
+  @visibleForTesting
+  static Future<Directory> Function()? appSupportDirectoryResolverOverride;
+
   static Directory? _flutterTestIsolatedDir;
+  static Directory? _initializedAppSupportDir;
+
+  /// Resolves and caches the OS application support directory at startup via
+  /// `path_provider`. Safe to call multiple times and safe in headless tests.
+  static Future<Directory?> initialize() async {
+    try {
+      if (customDirectoryPathForTesting != null) {
+        return resolveDirectory();
+      }
+
+      if (appSupportDirectoryResolverOverride == null &&
+          Platform.environment['FLUTTER_TEST'] == 'true') {
+        return resolveDirectory();
+      }
+
+      if (appSupportDirectoryResolverOverride == null && Platform.isWindows) {
+        final localAppData = Platform.environment['LOCALAPPDATA'];
+        if (localAppData != null && localAppData.trim().isNotEmpty) {
+          final dir = Directory('$localAppData\\ThreadStock');
+          if (!dir.existsSync()) dir.createSync(recursive: true);
+          _initializedAppSupportDir = dir;
+          return dir;
+        }
+      }
+
+      final resolver =
+          appSupportDirectoryResolverOverride ?? getApplicationSupportDirectory;
+      final supportDir = await resolver();
+      final resolved =
+          (Platform.isWindows || Platform.isLinux || Platform.isMacOS) &&
+              !supportDir.path.toLowerCase().endsWith('threadstock')
+          ? Directory(
+              '${supportDir.path}${Platform.pathSeparator}ThreadStock',
+            )
+          : supportDir;
+      if (!resolved.existsSync()) {
+        resolved.createSync(recursive: true);
+      }
+      _initializedAppSupportDir = resolved;
+      return resolved;
+    } catch (error, stackTrace) {
+      AppLogger.swallowed(
+        'AppRuntimeStorage',
+        'path_provider initialization fell back to synchronous OS resolution',
+        error,
+        stackTrace,
+      );
+      return resolveDirectory();
+    }
+  }
+
+  @visibleForTesting
+  static void resetForTesting() {
+    customDirectoryPathForTesting = null;
+    appSupportDirectoryResolverOverride = null;
+    _initializedAppSupportDir = null;
+  }
 
   /// Resolves and ensures the OS-appropriate ThreadStock runtime directory.
   static Directory? resolveDirectory() {
@@ -28,6 +92,13 @@ abstract final class AppRuntimeStorage {
         final dir = Directory(customDirectoryPathForTesting!);
         if (!dir.existsSync()) dir.createSync(recursive: true);
         return dir;
+      }
+
+      if (_initializedAppSupportDir != null) {
+        if (!_initializedAppSupportDir!.existsSync()) {
+          _initializedAppSupportDir!.createSync(recursive: true);
+        }
+        return _initializedAppSupportDir;
       }
 
       if (Platform.environment['FLUTTER_TEST'] == 'true') {
@@ -116,4 +187,64 @@ abstract final class AppRuntimeStorage {
   /// Sanitizes an arbitrary identifier for safe filename interpolation.
   static String sanitizeFilenameSegment(String raw) =>
       raw.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+
+  static bool _isWipeableCacheFileName(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('_cache.json') ||
+        lower.startsWith('onboarding_progress') ||
+        lower.startsWith('pending_') ||
+        lower == 'insights_snapshots.json' ||
+        lower.startsWith('active_sale_session');
+  }
+
+  /// Wipes all session- and tenant-scoped runtime cache files on disk (SEC-9).
+  ///
+  /// Called during sign-out so a subsequent cashier on a shared Windows POS
+  /// terminal never inherits stale cached catalog, onboarding, or draft sale
+  /// artifacts from the previous operator.
+  static Future<int> wipeAllRuntimeCaches() async {
+    var deleted = 0;
+    final dirsToClean = <Directory>[];
+    final runtimeDir = resolveDirectory();
+    if (runtimeDir != null && runtimeDir.existsSync()) {
+      dirsToClean.add(runtimeDir);
+    }
+    if (Platform.environment['FLUTTER_TEST'] != 'true') {
+      final legacyConfig = Directory('config');
+      if (legacyConfig.existsSync()) {
+        dirsToClean.add(legacyConfig);
+      }
+    }
+
+    for (final dir in dirsToClean) {
+      try {
+        for (final entity in dir.listSync(followLinks: false)) {
+          if (entity is! File) continue;
+          final baseName = entity.uri.pathSegments.isNotEmpty
+              ? entity.uri.pathSegments.last
+              : entity.path.split(RegExp(r'[/\\]')).last;
+          if (!_isWipeableCacheFileName(baseName)) continue;
+          try {
+            entity.deleteSync();
+            deleted++;
+          } catch (error, stackTrace) {
+            AppLogger.swallowed(
+              'AppRuntimeStorage',
+              'Failed to delete cache file $baseName during sign-out wipe',
+              error,
+              stackTrace,
+            );
+          }
+        }
+      } catch (error, stackTrace) {
+        AppLogger.swallowed(
+          'AppRuntimeStorage',
+          'Failed to scan runtime directory during sign-out wipe',
+          error,
+          stackTrace,
+        );
+      }
+    }
+    return deleted;
+  }
 }

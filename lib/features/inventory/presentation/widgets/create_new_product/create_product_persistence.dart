@@ -391,7 +391,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
         _isSavingDraft = false;
       });
 
-      _loadMostUsedTags();
+      unawaited(_loadMostUsedTags());
 
       if (widget.onDraftSaved != null) {
         widget.onDraftSaved!(saved);
@@ -485,7 +485,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
                   businessId: operationBusinessId,
                 );
                 if (match != null && mounted) {
-                  _showPossibleMatchReviewDialog(match);
+                  unawaited(_showPossibleMatchReviewDialog(match));
                 }
               },
             ),
@@ -561,7 +561,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
                   businessId: operationBusinessId,
                 );
                 if (match != null && mounted) {
-                  _showPossibleMatchReviewDialog(match);
+                  unawaited(_showPossibleMatchReviewDialog(match));
                 }
               },
             ),
@@ -1225,7 +1225,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
         _isPublishing = false;
       });
 
-      _loadMostUsedTags();
+      unawaited(_loadMostUsedTags());
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -1240,7 +1240,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
       if (widget.onPublishProduct != null) {
         await widget.onPublishProduct!();
       } else if (Navigator.canPop(context)) {
-        Navigator.maybePop(context);
+        unawaited(Navigator.maybePop(context));
       }
     } on OptimisticLockException catch (ole) {
       if (!_isCurrentFormOperation(
@@ -1320,7 +1320,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
                   businessId: operationBusinessId,
                 );
                 if (match != null && mounted) {
-                  _showPossibleMatchReviewDialog(match);
+                  unawaited(_showPossibleMatchReviewDialog(match));
                 }
               },
             ),
@@ -1396,7 +1396,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
                   businessId: operationBusinessId,
                 );
                 if (match != null && mounted) {
-                  _showPossibleMatchReviewDialog(match);
+                  unawaited(_showPossibleMatchReviewDialog(match));
                 }
               },
             ),
@@ -1490,7 +1490,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
     }
 
     if (Navigator.canPop(context)) {
-      Navigator.maybePop(context);
+      unawaited(Navigator.maybePop(context));
     }
   }
 }

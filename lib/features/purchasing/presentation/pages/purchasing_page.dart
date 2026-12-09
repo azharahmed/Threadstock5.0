@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/threadstock_page_header.dart';
@@ -285,7 +286,7 @@ class _PurchasingPageState extends State<PurchasingPage> {
             _ordersErrorMessage = null;
           });
           if (_selectedOrder != null) {
-            _enrichSelectedOrder(_selectedOrder!.id);
+            unawaited(_enrichSelectedOrder(_selectedOrder!.id));
           }
         }
         return;
@@ -358,7 +359,7 @@ class _PurchasingPageState extends State<PurchasingPage> {
           _ordersErrorMessage = null;
         });
         if (_selectedOrder != null) {
-          _enrichSelectedOrder(_selectedOrder!.id);
+          unawaited(_enrichSelectedOrder(_selectedOrder!.id));
         }
       }
     } on PostgrestException catch (e) {

@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -190,7 +191,7 @@ class _UploadFileViewState extends State<UploadFileView> {
     }
 
     if (Navigator.canPop(context)) {
-      Navigator.maybePop(context);
+      unawaited(Navigator.maybePop(context));
     }
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -155,7 +156,7 @@ void main() {
       const testLocationId = 'aaaa9999-bbbb-cccc-dddd-179198600006';
       CurrentBusinessService.instance.setCurrentLocationId(testLocationId);
       CurrentBusinessService.instance.setSelectedLocation(testLocationId);
-      AppPreferencesService.instance.setCurrentLocationId(targetBizId, testLocationId);
+      unawaited(AppPreferencesService.instance.setCurrentLocationId(targetBizId, testLocationId));
       ActiveSaleSession.instance.locationId = testLocationId;
 
       const flagshipLoc = StockLocation(

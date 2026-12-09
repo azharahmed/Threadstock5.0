@@ -1396,21 +1396,37 @@ class ProductRepository {
     return counts;
   }
 
-  Future<ProductVariant?> findVariantBySkuOrBarcode(String query) async {
+  Future<ProductVariant?> findVariantBySkuOrBarcode(
+    String query, {
+    String? businessId,
+  }) async {
     final normalized = PostgrestFilterSanitizer.normalizeInput(query);
     if (normalized.isEmpty) return null;
     final sb = client;
     if (sb != null) {
+      final resolvedBusinessId =
+          (businessId?.trim().isNotEmpty ?? false)
+              ? businessId!.trim()
+              : CurrentBusinessService.instance.currentBusinessId?.trim();
+      // Defense-in-depth (SEC-8): never query product_variants unscoped for
+      // an authenticated multi-business session.
+      if ((resolvedBusinessId == null || resolvedBusinessId.isEmpty) &&
+          sb.auth.currentUser != null) {
+        AppLogger.warn(
+          'ProductRepository',
+          'findVariantBySkuOrBarcode blocked: missing active businessId for authenticated user',
+        );
+        return null;
+      }
       try {
         final filter = PostgrestFilterSanitizer.buildSkuOrBarcodeFilter(
           normalized,
         );
-        final row = await sb
-            .from('product_variants')
-            .select()
-            .or(filter)
-            .limit(1)
-            .maybeSingle();
+        var req = sb.from('product_variants').select();
+        if (resolvedBusinessId != null && resolvedBusinessId.isNotEmpty) {
+          req = req.eq('business_id', resolvedBusinessId);
+        }
+        final row = await req.or(filter).limit(1).maybeSingle();
         if (row != null) {
           return ProductVariant.fromJson(row);
         }

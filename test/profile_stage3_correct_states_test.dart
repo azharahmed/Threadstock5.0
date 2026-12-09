@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -732,7 +733,7 @@ void main() {
       await tester.pump();
 
       // Attempt to pop route
-      rootNavKey.currentState!.maybePop();
+      unawaited(rootNavKey.currentState!.maybePop());
       await tester.pumpAndSettle();
 
       // Discard confirmation dialog appears and ProfilePage is NOT popped

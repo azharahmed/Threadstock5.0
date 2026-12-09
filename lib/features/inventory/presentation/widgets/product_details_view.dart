@@ -1,4 +1,5 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/auth/auth_service.dart';
@@ -1247,7 +1248,7 @@ class _ProductDetailsViewState extends State<ProductDetailsView> {
                                 );
                                 return;
                               }
-                              AddProductVariantDialog.show(
+                              unawaited(AddProductVariantDialog.show(
                                 context,
                                 productId: prod?.id ?? v.productId,
                                 productName: prod?.name ?? 'Product',
@@ -1260,7 +1261,7 @@ class _ProductDetailsViewState extends State<ProductDetailsView> {
                                 onVariantCreated: () {
                                   _loadProduct();
                                 },
-                              );
+                              ));
                               break;
                             case 'adjust_stock':
                               if (!canAdjust) {
@@ -1314,7 +1315,7 @@ class _ProductDetailsViewState extends State<ProductDetailsView> {
                                       behavior: SnackBarBehavior.floating,
                                     ),
                                   );
-                                  _loadProduct();
+                                  unawaited(_loadProduct());
                                 }
                               } catch (e) {
                                 if (mounted) {
