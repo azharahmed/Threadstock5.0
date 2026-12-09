@@ -2,7 +2,7 @@
 
 **Verified:** 2026-12-09  
 **Hosted Supabase Project:** `Threadstock5.0` (`ahxyembxddwdtvvkdjeh`, `ap-south-1`, PostgreSQL 17.11)  
-**Migrations Synced:** `73/73` (`001` through `089`)
+**Migrations Synced:** `74/74` (`001` through `090`)
 
 ---
 
@@ -12,7 +12,7 @@
 | :--- | :---: | :---: | :--- |
 | **Public Tables** | **57** (56 baseline + `edge_function_rate_limits` in `088`; legacy unused `stock_transfer_items` dropped in Migration `089` after verifying 0 rows) | **38** direct `.from()` + **5** embedded joins + **14** RPC-only / dormant | **0 missing tables** called by app; **57/57 exact match** between migrations and hosted DB; **100% RLS enabled** (`57/57`); **0 unbounded `.select()` queries** across all 38 app-queried tables. |
 | **Database Views** | **2** (`sale_reporting_events`, `sale_reporting_transactions`) | **0** direct `.from()` calls in `lib/`; accessed exclusively via reporting RPCs | Properly restricted behind RPCs (live anon GET returns `401 / 42501 permission denied`). |
-| **PostgreSQL RPCs** | **133** functions | **40** called via `.rpc()` / `callRpc()` | **40/40 verified in migrations & live on hosted DB** (including `get_user_sessions`, `revoke_user_session`, `get_location_inventory_totals`, `get_inventory_product_aggregates`, `get_stock_ageing_ledger_anchors`, and `check_and_increment_edge_rate_limit`). |
+| **PostgreSQL RPCs** | **133** functions | **42** app-called RPCs (direct `.rpc()` / `callRpc()` + transfer/team helpers) | **42/42 verified in migrations & LIVE on hosted DB** with strict anonymous rejection (`HTTP 401 / 42501`, `0` HTTP `200`, `0` HTTP `5xx`), including `get_user_sessions`, `revoke_user_session`, `get_location_inventory_totals`, `get_inventory_product_aggregates`, `get_stock_ageing_ledger_anchors`, and `check_and_increment_edge_rate_limit`. |
 | **Storage Buckets** | **1** (`product-media`, `public = false`, `10 MB` limit, `image/jpeg`, `image/png`, `image/webp`) | **1** (`product-media` via `SignedMediaUrlService` + `ProductMediaRepository`) | **Private & hardened** (Migrations `086` & `088`); UUID v4 tenant-prefixed paths + short-lived signed URLs + cache cleared on sign-out. |
 | **Edge Functions** | **2** local (`places-search`, `tax-monitor`) | **1** (`places-search` via `GooglePlacesService`) | `places-search` **v7 ACTIVE** on hosted DB (strict CORS allowlist, 6.5s `AbortController`, PostgreSQL-backed rate limiting); `tax-monitor` hardened locally and **NOT deployed** (`404`). |
 | **Realtime Publication** | `inventory_balances`, `sales`, `stock_transfers` (`REPLICA IDENTITY FULL`, Migration `085`) | **3** `.onPostgresChanges()` listeners in `RealtimeSyncService` | **Connected**; tenant-filtered (`business_id=eq.<id>`), 350ms coalescing debounce, 30s fallback poll suppressed when connected; 2-PC dual-client harness in [verify_hosted_realtime_sync.dart](file:///D:/Threadstock5.0/tool/verify_hosted_realtime_sync.dart). |
