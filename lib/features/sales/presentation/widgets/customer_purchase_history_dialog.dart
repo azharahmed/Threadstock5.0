@@ -10,6 +10,7 @@ import '../../domain/models/customer_metrics.dart';
 import '../../domain/models/sale_item.dart';
 import '../../domain/models/sale_return.dart';
 import 'sales_ui_components.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum CustomerHistoryFilter { all, sales, returns }
 
@@ -143,7 +144,9 @@ class _CustomerPurchaseHistoryDialogState
             productIds: productIds.toList(),
           );
           _productImagesCache.addAll(images);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('CustomerPurchaseHistoryDialog', 'Handled exception in _loadHistory', error, stackTrace);
+        }
       }
 
       if (!mounted) return;

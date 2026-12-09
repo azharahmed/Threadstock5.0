@@ -6,6 +6,8 @@ import '../../../core/config/app_environment.dart';
 import '../../inventory/domain/models/product_image_item.dart';
 import '../../inventory/domain/services/product_image_resolver.dart';
 import 'pending_transfer_operation_store.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 
 class TransfersRepository {
   TransfersRepository({this.client});
@@ -1141,12 +1143,18 @@ class TransfersRepository {
       final Map<String, int> balanceMap = {};
       if (trimmedLocId.isNotEmpty) {
         try {
-          final bRows = await sb
-              .from('inventory_balances')
-              .select('variant_id, available_qty')
-              .eq('business_id', trimmedBizId)
-              .eq('location_id', trimmedLocId);
-          for (final b in (bRows as List)) {
+          final bRows = await SupabasePagination.fetchAllPaged(
+            (from, to) => sb
+                .from('inventory_balances')
+                .select('variant_id, available_qty')
+                .eq('business_id', trimmedBizId)
+                .eq('location_id', trimmedLocId)
+                .order('variant_id')
+                .range(from, to),
+            tag: 'TransfersRepository',
+            entity: 'inventory_balances',
+          );
+          for (final b in bRows) {
             final vid = b['variant_id'] as String?;
             final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
             if (vid != null) balanceMap[vid] = qty;
@@ -1186,7 +1194,9 @@ class TransfersRepository {
                   .from('product-media')
                   .getPublicUrl(sp);
               return item.copyWith(remoteUrl: publicUrl);
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('TransfersRepository', 'Handled exception in in', error, stackTrace);
+            }
           }
           return item;
         }).toList();

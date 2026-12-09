@@ -4,6 +4,7 @@ import '../../../core/business/current_business_service.dart';
 import '../../insights/data/insights_snapshot_store.dart';
 import '../../insights/data/insights_snapshot_access.dart';
 import '../../insights/presentation/widgets/insights_state_widgets.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class StockAgeingItem {
   final String productId;
@@ -380,7 +381,9 @@ class StockAgeingRepository {
           },
         );
         InsightsSnapshotStore.instance.saveSnapshot(snap);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('StockAgeingRepository', 'Handled exception in setLocalStockForTesting', error, stackTrace);
+      }
     }
   }
 
@@ -589,48 +592,95 @@ class StockAgeingRepository {
         return q.order('id').range(from, to);
       });
 
-      // 6. Fetch inventory ledger with pagination, ordered deterministically
-      final ledgerList = await _fetchAllPages((from, to) {
-        var q = sb
-            .from('inventory_ledger')
-            .select(
-              'id, variant_id, location_id, event_type, quantity_delta, occurred_at, created_at',
-            )
-            .eq('business_id', effectiveBusinessId);
-        if (locationId != null &&
-            locationId != 'none' &&
-            locationId.isNotEmpty &&
-            locationId != 'all') {
-          q = q.eq('location_id', locationId);
-        }
-        return q
-            .order('occurred_at', ascending: true)
-            .order('id')
-            .range(from, to);
-      });
-
-      // Map (variant_id, location_id) -> latest ledger movement date & stock-in date
+      // 6. Prefer server-side ledger anchor aggregation RPC (avoids downloading full inventory_ledger).
+      //    Falls back to deterministic paged ledger fetch when RPC is unavailable (e.g., offline mocks).
       final Map<String, DateTime> locationVariantLastMovement = {};
       final Map<String, DateTime> locationVariantStockInDates = {};
 
-      for (final entry in ledgerList) {
-        final vId = entry['variant_id'] as String?;
-        if (vId == null) continue;
-        final locId = entry['location_id'] as String?;
-        final dateStr =
-            entry['occurred_at'] as String? ?? entry['created_at'] as String?;
-        if (dateStr != null) {
-          final date = DateTime.tryParse(dateStr);
-          if (date != null) {
-            final qtyDelta = (entry['quantity_delta'] as num?)?.toInt() ?? 0;
-            if (locId != null && locId.isNotEmpty) {
-              final key = '$vId::$locId';
-              if (qtyDelta > 0) {
-                locationVariantStockInDates.putIfAbsent(key, () => date);
+      final isSpecificLoc =
+          locationId != null &&
+          locationId != 'none' &&
+          locationId.isNotEmpty &&
+          locationId != 'all';
+
+      bool loadedAnchorsFromRpc = false;
+      try {
+        final anchorRows = await sb.rpc(
+          'get_stock_ageing_ledger_anchors',
+          params: {
+            'p_business_id': effectiveBusinessId,
+            'p_location_id': isSpecificLoc ? locationId : null,
+          },
+        );
+        if (anchorRows is List && anchorRows.isNotEmpty) {
+          for (final raw in anchorRows) {
+            if (raw is! Map) continue;
+            final vId = raw['variant_id'] as String?;
+            final locId = raw['location_id'] as String?;
+            if (vId == null || locId == null || locId.isEmpty) continue;
+            final key = '$vId::$locId';
+            final firstInStr = raw['first_stock_in_at'] as String?;
+            if (firstInStr != null) {
+              final firstIn = DateTime.tryParse(firstInStr);
+              if (firstIn != null) {
+                locationVariantStockInDates[key] = firstIn;
               }
-              final currentLatest = locationVariantLastMovement[key];
-              if (currentLatest == null || date.isAfter(currentLatest)) {
-                locationVariantLastMovement[key] = date;
+            }
+            final lastMoveStr = raw['last_movement_at'] as String?;
+            if (lastMoveStr != null) {
+              final lastMove = DateTime.tryParse(lastMoveStr);
+              if (lastMove != null) {
+                locationVariantLastMovement[key] = lastMove;
+              }
+            }
+          }
+          loadedAnchorsFromRpc = true;
+        }
+      } catch (rpcErr, rpcSt) {
+        AppLogger.swallowed(
+          'StockAgeingRepository',
+          'get_stock_ageing_ledger_anchors RPC fallback to paged ledger scan',
+          rpcErr,
+          rpcSt,
+        );
+      }
+
+      if (!loadedAnchorsFromRpc) {
+        final ledgerList = await _fetchAllPages((from, to) {
+          var q = sb
+              .from('inventory_ledger')
+              .select(
+                'id, variant_id, location_id, event_type, quantity_delta, occurred_at, created_at',
+              )
+              .eq('business_id', effectiveBusinessId);
+          if (isSpecificLoc) {
+            q = q.eq('location_id', locationId);
+          }
+          return q
+              .order('occurred_at', ascending: true)
+              .order('id')
+              .range(from, to);
+        });
+
+        for (final entry in ledgerList) {
+          final vId = entry['variant_id'] as String?;
+          if (vId == null) continue;
+          final locId = entry['location_id'] as String?;
+          final dateStr =
+              entry['occurred_at'] as String? ?? entry['created_at'] as String?;
+          if (dateStr != null) {
+            final date = DateTime.tryParse(dateStr);
+            if (date != null) {
+              final qtyDelta = (entry['quantity_delta'] as num?)?.toInt() ?? 0;
+              if (locId != null && locId.isNotEmpty) {
+                final key = '$vId::$locId';
+                if (qtyDelta > 0) {
+                  locationVariantStockInDates.putIfAbsent(key, () => date);
+                }
+                final currentLatest = locationVariantLastMovement[key];
+                if (currentLatest == null || date.isAfter(currentLatest)) {
+                  locationVariantLastMovement[key] = date;
+                }
               }
             }
           }
@@ -820,7 +870,9 @@ class StockAgeingRepository {
         );
         try {
           InsightsSnapshotStore.instance.saveSnapshot(snap);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('StockAgeingRepository', 'Handled exception in operation', error, stackTrace);
+        }
       }
 
       return summary;

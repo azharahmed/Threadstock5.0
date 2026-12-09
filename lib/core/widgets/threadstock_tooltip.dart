@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Semantic contextual accents for ThreadStock tooltips.
 enum TooltipAccent {
@@ -724,7 +725,9 @@ class _ThreadStockTooltipState extends State<ThreadStockTooltip>
     if (_overlayEntry != null) {
       try {
         _overlayEntry?.remove();
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('ThreadstockTooltip', 'Handled exception in _removeOverlay', error, stackTrace);
+      }
       _overlayEntry = null;
     }
   }

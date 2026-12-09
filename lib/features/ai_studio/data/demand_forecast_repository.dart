@@ -5,6 +5,7 @@ import '../../insights/data/insights_snapshot_store.dart';
 import '../../insights/data/insights_snapshot_access.dart';
 import '../../insights/presentation/widgets/insights_state_widgets.dart';
 import '../presentation/widgets/demand_forecast_view.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum ForecastUiState {
   loading,
@@ -416,7 +417,9 @@ class DemandForecastRepository {
           );
           try {
             InsightsSnapshotStore.instance.saveSnapshot(snap);
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('DemandForecastRepository', 'Handled exception in operation', error, stackTrace);
+          }
         }
       }
 

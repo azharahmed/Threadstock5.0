@@ -174,7 +174,7 @@ class _ReturnToSupplierViewState extends State<ReturnToSupplierView> {
           ),
         ],
       ),
-    );
+    ).whenComplete(controller.dispose);
   }
 
   String _formatCurrency(int amount) {

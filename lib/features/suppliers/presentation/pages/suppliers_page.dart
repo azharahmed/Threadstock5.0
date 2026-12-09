@@ -229,7 +229,7 @@ class _SuppliersPageState extends State<SuppliersPage> {
           ),
         ],
       ),
-    );
+    ).whenComplete(msgController.dispose);
   }
 
   void _showFeedback(String message) {

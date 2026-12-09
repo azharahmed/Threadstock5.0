@@ -21,6 +21,7 @@ import '../../domain/models/product.dart';
 import '../../domain/models/product_inventory_summary.dart';
 import '../../domain/models/product_variant.dart';
 import '../../domain/models/stock_location.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum StockAdjustmentType { add, remove, correct }
 
@@ -288,7 +289,9 @@ class StockAdjustmentViewState extends State<StockAdjustmentView> {
           if (p != null) {
             locs = await _locationRepo.getLocations(businessId: p.businessId);
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('StockAdjustmentView', 'Handled exception in _initializeData', error, stackTrace);
+        }
       }
 
       _locations = locs;
@@ -359,7 +362,9 @@ class StockAdjustmentViewState extends State<StockAdjustmentView> {
         Product? prod;
         try {
           prod = await _productRepo.getProduct(widget.initialProductId!);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('StockAdjustmentView', 'Handled exception in operation', error, stackTrace);
+        }
 
         if (prod != null) {
           if (!_products.any((p) => p.id == prod!.id)) {
@@ -480,7 +485,9 @@ class StockAdjustmentViewState extends State<StockAdjustmentView> {
         _crossLocationStockMap = await _inventoryRepo.getCrossLocationStock(
           productId: productId,
         );
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('StockAdjustmentView', 'Handled exception in operation', error, stackTrace);
+      }
     } else {
       _selectedVariant = null;
     }

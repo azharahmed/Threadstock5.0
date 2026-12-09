@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import '../services/json_response_helper.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class AppPreferencesService {
   AppPreferencesService._();
@@ -47,7 +48,9 @@ class AppPreferencesService {
           if (!appDataFile.existsSync() && legacyFile.existsSync()) {
             try {
               appDataFile.writeAsStringSync(legacyFile.readAsStringSync(), flush: true);
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('AppPreferencesService', 'Handled exception in _resolvePrefsFile', error, stackTrace);
+            }
           }
           return appDataFile;
         }

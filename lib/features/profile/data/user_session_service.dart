@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/auth/auth_service.dart';
 import '../domain/models/user_session.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Service responsible for querying authenticated active sessions and executing
 /// supported session revocation via Supabase Auth.
@@ -86,8 +87,9 @@ class UserSessionService {
             return sessions;
           }
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
         // Expected when no custom public RPC wraps auth.sessions
+        AppLogger.swallowed('UserSessionService', 'Handled exception in getActiveSessions', error, stackTrace);
       }
     }
 
@@ -249,7 +251,9 @@ class UserSessionService {
       } else if (Platform.isAndroid) {
         return 'Chrome on Android';
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('UserSessionService', 'Handled exception in operation', error, stackTrace);
+    }
 
     return 'Desktop';
   }

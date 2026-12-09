@@ -15,6 +15,7 @@ import '../../data/pending_sale_operation_store.dart';
 import '../../data/sales_repository.dart';
 import '../../domain/models/sale_return.dart';
 import '../../domain/services/return_authorization_policy.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class ReturnItemsDialog extends StatefulWidget {
   const ReturnItemsDialog({
@@ -203,7 +204,9 @@ class _ReturnItemsDialogState extends State<ReturnItemsDialog> {
               .toList(),
         );
         if (mounted && revision == _revision) setState(() => _images = images);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('ReturnItemsDialog', 'Handled exception in _load', error, stackTrace);
+      }
     } catch (error) {
       if (mounted && revision == _revision)
         setState(() {

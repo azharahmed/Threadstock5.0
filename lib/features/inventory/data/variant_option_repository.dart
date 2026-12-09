@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../domain/models/variant_option_value.dart';
 import '../domain/services/sku_generator_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class VariantOptionRepository {
   VariantOptionRepository({this.client});
@@ -70,7 +71,9 @@ class VariantOptionRepository {
                 Map<String, dynamic>
               >(content, source: 'VariantOptionRepository.saveToDiskCache');
           if (parsed != null) data = parsed;
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('VariantOptionRepository', 'Handled exception in _saveToDiskCache', error, stackTrace);
+        }
       }
 
       final bizData =
@@ -374,6 +377,8 @@ class VariantOptionRepository {
       if (file != null && file.existsSync()) {
         file.deleteSync();
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('VariantOptionRepository', 'Handled exception in clearCacheForTesting', error, stackTrace);
+    }
   }
 }

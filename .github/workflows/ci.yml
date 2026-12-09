@@ -1,0 +1,152 @@
+name: ThreadStock 5.0 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  secret-and-hygiene-scan:
+    name: Secret & Repo Hygiene Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify no secret or local cache files are tracked
+        run: |
+          set -euo pipefail
+          FORBIDDEN=$(git ls-files \
+            'config/supabase.service.json' \
+            'config/supabase.local.json' \
+            'config/*_cache.json' \
+            'config/onboarding_progress*.json' \
+            'supabase/functions/.env' \
+            'supabase/functions/.env.local')
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::Forbidden secret or local cache files tracked in git:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+          echo "PASS: Zero forbidden secret/cache files tracked."
+
+      - name: Run Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  flutter-analyze-and-test:
+    name: Flutter Analyze & Hermetic Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dart/Flutter dependencies
+        run: flutter pub get
+
+      - name: Static analysis (zero issues gate)
+        run: flutter analyze --no-pub
+
+      - name: Run full hermetic test suite
+        run: flutter test --no-pub --exclude-tags live_local_docker
+
+  supabase-migration-replay-and-rls:
+    name: Clean DB Migration Replay & RLS Isolation Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start ephemeral CI Supabase PostgreSQL & replay all migrations
+        run: |
+          set -euo pipefail
+          supabase start --exclude studio,imgproxy,inbucket,edge-runtime,logflare,vector,supavisor
+          supabase db reset --no-seed
+
+      - name: Verify RLS, immutable search_path, ACLs, and Realtime publication
+        run: |
+          set -euo pipefail
+          DB_URL=$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')
+          psql "$DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            unprotected_tables integer;
+            mutable_funcs integer;
+            anon_funcs integer;
+            realtime_tables integer;
+          BEGIN
+            SELECT COUNT(*) INTO unprotected_tables
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity;
+            IF unprotected_tables > 0 THEN
+              RAISE EXCEPTION 'Found % public tables without RLS enabled', unprotected_tables;
+            END IF;
+
+            SELECT COUNT(*) INTO mutable_funcs
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.prokind = 'f'
+              AND NOT EXISTS (
+                SELECT 1 FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) cfg
+                WHERE cfg LIKE 'search_path=%'
+              );
+            IF mutable_funcs > 0 THEN
+              RAISE EXCEPTION 'Found % public functions with mutable search_path', mutable_funcs;
+            END IF;
+
+            SELECT COUNT(*) INTO anon_funcs
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND p.prokind = 'f'
+              AND has_function_privilege('anon', p.oid, 'EXECUTE');
+            IF anon_funcs > 0 THEN
+              RAISE EXCEPTION 'Found % public functions executable by anon', anon_funcs;
+            END IF;
+
+            SELECT COUNT(*) INTO realtime_tables
+            FROM pg_publication_tables
+            WHERE pubname = 'supabase_realtime'
+              AND schemaname = 'public'
+              AND tablename IN ('inventory_balances', 'sales', 'stock_transfers');
+            IF realtime_tables < 3 THEN
+              RAISE EXCEPTION 'Expected 3 Realtime tables (inventory_balances, sales, stock_transfers), found %', realtime_tables;
+            END IF;
+          END $$;
+          SQL
+
+      - name: Run SQL RLS & authorization regression tests
+        run: |
+          set -euo pipefail
+          DB_URL=$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')
+          for sql_file in supabase/tests/*.sql; do
+            echo "=== Running $sql_file ==="
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$sql_file"
+          done
+
+      - name: Stop ephemeral CI Supabase
+        if: always()
+        run: supabase stop --no-backup

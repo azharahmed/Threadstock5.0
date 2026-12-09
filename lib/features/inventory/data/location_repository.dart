@@ -9,6 +9,7 @@ import '../../../core/business/current_business_service.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../domain/inventory_change_notifier.dart';
 import '../domain/models/stock_location.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class LocationRepository {
   final SupabaseClient? client;
@@ -96,7 +97,9 @@ class LocationRepository {
       SupabaseClient? sb;
       try {
         sb = Supabase.instance.client;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('LocationRepository', 'Handled exception in _saveToDiskCache', error, stackTrace);
+      }
       if (sb != null && sb.auth.currentUser == null) {
         return;
       }
@@ -122,7 +125,9 @@ class LocationRepository {
           if (parsed != null) {
             data = parsed;
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('LocationRepository', 'Handled exception in _saveToDiskCache', error, stackTrace);
+        }
       }
 
       data[businessId] = locations.map((l) => l.toJson()).toList();
@@ -182,7 +187,9 @@ class LocationRepository {
             .maybeSingle();
         final id = biz?['id'] as String?;
         if (id != null && id.isNotEmpty) return id;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('LocationRepository', 'Handled exception in resolveCurrentBusinessId', error, stackTrace);
+      }
       return 'default_business';
     }
 
@@ -698,6 +705,8 @@ class LocationRepository {
       if (file != null && file.existsSync()) {
         file.deleteSync();
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('LocationRepository', 'Handled exception in clearLocalState', error, stackTrace);
+    }
   }
 }

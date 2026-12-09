@@ -7,6 +7,7 @@ import '../../../core/business/current_business_service.dart';
 import '../../../core/events/reporting_refresh_coordinator.dart';
 import '../../../core/auth/auth_network_utils.dart';
 import '../../../core/network/postgrest_filter_sanitizer.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 import '../domain/models/customer.dart';
 import '../domain/models/customer_metrics.dart';
 import '../domain/models/invoice_data.dart';
@@ -24,6 +25,7 @@ import '../../inventory/data/location_repository.dart';
 import '../../inventory/domain/inventory_change_notifier.dart';
 import '../../settings/data/business_profile_repository.dart';
 import '../../../core/services/reporting_date_helper.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class SaleQuoteResult {
   final bool success;
@@ -872,7 +874,9 @@ class SalesRepository {
             final sale = Sale.fromJson(Map<String, dynamic>.from(existingRow));
             return CompleteSaleResult(success: true, sale: sale);
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('SalesRepository', 'Handled exception in CompleteSaleResult', error, stackTrace);
+        }
       }
       return CompleteSaleResult(
         success: false,
@@ -1435,19 +1439,26 @@ class SalesRepository {
     HeldSalesCount.instance.setCount(count);
   }
 
-  /// Fetches recent sales for the specified business
-  Future<List<Sale>> getSales({String? businessId}) async {
+  /// Fetches recent sales for the specified business with explicit pagination bounds.
+  Future<List<Sale>> getSales({
+    String? businessId,
+    int limit = 200,
+    int offset = 0,
+  }) async {
     final resolvedBusinessId = businessId ?? await resolveCurrentBusinessId();
     if (resolvedBusinessId == null) return _localSales;
 
     final sb = _resolvedClient;
     if (sb != null && sb.auth.currentUser != null) {
       try {
+        final safeLimit = limit.clamp(1, 500);
+        final safeOffset = offset < 0 ? 0 : offset;
         final rows = await sb
             .from('sales')
             .select('*, sale_items(*), sale_payments(*)')
             .eq('business_id', resolvedBusinessId)
-            .order('created_at', ascending: false);
+            .order('created_at', ascending: false)
+            .range(safeOffset, safeOffset + safeLimit - 1);
 
         return (rows as List)
             .map((r) => Sale.fromJson(r as Map<String, dynamic>))
@@ -1502,7 +1513,9 @@ class SalesRepository {
                 final map = Map<String, dynamic>.from(profileRow as Map);
                 data['cashier_name'] = map['full_name'] ?? map['email'];
               }
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('SalesRepository', 'Handled exception in getSaleWithDetails', error, stackTrace);
+            }
           }
           return Sale.fromJson(data);
         }
@@ -1640,7 +1653,9 @@ class SalesRepository {
             locCity = locRow['city'] as String?;
             locPostal = locRow['postal_code'] as String?;
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('SalesRepository', 'Handled exception in operation', error, stackTrace);
+        }
       } else {
         try {
           final locRepo = LocationRepository(client: _resolvedClient);
@@ -1655,7 +1670,9 @@ class SalesRepository {
             locCity = match.city;
             locPostal = match.postalCode;
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('SalesRepository', 'Handled exception in operation', error, stackTrace);
+        }
       }
     }
     if (locName.isEmpty) {
@@ -2807,7 +2824,9 @@ class SalesRepository {
             origSale = _localSales.firstWhere(
               (s) => s.id == r.saleId || s.saleNumber == r.saleNumber,
             );
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('SalesRepository', 'Handled exception in rows', error, stackTrace);
+          }
         }
 
         if (locationId != null &&
@@ -2925,7 +2944,9 @@ class SalesRepository {
               .maybeSingle();
           locTz = locRow?['timezone'] as String?;
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('SalesRepository', 'Handled exception in ArgumentError', error, stackTrace);
+      }
     }
 
     String? btz;
@@ -2940,7 +2961,9 @@ class SalesRepository {
             .eq('business_id', businessId)
             .maybeSingle();
         btz = profileRow?['timezone'] as String?;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('SalesRepository', 'Handled exception in ArgumentError', error, stackTrace);
+      }
     }
 
     final Duration tzOffset = ReportingDateHelper.resolveTimezoneOffset(
@@ -2993,23 +3016,29 @@ class SalesRepository {
         );
       }
 
-      // If RPC is not available yet, run direct Supabase aggregation with authorized returns
+      // If RPC is not available yet, run bounded paginated Supabase aggregation with authorized returns
       try {
-        var salesQuery = sb
-            .from('sales')
-            .select(
-              'id, subtotal_minor, tax_minor, total_minor, status, completed_at, created_at, location_id',
-            )
-            .eq('business_id', businessId)
-            .inFilter('status', [
-              'completed',
-              'partially_refunded',
-              'refunded',
-            ]);
-        if (locationId != null && locationId.isNotEmpty) {
-          salesQuery = salesQuery.eq('location_id', locationId);
-        }
-        final salesRows = (await salesQuery) as List<dynamic>;
+        final salesRows = await SupabasePagination.fetchAllPaged(
+          (from, to) {
+            var salesQuery = sb
+                .from('sales')
+                .select(
+                  'id, subtotal_minor, tax_minor, total_minor, status, completed_at, created_at, location_id',
+                )
+                .eq('business_id', businessId)
+                .inFilter('status', [
+                  'completed',
+                  'partially_refunded',
+                  'refunded',
+                ]);
+            if (locationId != null && locationId.isNotEmpty) {
+              salesQuery = salesQuery.eq('location_id', locationId);
+            }
+            return salesQuery.order('id').range(from, to);
+          },
+          tag: 'SalesRepository',
+          entity: 'sales_overview_fallback',
+        );
 
         final returnsList = await getSaleReturns(
           businessId: businessId,
@@ -3379,7 +3408,9 @@ class SalesRepository {
             );
           }
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('SalesRepository', 'Handled exception in getReturnProductImages', error, stackTrace);
+      }
     }
     for (final id in productIds) {
       final media = ProductMediaRepository.instance.getMediaForProduct(id);
@@ -3430,18 +3461,20 @@ class SalesRepository {
       }
 
       try {
-        final rows = await sb
-            .from('sales')
-            .select(
-              'id, customer_id, subtotal_minor, discount_minor, tax_minor, total_minor, completed_at, created_at, status',
-            )
-            .eq('business_id', businessId)
-            .inFilter('status', ['completed', 'partially_refunded', 'refunded'])
-            .not('customer_id', 'is', null);
-
-        final salesRows = (rows as List)
-            .map((r) => Map<String, dynamic>.from(r as Map))
-            .toList();
+        final salesRows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('sales')
+              .select(
+                'id, customer_id, subtotal_minor, discount_minor, tax_minor, total_minor, completed_at, created_at, status',
+              )
+              .eq('business_id', businessId)
+              .inFilter('status', ['completed', 'partially_refunded', 'refunded'])
+              .not('customer_id', 'is', null)
+              .order('id')
+              .range(from, to),
+          tag: 'SalesRepository',
+          entity: 'sales_customer_metrics_fallback',
+        );
 
         final returnRows = <Map<String, dynamic>>[];
         final saleIds = salesRows.map((r) => r['id'].toString()).toSet();
@@ -3737,6 +3770,8 @@ class SalesRepository {
   Future<List<CustomerPurchaseRecord>> getCustomerPurchaseHistory({
     required String businessId,
     required String customerId,
+    int limit = 200,
+    int offset = 0,
   }) async {
     if (businessId.isEmpty || customerId.isEmpty) return const [];
 
@@ -3746,6 +3781,8 @@ class SalesRepository {
         !businessId.startsWith('biz_') &&
         !businessId.startsWith('biz-')) {
       try {
+        final safeLimit = limit.clamp(1, 500);
+        final safeOffset = offset < 0 ? 0 : offset;
         final rows = await sb
             .from('sales')
             .select(
@@ -3757,7 +3794,8 @@ class SalesRepository {
             .eq('business_id', businessId)
             .eq('customer_id', customerId)
             .inFilter('status', ['completed', 'partially_refunded', 'refunded'])
-            .order('created_at', ascending: false);
+            .order('created_at', ascending: false)
+            .range(safeOffset, safeOffset + safeLimit - 1);
 
         final salesRows = (rows as List)
             .map((r) => Map<String, dynamic>.from(r as Map))
@@ -3956,7 +3994,9 @@ class SalesRepository {
           ).getLocations(businessId: businessId, onlyActive: false);
           final loc = locs.where((l) => l.id == sale.locationId).firstOrNull;
           if (loc != null) locationName = loc.name;
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('SalesRepository', 'Handled exception in LocationRepository', error, stackTrace);
+        }
       }
       if (locationName.isEmpty || locationName == '—') {
         locationName = 'Main Store';

@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/invoice_data.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class InvoicePdfService {
   InvoicePdfService._();
@@ -37,8 +38,9 @@ class InvoicePdfService {
       _cachedRegularFont = pw.Font.ttf(regData);
       _cachedBoldFont = pw.Font.ttf(boldData);
       return;
-    } catch (_) {
+    } catch (error, stackTrace) {
       // Fall through to filesystem or network
+      AppLogger.swallowed('InvoicePdfService', 'Handled exception in ensureFontsLoaded', error, stackTrace);
     }
 
     // 2. Try loading from local filesystem (unit tests, CLI runners)
@@ -52,8 +54,9 @@ class InvoicePdfService {
         _cachedBoldFont = pw.Font.ttf(boldBytes.buffer.asByteData());
         return;
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
       // Fall through to network
+      AppLogger.swallowed('InvoicePdfService', 'Handled exception in filesystem', error, stackTrace);
     }
 
     // 3. Fallback to Google Fonts via printing package

@@ -168,7 +168,7 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
           ),
         ],
       ),
-    );
+    ).whenComplete(controller.dispose);
   }
 
   @override

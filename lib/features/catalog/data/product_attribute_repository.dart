@@ -8,6 +8,7 @@ import '../../../core/business/current_business_service.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../../onboarding/data/onboarding_repository.dart';
 import '../domain/models/product_attribute_definition.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class ProductAttributeRepository {
   final SupabaseClient? client;
@@ -58,7 +59,9 @@ class ProductAttributeRepository {
           if (parsed != null) {
             data = parsed;
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('ProductAttributeRepository', 'Handled exception in _saveToDiskCache', error, stackTrace);
+        }
       }
 
       data[businessId] = attributes.map((a) => a.toJson()).toList();
@@ -293,6 +296,8 @@ class ProductAttributeRepository {
       if (file != null && file.existsSync()) {
         file.deleteSync();
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('ProductAttributeRepository', 'Handled exception in clearLocalState', error, stackTrace);
+    }
   }
 }

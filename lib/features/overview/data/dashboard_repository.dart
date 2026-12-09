@@ -10,6 +10,8 @@ import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/models/sale_return.dart';
 import '../../settings/data/business_profile_repository.dart';
 import '../../inventory/domain/models/product_inventory_summary.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 
 class DashboardData {
   final String? userName;
@@ -322,43 +324,62 @@ class DashboardRepository {
           }
         }
 
-        // Query active variants for tracked active products
+        // Query active variants for tracked active products (chunked + paged to avoid URI/max-rows limits)
         final List<Map<String, dynamic>> activeTrackedVariants = [];
         if (trackedProductIds.isNotEmpty) {
-          final variantRows = await sb
-              .from('product_variants')
-              .select('id, product_id, sku, status, low_stock_threshold')
-              .inFilter('product_id', trackedProductIds)
-              .eq('status', 'active');
+          const chunkSize = 50;
+          for (var i = 0; i < trackedProductIds.length; i += chunkSize) {
+            final chunk = trackedProductIds.sublist(
+              i,
+              i + chunkSize > trackedProductIds.length
+                  ? trackedProductIds.length
+                  : i + chunkSize,
+            );
+            final variantRows = await SupabasePagination.fetchAllPaged(
+              (from, to) => sb
+                  .from('product_variants')
+                  .select('id, product_id, sku, status, low_stock_threshold')
+                  .inFilter('product_id', chunk)
+                  .eq('status', 'active')
+                  .order('id')
+                  .range(from, to),
+              tag: 'DashboardRepository',
+              entity: 'product_variants',
+            );
 
-          for (final v in (variantRows as List)) {
-            final vMap = v as Map<String, dynamic>;
-            activeTrackedVariants.add(vMap);
-            final vId = vMap['id'] as String;
-            final pId = vMap['product_id'] as String;
-            final pMeta = productMetaMap[pId];
-            if (pMeta != null) {
-              variantProductNameMap[vId] = pMeta.name;
+            for (final vMap in variantRows) {
+              activeTrackedVariants.add(vMap);
+              final vId = vMap['id'] as String;
+              final pId = vMap['product_id'] as String;
+              final pMeta = productMetaMap[pId];
+              if (pMeta != null) {
+                variantProductNameMap[vId] = pMeta.name;
+              }
             }
           }
         }
 
-        // Query inventory balances for this business
-        var balanceQuery = sb
-            .from('inventory_balances')
-            .select('variant_id, location_id, available_qty')
-            .eq('business_id', resolvedBusinessId);
+        // Query inventory balances for this business with deterministic range pagination
+        final balanceRows = await SupabasePagination.fetchAllPaged(
+          (from, to) {
+            var balanceQuery = sb
+                .from('inventory_balances')
+                .select('id, variant_id, location_id, available_qty')
+                .eq('business_id', resolvedBusinessId);
 
-        if (resolvedLocationId != null) {
-          balanceQuery = balanceQuery.eq('location_id', resolvedLocationId);
-        }
+            if (resolvedLocationId != null) {
+              balanceQuery = balanceQuery.eq('location_id', resolvedLocationId);
+            }
 
-        final balanceRows = await balanceQuery;
+            return balanceQuery.order('id').range(from, to);
+          },
+          tag: 'DashboardRepository',
+          entity: 'inventory_balances',
+        );
 
         // Group balances by variant_id
         final Map<String, int> availableByVariant = {};
-        for (final b in (balanceRows as List)) {
-          final bMap = b as Map<String, dynamic>;
+        for (final bMap in balanceRows) {
           final vId = bMap['variant_id'] as String?;
           final qty = (bMap['available_qty'] as num?)?.toInt() ?? 0;
           if (vId != null) {
@@ -371,7 +392,7 @@ class DashboardRepository {
         int outOfStockCount = 0;
 
         // Total Stock must use SUM(inventory_balances.available_qty)
-        totalStock = (balanceRows as List).fold<int>(
+        totalStock = balanceRows.fold<int>(
           0,
           (sum, b) => sum + ((b['available_qty'] as num?)?.toInt() ?? 0),
         );
@@ -456,27 +477,33 @@ class DashboardRepository {
             }
           }
 
-          var catSalesQuery = sb
-              .from('sales')
-              .select(
-                'id, status, created_at, location_id, '
-                'sale_items(id, product_id, quantity, unit_price_minor, line_total_minor, tax_minor)',
-              )
-              .eq('business_id', resolvedBusinessId)
-              .gte('created_at', thirtyDaysAgoIso)
-              .inFilter('status', [
-                'completed',
-                'partially_refunded',
-                'refunded',
-              ]);
+          final catSalesRows = await SupabasePagination.fetchAllPaged(
+            (from, to) {
+              var catSalesQuery = sb
+                  .from('sales')
+                  .select(
+                    'id, status, created_at, location_id, '
+                    'sale_items(id, product_id, quantity, unit_price_minor, line_total_minor, tax_minor)',
+                  )
+                  .eq('business_id', resolvedBusinessId)
+                  .gte('created_at', thirtyDaysAgoIso)
+                  .inFilter('status', [
+                    'completed',
+                    'partially_refunded',
+                    'refunded',
+                  ]);
 
-          if (resolvedLocationId != null &&
-              resolvedLocationId.isNotEmpty &&
-              resolvedLocationId != 'all') {
-            catSalesQuery = catSalesQuery.eq('location_id', resolvedLocationId);
-          }
+              if (resolvedLocationId != null &&
+                  resolvedLocationId.isNotEmpty &&
+                  resolvedLocationId != 'all') {
+                catSalesQuery = catSalesQuery.eq('location_id', resolvedLocationId);
+              }
 
-          final catSalesRows = (await catSalesQuery) as List<dynamic>;
+              return catSalesQuery.order('id').range(from, to);
+            },
+            tag: 'DashboardRepository',
+            entity: 'sales_30d_categories',
+          );
 
           List<dynamic> returnsList30d = const [];
           try {
@@ -826,7 +853,9 @@ class DashboardRepository {
             'iconBg': const Color(0xFFEEF2FF),
           });
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('DashboardRepository', 'Handled exception in Color', error, stackTrace);
+      }
 
       // 4. Product created / published activity
       try {
@@ -860,7 +889,9 @@ class DashboardRepository {
             'iconBg': const Color(0xFFE0F2FE),
           });
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('DashboardRepository', 'Handled exception in Color', error, stackTrace);
+      }
 
       // 5. Open purchase orders count
       try {
@@ -1147,7 +1178,9 @@ class DashboardRepository {
           businessId: resolvedBusinessId,
         );
         supplierCount = fallbackSuppliers.length;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('DashboardRepository', 'Handled exception in SupplierRepository', error, stackTrace);
+      }
 
       if (fallbackCats.isNotEmpty) {
         final catNetSalesMinor = <String, int>{};
@@ -1292,7 +1325,9 @@ class DashboardRepository {
           if (ltz != null && ltz.trim().isNotEmpty) {
             tzString = ltz.trim();
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('DashboardRepository', 'Handled exception in _resolveBusinessTimezone', error, stackTrace);
+        }
       }
 
       if (tzString == null) {
@@ -1306,7 +1341,9 @@ class DashboardRepository {
           if (btz != null && btz.trim().isNotEmpty) {
             tzString = btz.trim();
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('DashboardRepository', 'Handled exception in _resolveBusinessTimezone', error, stackTrace);
+        }
       }
     }
 
@@ -1476,7 +1513,9 @@ class DashboardRepository {
       if (pName != null && pName.trim().isNotEmpty) {
         return pName.trim();
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('DashboardRepository', 'Handled exception in _resolveUserName', error, stackTrace);
+    }
 
     return null;
   }

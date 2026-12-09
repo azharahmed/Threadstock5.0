@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/services/json_response_helper.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Represents a durable pending stock transfer operation.
 /// Protects against duplicate dispatches, double-crediting of receipts,
@@ -302,7 +303,9 @@ class PendingTransferOperationStore {
           if (lockFile.existsSync()) lockFile.deleteSync();
         }
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in clearForTesting', error, stackTrace);
+    }
     _loaded = false;
   }
 
@@ -378,10 +381,14 @@ class PendingTransferOperationStore {
       if (raf != null) {
         try {
           raf.unlockSync();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in _loadFromDisk', error, stackTrace);
+        }
         try {
           raf.closeSync();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in _loadFromDisk', error, stackTrace);
+        }
       }
       _loaded = true;
     }
@@ -402,7 +409,9 @@ class PendingTransferOperationStore {
             source: 'PendingTransferOperationStore.loadTmpPreflight',
           );
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in _loadFromDiskUnderLock', error, stackTrace);
+      }
     }
 
     String? content;
@@ -443,7 +452,9 @@ class PendingTransferOperationStore {
         decoded = tmpDecoded;
         try {
           tmpFile.renameSync(file.path);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in operation', error, stackTrace);
+        }
       }
     }
 
@@ -454,7 +465,9 @@ class PendingTransferOperationStore {
         try {
           final corruptEvidence = File('${file.path}.corrupt.${DateTime.now().millisecondsSinceEpoch}');
           file.copySync(corruptEvidence.path);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in operation', error, stackTrace);
+        }
       }
 
       if (bakFile.existsSync()) {
@@ -475,7 +488,9 @@ class PendingTransferOperationStore {
                 'Storage integrity notice: primary journal was corrupted. Recovered from local backup, but journal completeness cannot be established. New mutations are blocked until manual recovery and reconciliation are completed.';
             debugPrint('[PendingTransferOperationStore] $_recoveryNotice');
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in operation', error, stackTrace);
+        }
       }
     }
 
@@ -588,7 +603,9 @@ class PendingTransferOperationStore {
       try {
         final corruptCopy = File('${file.path}.corrupt.${DateTime.now().millisecondsSinceEpoch}');
         file.copySync(corruptCopy.path);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in FileSystemException', error, stackTrace);
+      }
       throw FileSystemException(
         'Empty primary journal detected under lock: truncation corruption',
         file.path,
@@ -612,7 +629,9 @@ class PendingTransferOperationStore {
       try {
         final corruptCopy = File('${file.path}.corrupt.${DateTime.now().millisecondsSinceEpoch}');
         file.copySync(corruptCopy.path);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in FormatException', error, stackTrace);
+      }
       throw FileSystemException('Corrupted journal JSON detected under lock: $e', file.path);
     }
 
@@ -660,7 +679,9 @@ class PendingTransferOperationStore {
       try {
         final corruptCopy = File('${file.path}.corrupt.${DateTime.now().millisecondsSinceEpoch}');
         file.copySync(corruptCopy.path);
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in operation', error, stackTrace);
+      }
       throw FileSystemException('Malformed record in journal detected under lock', file.path);
     }
 
@@ -692,7 +713,9 @@ class PendingTransferOperationStore {
     if (prev != null) {
       try {
         await prev;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in Function', error, stackTrace);
+      }
     }
 
     final file = _resolveStorageFile();
@@ -764,10 +787,14 @@ class PendingTransferOperationStore {
       if (raf != null) {
         try {
           raf.unlockSync();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in uncertain', error, stackTrace);
+        }
         try {
           raf.closeSync();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in uncertain', error, stackTrace);
+        }
       }
       completer.complete();
     }
@@ -810,7 +837,9 @@ class PendingTransferOperationStore {
         }
         try {
           file.deleteSync();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in FileSystemException', error, stackTrace);
+        }
       }
       if (forceFailPrimaryReplacement) {
         throw const FileSystemException('Simulated failure during primary replacement');

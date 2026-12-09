@@ -12,6 +12,7 @@ import '../../../core/config/app_preferences_service.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../../business/domain/models/business.dart';
 import '../../inventory/data/location_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class OnboardingRepository {
   final SupabaseClient? client;
@@ -191,7 +192,9 @@ class OnboardingRepository {
           if (json != null && json['businessId'] == businessId) {
             legacy.deleteSync();
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('OnboardingRepository', 'Handled exception in OnboardingProgress', error, stackTrace);
+        }
       }
     } catch (e) {
       debugPrint(
@@ -812,7 +815,9 @@ class OnboardingRepository {
           return true;
         }
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('OnboardingRepository', 'Handled exception in isBusinessComplete', error, stackTrace);
+    }
     return false;
   }
 
@@ -838,7 +843,9 @@ class OnboardingRepository {
             .eq('business_id', targetBizId)
             .eq('status', 'active');
         locCount = (locRows as List).length;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('OnboardingRepository', 'Handled exception in skipToDashboard', error, stackTrace);
+      }
     }
     if (locCount == 0 && targetBizId != null) {
       final locs = await LocationRepository(

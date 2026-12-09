@@ -9,6 +9,7 @@ import '../auth/authorization_service.dart';
 import '../config/app_preferences_service.dart';
 import '../../features/onboarding/domain/onboarding_completion_evaluator.dart';
 import '../../features/inventory/domain/models/stock_location.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class BusinessResolutionNetworkException implements Exception {
   final Object originalError;
@@ -587,7 +588,9 @@ class CurrentBusinessService extends ChangeNotifier {
               if (eval.canEnterDashboard) {
                 completedBizIds.add(bId);
               }
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('CurrentBusinessService', 'Handled exception in isValidUuid', error, stackTrace);
+            }
           }
         }
 

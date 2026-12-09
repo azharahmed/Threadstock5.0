@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
 import '../domain/models/product_image_item.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 abstract interface class ProductMediaUploadOperations {
   Future<void> uploadObject({
@@ -468,7 +469,9 @@ class ProductMediaRepository {
           if (!isMissingRpc) {
             rethrow;
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('ProductMediaRepository', 'Handled exception in operation', error, stackTrace);
+        }
 
         if (!rpcSucceeded) {
           var demoteQuery = sb
@@ -561,7 +564,9 @@ class ProductMediaRepository {
           if (!isMissingRpc) {
             rethrow;
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('ProductMediaRepository', 'Handled exception in operation', error, stackTrace);
+        }
 
         if (!rpcSucceeded) {
           var demoteQuery = sb

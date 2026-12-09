@@ -19,6 +19,7 @@ import '../widgets/purchase_order_status_badge.dart';
 import '../widgets/return_to_supplier_view.dart';
 import '../../../inventory/domain/inventory_change_notifier.dart';
 import '../../data/purchasing_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum PurchasingViewMode {
   overview,
@@ -522,7 +523,9 @@ class _PurchasingPageState extends State<PurchasingPage> {
           );
         }
       });
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('PurchasingPage', 'Handled exception in _poFormatCurrency', error, stackTrace);
+    }
   }
 
   Future<void> _handleReceivePurchaseOrder(_PurchaseOrder po) async {

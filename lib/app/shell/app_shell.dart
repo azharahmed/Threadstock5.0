@@ -29,6 +29,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/business/app_bootstrap_service.dart';
 import '../../core/business/current_business_service.dart';
+import '../../core/network/realtime_sync_service.dart';
 import '../../core/config/app_preferences_service.dart';
 import '../../features/inventory/data/location_repository.dart';
 import '../../features/inventory/domain/models/stock_location.dart';
@@ -43,6 +44,7 @@ import '../../core/auth/auth_service.dart';
 import '../../core/auth/authorization_service.dart';
 import '../../core/navigation/navigation_guard.dart';
 import '../router/app_router.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class AppNavItemConfig {
   final int index;
@@ -376,6 +378,7 @@ class AppShellState extends State<AppShell> {
     _checkSearchShortcutTutorial();
     _loadRealBusinessAndLocations();
     CurrentBusinessService.instance.addListener(_onBusinessChanged);
+    RealtimeSyncService.instance.bindToAppLifecycle();
     HeldSalesCount.instance.addListener(_onHeldSalesCount);
     AuthorizationService.instance.addListener(_onAuthChanged);
     AuthService.instance.addListener(_onLocationActorChanged);
@@ -668,7 +671,9 @@ class AppShellState extends State<AppShell> {
       () async {
         try {
           await SalesRepository.instance.countHeldSales();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('AppShell', 'Handled exception in Duration', error, stackTrace);
+        }
       },
     );
   }
@@ -889,7 +894,9 @@ class AppShellState extends State<AppShell> {
         if (dn != null && dn.trim().isNotEmpty) {
           customDisplayName = dn.trim();
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('AppShell', 'Handled exception in _loadRealBusinessAndLocations', error, stackTrace);
+      }
     }
 
     String wsName =
@@ -927,7 +934,9 @@ class AppShellState extends State<AppShell> {
           }
         }
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('AppShell', 'Handled exception in _loadRealBusinessAndLocations', error, stackTrace);
+    }
 
     String displayName = uName ?? 'Owner';
     String initials = 'TS';
@@ -991,8 +1000,9 @@ class AppShellState extends State<AppShell> {
         businessId: businessId,
         requireFresh: AppRouter.authOverrideForTesting != true,
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
       // The header reports a failed read separately from a verified empty scope.
+      AppLogger.swallowed('AppShell', 'Handled exception in LocationRepository', error, stackTrace);
     }
     _safeSetState(() {
       if (revision != _locationReadRevision ||

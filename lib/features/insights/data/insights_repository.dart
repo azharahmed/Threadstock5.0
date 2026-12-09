@@ -15,6 +15,8 @@ import '../presentation/widgets/insights_state_widgets.dart';
 import 'insights_snapshot_store.dart';
 import 'insights_snapshot_access.dart';
 import '../domain/models/insights_snapshot_validation.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 
 /// Authoritative reporting period defining a half-open time interval:
 /// [startInclusive, endExclusive) where startInclusive <= timestamp < endExclusive.
@@ -124,11 +126,15 @@ class InsightsRepository {
     try {
       final uid = _resolvedClient?.auth.currentUser?.id;
       if (uid != null && uid.trim().isNotEmpty) return uid.trim();
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('InsightsRepository', 'Handled exception in setClientForTesting', error, stackTrace);
+    }
     try {
       final uid = AuthService.instance.currentUser?.id;
       if (uid != null && uid.trim().isNotEmpty) return uid.trim();
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('InsightsRepository', 'Handled exception in setClientForTesting', error, stackTrace);
+    }
     return null;
   }
 
@@ -271,7 +277,9 @@ class InsightsRepository {
               m.timezone!.trim().isNotEmpty) {
             locTz = m.timezone;
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('InsightsRepository', 'Handled exception in _resolveReportingTimezone', error, stackTrace);
+        }
       }
     }
 
@@ -284,7 +292,9 @@ class InsightsRepository {
             .eq('business_id', businessId)
             .maybeSingle();
         btz = profileRow?['timezone'] as String?;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('InsightsRepository', 'Handled exception in _resolveReportingTimezone', error, stackTrace);
+      }
     }
 
     if ((locTz != null && locTz.trim().isNotEmpty) ||
@@ -351,7 +361,9 @@ class InsightsRepository {
           ),
         );
         locationName = matched.name;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('InsightsRepository', 'Handled exception in StockLocation', error, stackTrace);
+      }
     }
 
     try {
@@ -398,7 +410,9 @@ class InsightsRepository {
         try {
           final dt = DateTime.parse(p.fullDate);
           dayLabel = DateFormat('E').format(dt);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('InsightsRepository', 'Handled exception in Bars', error, stackTrace);
+        }
 
         dailyBars.add(
           WeeklyDailyBar(
@@ -461,7 +475,9 @@ class InsightsRepository {
             !stockSummary.isUnavailable &&
             stockSummary.cachedAt == null &&
             stockSummary.isCoverageQualified;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('InsightsRepository', 'Handled exception in StockAgeingRepository', error, stackTrace);
+      }
 
       final aovMinor = totalOrdersCount > 0
           ? (totalNetRevenueMinor ~/ totalOrdersCount)
@@ -598,7 +614,9 @@ class InsightsRepository {
         );
         try {
           InsightsSnapshotStore.instance.saveSnapshot(snap);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('InsightsRepository', 'Handled exception in StateError', error, stackTrace);
+        }
       }
 
       return qualifiedSummary;
@@ -800,7 +818,9 @@ class InsightsRepository {
         );
         try {
           InsightsSnapshotStore.instance.saveSnapshot(snap);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('InsightsRepository', 'Handled exception in operation', error, stackTrace);
+        }
       }
 
       return summary;
@@ -863,12 +883,18 @@ class InsightsRepository {
       final Map<String, String> productCategoryMap = {};
       if (sb != null) {
         try {
-          final variants = await sb
-              .from('product_variants')
-              .select(
-                'id, products!inner(business_id, category_id, categories(name))',
-              )
-              .eq('products.business_id', businessId);
+          final variants = await SupabasePagination.fetchAllPaged(
+            (from, to) => sb
+                .from('product_variants')
+                .select(
+                  'id, products!inner(business_id, category_id, categories(name))',
+                )
+                .eq('products.business_id', businessId)
+                .order('id')
+                .range(from, to),
+            tag: 'InsightsRepository',
+            entity: 'product_variants',
+          );
           for (final v in (variants as List)) {
             final id = v['id'] as String;
             final prod = v['products'] as Map?;
@@ -877,7 +903,9 @@ class InsightsRepository {
               productCategoryMap[id] = cat['name'] as String;
             }
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('InsightsRepository', 'Handled exception in in', error, stackTrace);
+        }
       }
 
       // Inspect items sold in local/remote sales strictly filtered by date range and location
@@ -1139,7 +1167,9 @@ class InsightsRepository {
         );
         try {
           InsightsSnapshotStore.instance.saveSnapshot(snap);
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('InsightsRepository', 'Handled exception in operation', error, stackTrace);
+        }
       }
 
       return summary;

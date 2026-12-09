@@ -13,6 +13,7 @@ import '../../../inventory/data/location_repository.dart';
 import '../../../inventory/domain/models/stock_location.dart';
 import '../../data/team_roles_repository.dart';
 import 'settings_read_scope.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class MemberItem {
   MemberItem({
@@ -219,8 +220,9 @@ class _TeamAccessViewState extends State<TeamAccessView>
                 onlyActive: false,
                 requireFresh: true,
               );
-        } catch (_) {
+        } catch (error, stackTrace) {
           // Keep confirmed directory data visible when location names cannot be resolved.
+          AppLogger.swallowed('TeamAccessView', 'Handled exception in LocationRepository', error, stackTrace);
         }
       }
       if (!isCurrentSettingsRead(revision) || !_canReadDirectory) return;

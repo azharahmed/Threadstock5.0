@@ -11,6 +11,7 @@ import '../../../inventory/data/location_repository.dart';
 import '../../data/team_roles_repository.dart';
 import 'add_location_view.dart';
 import 'settings_read_scope.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class LocationNodeData {
   final String id;
@@ -130,8 +131,9 @@ class _LocationsViewState extends State<LocationsView>
           members = await TeamRolesRepository.instance.getTeamMembers(
             businessId: bizId,
           );
-        } catch (_) {
+        } catch (error, stackTrace) {
           // The location directory remains readable even if staff details are unavailable.
+          AppLogger.swallowed('LocationsView', 'Handled exception in _loadLocations', error, stackTrace);
         }
       }
       if (!isCurrentSettingsRead(revision)) return;

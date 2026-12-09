@@ -9,6 +9,8 @@ import '../domain/models/product_image_item.dart';
 import '../domain/models/product_variant.dart';
 import '../domain/inventory_change_notifier.dart';
 import 'product_media_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 
 class OptimisticLockException implements Exception {
   final String message;
@@ -196,7 +198,9 @@ class ProductRepository {
               if ((postRows as List).isNotEmpty) {
                 savedProduct = Product.fromJson(postRows.first);
               }
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('ProductRepository', 'Handled exception in resolveCurrentBusinessId', error, stackTrace);
+            }
 
             // Upload images
             for (int i = 0; i < images.length; i++) {
@@ -520,7 +524,9 @@ class ProductRepository {
               if ((postRows as List).isNotEmpty) {
                 publishedProduct = Product.fromJson(postRows.first);
               }
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('ProductRepository', 'Handled exception in resolveCurrentBusinessId', error, stackTrace);
+            }
 
             // Upload images (only if not already uploaded)
             for (int i = 0; i < images.length; i++) {
@@ -807,7 +813,9 @@ class ProductRepository {
         final vRows = await sb
             .from('product_variants')
             .select()
-            .eq('product_id', productId);
+            .eq('product_id', productId)
+            .order('id')
+            .limit(500);
         variants = (vRows as List)
             .map((r) => ProductVariant.fromJson(r as Map<String, dynamic>))
             .toList();
@@ -834,7 +842,7 @@ class ProductRepository {
                 locationId != 'All Locations') {
               balanceQuery = balanceQuery.eq('location_id', locationId);
             }
-            final bRows = await balanceQuery;
+            final bRows = await balanceQuery.order('id').limit(1000);
             for (final b in bRows as List) {
               final vid = b['variant_id'] as String?;
               final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
@@ -881,7 +889,7 @@ class ProductRepository {
                 locationId,
               );
             }
-            final fallbackRows = await fallbackBalanceQuery;
+            final fallbackRows = await fallbackBalanceQuery.order('id').limit(1000);
             for (final b in fallbackRows as List) {
               final vid = b['variant_id'] as String?;
               final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
@@ -914,7 +922,9 @@ class ProductRepository {
                   .from('product-media')
                   .getPublicUrl(sp);
               return item.copyWith(remoteUrl: publicUrl);
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('ProductRepository', 'Handled exception in operation', error, stackTrace);
+            }
           }
           return item;
         }).toList();
@@ -939,7 +949,9 @@ class ProductRepository {
                 .eq('id', prod.categoryId!)
                 .maybeSingle();
             categoryName = cRow?['name'] as String?;
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('ProductRepository', 'Handled exception in operation', error, stackTrace);
+          }
         }
         if (prod.brandId != null) {
           try {
@@ -949,7 +961,9 @@ class ProductRepository {
                 .eq('id', prod.brandId!)
                 .maybeSingle();
             brandName = bRow?['name'] as String?;
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('ProductRepository', 'Handled exception in operation', error, stackTrace);
+          }
         }
         if (prod.collectionId != null) {
           try {
@@ -959,7 +973,9 @@ class ProductRepository {
                 .eq('id', prod.collectionId!)
                 .maybeSingle();
             collectionName = colRow?['name'] as String?;
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('ProductRepository', 'Handled exception in operation', error, stackTrace);
+          }
         }
         if (prod.supplierId != null) {
           try {
@@ -969,7 +985,9 @@ class ProductRepository {
                 .eq('id', prod.supplierId!)
                 .maybeSingle();
             supplierName = sRow?['name'] as String?;
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('ProductRepository', 'Handled exception in operation', error, stackTrace);
+          }
         }
 
         return {
@@ -1060,11 +1078,14 @@ class ProductRepository {
             .from('product_variants')
             .select()
             .eq('product_id', productId)
-            .order('created_at', ascending: true);
+            .order('created_at', ascending: true)
+            .limit(500);
         return (rows as List)
             .map((r) => ProductVariant.fromJson(r as Map<String, dynamic>))
             .toList();
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('ProductRepository', 'Handled exception in getProductVariants', error, stackTrace);
+      }
     }
     return _localFallbackVariants[productId] ?? [];
   }
@@ -1241,8 +1262,9 @@ class ProductRepository {
             return tags;
           }
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
         // RPC not deployed yet, proceed to lightweight query aggregation
+        AppLogger.swallowed('ProductRepository', 'Handled exception in operation', error, stackTrace);
       }
 
       // 2. Query only tags column for this business
@@ -1336,14 +1358,27 @@ class ProductRepository {
     final sb = client;
     if (sb != null && sb.auth.currentUser != null) {
       try {
-        final rows = await sb
-            .from('product_variants')
-            .select('product_id')
-            .inFilter('product_id', productIds);
-        for (final r in rows as List) {
-          final pid = r['product_id'] as String?;
-          if (pid != null) {
-            counts[pid] = (counts[pid] ?? 0) + 1;
+        const chunkSize = 50;
+        for (var i = 0; i < productIds.length; i += chunkSize) {
+          final chunk = productIds.sublist(
+            i,
+            i + chunkSize > productIds.length ? productIds.length : i + chunkSize,
+          );
+          final rows = await SupabasePagination.fetchAllPaged(
+            (from, to) => sb
+                .from('product_variants')
+                .select('id, product_id')
+                .inFilter('product_id', chunk)
+                .order('id')
+                .range(from, to),
+            tag: 'ProductRepository',
+            entity: 'product_variants_counts',
+          );
+          for (final r in rows) {
+            final pid = r['product_id'] as String?;
+            if (pid != null) {
+              counts[pid] = (counts[pid] ?? 0) + 1;
+            }
           }
         }
         return counts;
@@ -1583,7 +1618,7 @@ class ProductRepository {
         if (excludeVariantId != null) {
           query = query.neq('id', excludeVariantId);
         }
-        final res = await query;
+        final res = await query.limit(1);
         return (res as List).isEmpty;
       } catch (_) {
         return true;

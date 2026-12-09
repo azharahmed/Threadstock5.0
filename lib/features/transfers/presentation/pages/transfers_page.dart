@@ -19,6 +19,7 @@ import '../widgets/transfer_order_detail_view.dart';
 import '../../../inventory/data/location_repository.dart';
 import '../../../inventory/domain/models/stock_location.dart';
 import '../../data/transfers_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum TransfersViewMode {
   overview,
@@ -226,7 +227,9 @@ class _TransfersPageState extends State<TransfersPage> {
       final locs = await _locationRepository.getLocations();
       if (!mounted || gen != _loadGeneration) return;
       setState(() => _locations = locs);
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('TransfersPage', 'Handled exception in _loadInitialData', error, stackTrace);
+    }
     if (!mounted || gen != _loadGeneration) return;
     await _loadTransfers(expectedGen: gen);
   }

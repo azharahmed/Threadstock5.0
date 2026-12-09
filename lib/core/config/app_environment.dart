@@ -13,6 +13,7 @@ import '../auth/auth_service.dart';
 import '../auth/authorization_service.dart';
 import '../network/verification_http_transport.dart';
 import '../services/json_response_helper.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class AppConfigurationException implements Exception {
   const AppConfigurationException(this.message);
@@ -222,7 +223,9 @@ class AppEnvironment {
       try {
         Supabase.instance.client.auth.stopAutoRefresh();
         unawaited(Supabase.instance.dispose().catchError((_) {}));
-      } catch (_) {} finally {
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('AppEnvironment', 'Handled exception in disposeForTesting', error, stackTrace);
+      } finally {
         _supabaseDisposing = false;
       }
     }

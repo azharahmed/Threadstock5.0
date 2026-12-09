@@ -31,6 +31,7 @@ import 'package:collection/collection.dart';
 import '../../data/variant_option_repository.dart';
 import '../../domain/models/variant_option_value.dart';
 import '../../domain/services/sku_generator_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class CreateNewProductView extends StatefulWidget {
   const CreateNewProductView({
@@ -1754,7 +1755,9 @@ class _CreateNewProductViewState extends State<CreateNewProductView> {
               item.id = created.id;
             }
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('CreateNewProductView', 'Handled exception in operation', error, stackTrace);
+        }
       }
 
       if (!_isCurrentFormOperation(
@@ -2013,7 +2016,9 @@ class _CreateNewProductViewState extends State<CreateNewProductView> {
         );
         return true;
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('CreateNewProductView', 'Handled exception in SnackBar', error, stackTrace);
+    }
     return false;
   }
 
@@ -2059,7 +2064,9 @@ class _CreateNewProductViewState extends State<CreateNewProductView> {
           trimmedName,
           businessId: operationBusinessId,
         );
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('CreateNewProductView', 'Handled exception in _tryReconcileCommittedProduct', error, stackTrace);
+      }
     }
 
     if (!_isCurrentFormOperation(

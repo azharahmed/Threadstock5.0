@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/auth/auth_service.dart';
 import '../../../../core/auth/authorization_service.dart';
 import '../../../../core/business/current_business_service.dart';
+import '../../../../core/network/realtime_sync_service.dart';
 import '../../../../core/widgets/safe_image.dart';
 import '../../data/category_repository.dart';
 import '../../data/inventory_repository.dart';
@@ -33,6 +34,7 @@ import 'package:intl/intl.dart';
 
 import 'add_product_variant_dialog.dart';
 import '../../../../core/widgets/threadstock_tooltip.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class InventoryProductRow {
   InventoryProductRow({
@@ -265,6 +267,8 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
 
   InventorySortColumn _sortColumn = InventorySortColumn.dateAdded;
   bool _sortAscending = false;
+  int _currentPage = 0;
+  static const int _pageSize = 50;
 
   InventorySortColumn get sortColumn => _sortColumn;
   bool get sortAscending => _sortAscending;
@@ -334,7 +338,13 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
     AuthorizationService.instance.addListener(_handleAuthorizationChanged);
     AuthService.instance.addListener(_handleAuthorizationChanged);
     CurrentBusinessService.instance.addListener(_handleLocationChanged);
-    _startInventoryRefresh();
+    RealtimeSyncService.instance.isConnected.addListener(
+      _handleRealtimeConnectionChanged,
+    );
+    RealtimeSyncService.instance.syncToActiveBusiness(
+      businessId: widget.businessId,
+    );
+    _syncFallbackPollingState();
     _loadData();
     _ensureAuthorization();
   }
@@ -390,10 +400,27 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
     }
   }
 
-  void _startInventoryRefresh() {
+  void _handleRealtimeConnectionChanged() {
+    if (!mounted) return;
+    _syncFallbackPollingState();
+  }
+
+  /// Uses debounced Supabase Realtime as the primary sync channel.
+  /// Only engages a 30-second fallback poll when Realtime is not connected.
+  void _syncFallbackPollingState() {
+    if (RealtimeSyncService.instance.isConnected.value) {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
+      return;
+    }
+    if (_refreshTimer != null) return;
     if (_supabaseClient == null) return;
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
-      if (!mounted || _backgroundRefreshRunning || _isLoading || !TickerMode.of(context) ||
+      if (!mounted ||
+          RealtimeSyncService.instance.isConnected.value ||
+          _backgroundRefreshRunning ||
+          _isLoading ||
+          !TickerMode.of(context) ||
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
           ModalRoute.of(context)?.isCurrent == false) return;
       _backgroundRefreshRunning = true;
@@ -412,6 +439,9 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
     AuthorizationService.instance.removeListener(_handleAuthorizationChanged);
     AuthService.instance.removeListener(_handleAuthorizationChanged);
     CurrentBusinessService.instance.removeListener(_handleLocationChanged);
+    RealtimeSyncService.instance.isConnected.removeListener(
+      _handleRealtimeConnectionChanged,
+    );
     _refreshTimer?.cancel();
     super.dispose();
   }
@@ -509,7 +539,9 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
           SupabaseClient? sb;
           try {
             sb = Supabase.instance.client;
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('InventoryProductsView', 'Handled exception in LocationRepository', error, stackTrace);
+          }
           if (sb != null) {
             const chunkSize = 50;
             for (var i = 0; i < productIds.length; i += chunkSize) {
@@ -4021,6 +4053,19 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
 
   // Product Table Card
   Widget _buildProductsTableCard() {
+    final sorted = _sortedProducts;
+    final totalPages = sorted.isEmpty
+        ? 1
+        : ((sorted.length + _pageSize - 1) ~/ _pageSize);
+    final safePage = _currentPage.clamp(0, totalPages - 1);
+    final startIdx = sorted.isEmpty ? 0 : safePage * _pageSize;
+    final endIdx = sorted.isEmpty
+        ? 0
+        : (startIdx + _pageSize).clamp(0, sorted.length);
+    final pageItems = sorted.isEmpty
+        ? const <InventoryProductRow>[]
+        : sorted.sublist(startIdx, endIdx);
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -4123,7 +4168,7 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
 
           // Table Rows
-          if (_sortedProducts.isEmpty)
+          if (sorted.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
               child: Center(
@@ -4197,8 +4242,8 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
               ),
             )
           else ...[
-            for (int i = 0; i < _sortedProducts.length; i++) ...[
-              _buildTableRow(i, _sortedProducts[i]),
+            for (int i = 0; i < pageItems.length; i++) ...[
+              _buildTableRow(startIdx + i, pageItems[i]),
               const Divider(height: 1, color: Color(0xFFF7F5F0)),
             ],
           ],
@@ -4210,7 +4255,9 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Showing 1–${_sortedProducts.length} of ${_sortedProducts.length} products',
+                  sorted.isEmpty
+                      ? 'Showing 0 of 0 products'
+                      : 'Showing ${startIdx + 1}–$endIdx of ${sorted.length} products',
                   style: GoogleFonts.inter(
                     fontSize: 11.5,
                     color: const Color(0xFF6B7280),
@@ -4218,23 +4265,32 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
                 ),
                 Row(
                   children: [
-                    Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: const Icon(
-                        Icons.chevron_left_rounded,
-                        size: 15,
-                        color: Color(0xFF94A3B8),
+                    InkWell(
+                      onTap: safePage > 0
+                          ? () => setState(() => _currentPage = safePage - 1)
+                          : null,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Icon(
+                          Icons.chevron_left_rounded,
+                          size: 15,
+                          color: safePage > 0
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFF94A3B8),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 4),
                     Container(
-                      width: 24,
+                      constraints: const BoxConstraints(minWidth: 24),
                       height: 24,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFFFBEB),
                         borderRadius: BorderRadius.circular(4),
@@ -4242,7 +4298,7 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
                       ),
                       alignment: Alignment.center,
                       child: Text(
-                        '1',
+                        '${safePage + 1} / $totalPages',
                         style: GoogleFonts.inter(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -4251,17 +4307,25 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: const Icon(
-                        Icons.chevron_right_rounded,
-                        size: 15,
-                        color: Color(0xFF94A3B8),
+                    InkWell(
+                      onTap: safePage + 1 < totalPages
+                          ? () => setState(() => _currentPage = safePage + 1)
+                          : null,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 15,
+                          color: safePage + 1 < totalPages
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFF94A3B8),
+                        ),
                       ),
                     ),
                   ],
@@ -6939,7 +7003,9 @@ class _InventoryProductsViewState extends State<InventoryProductsView> {
         if (fetched.isNotEmpty) {
           variants = fetched;
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('InventoryProductsView', 'Handled exception in ProductRepository', error, stackTrace);
+      }
     }
 
     final initialDefault = product.lowStockThreshold ?? 20;

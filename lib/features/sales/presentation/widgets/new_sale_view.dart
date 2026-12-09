@@ -37,6 +37,7 @@ import '../../domain/models/sale_quote.dart';
 import '../../domain/services/customer_input_classifier.dart';
 import '../active_sale_session.dart';
 import 'sale_complete_modal.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum QuoteState { loading, valid, stale, error }
 
@@ -540,7 +541,9 @@ class _NewSaleViewState extends State<NewSaleView> {
       if (businessId == null || businessId.isEmpty) {
         try {
           businessId = await LocationRepository().resolveCurrentBusinessId();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('NewSaleView', 'Handled exception in LocationRepository', error, stackTrace);
+        }
       }
 
       if (businessId == null || businessId.isEmpty) {
@@ -651,7 +654,9 @@ class _NewSaleViewState extends State<NewSaleView> {
         for (final c in cats) {
           categoryNames[c.id] = c.name;
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('NewSaleView', 'Handled exception in CategoryRepository', error, stackTrace);
+      }
       try {
         final colls = await CollectionRepository().getCollections(
           businessId: businessId,
@@ -659,13 +664,17 @@ class _NewSaleViewState extends State<NewSaleView> {
         for (final c in colls) {
           collectionNames[c.id] = c.name;
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('NewSaleView', 'Handled exception in CollectionRepository', error, stackTrace);
+      }
       try {
         final brs = await BrandRepository().getBrands(businessId: businessId);
         for (final b in brs) {
           brandNames[b.id] = b.name;
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('NewSaleView', 'Handled exception in BrandRepository', error, stackTrace);
+      }
 
       final discoveredCats = <String>{'All'};
       final discoveredColls = <String>{'All'};
@@ -686,7 +695,9 @@ class _NewSaleViewState extends State<NewSaleView> {
           SupabaseClient? sb;
           try {
             sb = Supabase.instance.client;
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('NewSaleView', 'Handled exception in BrandRepository', error, stackTrace);
+          }
           if (sb != null) {
             final mediaRows = await sb
                 .from('product_media')

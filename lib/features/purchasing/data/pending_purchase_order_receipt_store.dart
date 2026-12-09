@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../../../../core/services/json_response_helper.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Represents a persistent purchase order receipt operation.
 /// Protects against duplicate goods receiving, lost network responses,
@@ -202,7 +203,9 @@ class PendingPurchaseOrderReceiptStore {
         final bakFile = File('${file.path}.bak');
         if (bakFile.existsSync()) bakFile.deleteSync();
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('PendingPurchaseOrderReceiptStore', 'Handled exception in clearForTesting', error, stackTrace);
+    }
     _loaded = false;
   }
 
@@ -274,7 +277,9 @@ class PendingPurchaseOrderReceiptStore {
               source: 'PendingPurchaseOrderReceiptStore.loadTmpPreflight',
             );
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingPurchaseOrderReceiptStore', 'Handled exception in file', error, stackTrace);
+        }
       }
 
       String? content;
@@ -312,7 +317,9 @@ class PendingPurchaseOrderReceiptStore {
           decoded = tmpDecoded;
           try {
             tmpFile.renameSync(file.path);
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('PendingPurchaseOrderReceiptStore', 'Handled exception in operation', error, stackTrace);
+          }
         }
       }
 
@@ -330,7 +337,9 @@ class PendingPurchaseOrderReceiptStore {
               _recoveryNotice =
                   'Primary pending PO receipts storage was corrupted. Recovered from local backup copy.';
             }
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('PendingPurchaseOrderReceiptStore', 'Handled exception in operation', error, stackTrace);
+          }
         }
       }
 
@@ -357,7 +366,9 @@ class PendingPurchaseOrderReceiptStore {
                 } else {
                   _cache[op.operationId] = op;
                 }
-              } catch (_) {}
+              } catch (error, stackTrace) {
+                AppLogger.swallowed('PendingPurchaseOrderReceiptStore', 'Handled exception in operation', error, stackTrace);
+              }
             }
           }
         } else if (decoded is Map) {
@@ -373,7 +384,9 @@ class PendingPurchaseOrderReceiptStore {
                 } else {
                   _cache[op.operationId] = op;
                 }
-              } catch (_) {}
+              } catch (error, stackTrace) {
+                AppLogger.swallowed('PendingPurchaseOrderReceiptStore', 'Handled exception in operation', error, stackTrace);
+              }
             }
           });
         }
@@ -423,7 +436,9 @@ class PendingPurchaseOrderReceiptStore {
         }
         try {
           file.deleteSync();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingPurchaseOrderReceiptStore', 'Handled exception in file', error, stackTrace);
+        }
       }
       tmpFile.renameSync(file.path);
     } catch (e) {

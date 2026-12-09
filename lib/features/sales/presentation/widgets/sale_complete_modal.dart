@@ -289,7 +289,7 @@ class _SaleCompleteModalState extends State<SaleCompleteModal> {
           ),
         ],
       ),
-    );
+    ).whenComplete(controller.dispose);
   }
 
   void _openFullInvoice() {

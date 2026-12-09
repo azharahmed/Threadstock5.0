@@ -32,6 +32,7 @@ import '../widgets/sales_ui_components.dart';
 
 import '../../../inventory/data/location_repository.dart';
 import '../../../inventory/data/product_media_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum SalesPageMode {
   analytics,
@@ -390,7 +391,9 @@ class _SalesPageState extends State<SalesPage> {
       SupabaseClient? sb;
       try {
         sb = Supabase.instance.client;
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('SalesPage', 'Handled exception in _loadTransactions', error, stackTrace);
+      }
       final businessId = CurrentBusinessService.instance.currentBusinessId;
       if (businessId == null || businessId.isEmpty) {
         if (mounted)
@@ -578,7 +581,7 @@ class _SalesPageState extends State<SalesPage> {
             .eq('business_id', businessId)
             .inFilter('id', saleIds);
         if (locationId != null) query = query.eq('location_id', locationId);
-        rows = await query;
+        rows = await query.limit(saleIds.length);
       }
       // Extract unique product IDs to batch-fetch media images (from sales & returns)
       final productIds = <String>{};

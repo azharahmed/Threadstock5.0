@@ -11,6 +11,7 @@ import '../../domain/models/sale_return.dart';
 import '../../domain/services/return_authorization_policy.dart';
 import 'return_items_dialog.dart';
 import 'sale_complete_modal.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class SaleDetailView extends StatefulWidget {
   const SaleDetailView({
@@ -114,7 +115,9 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 : businessId,
             productIds: productIds,
           );
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('SaleDetailView', 'Handled exception in _loadSale', error, stackTrace);
+        }
       }
 
       // Load returns for this sale
@@ -124,7 +127,9 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           businessId: sale.businessId.isNotEmpty ? sale.businessId : businessId,
           saleId: sale.id,
         );
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed('SaleDetailView', 'Handled exception in _loadSale', error, stackTrace);
+      }
 
       if (mounted) {
         setState(() {

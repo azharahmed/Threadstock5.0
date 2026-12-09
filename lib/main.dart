@@ -6,6 +6,7 @@ import 'app/theme/app_theme.dart';
 import 'core/auth/auth_network_utils.dart';
 import 'core/business/app_bootstrap_service.dart';
 import 'core/config/app_environment.dart';
+import 'core/logging/app_logger.dart';
 import 'core/navigation/navigation_guard.dart';
 
 Future<void> main() async {
@@ -14,17 +15,40 @@ Future<void> main() async {
 
   FlutterError.onError = (FlutterErrorDetails details) {
     if (AuthNetworkUtils.isNetworkError(details.exception)) {
-      debugPrint('[NetworkError] Caught FlutterError: ${details.exception}');
+      AppLogger.warn(
+        'NetworkError',
+        'Caught FlutterError network exception',
+        error: details.exception,
+        stackTrace: details.stack,
+      );
       return;
     }
+    AppLogger.reportUnhandled(
+      details.exception,
+      details.stack,
+      tag: 'FlutterError',
+      reason: details.context?.toDescription(),
+    );
     FlutterError.presentError(details);
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
     if (AuthNetworkUtils.isNetworkError(error)) {
-      debugPrint('[NetworkError] Caught platform async error: $error');
+      AppLogger.warn(
+        'NetworkError',
+        'Caught platform async network exception',
+        error: error,
+        stackTrace: stack,
+      );
       return true;
     }
+    AppLogger.reportUnhandled(
+      error,
+      stack,
+      tag: 'PlatformDispatcher',
+      reason: 'Unhandled platform async error',
+      fatal: true,
+    );
     return false;
   };
 

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 import '../../../core/business/current_business_service.dart';
 import '../domain/models/product.dart';
 import '../domain/models/product_inventory_summary.dart';
@@ -112,13 +114,18 @@ class InventoryRepository {
           i,
           i + chunkSize > productIds.length ? productIds.length : i + chunkSize,
         );
-        final varRows = await sb
-            .from('product_variants')
-            .select()
-            .inFilter('product_id', chunk);
+        final varRows = await SupabasePagination.fetchAllPaged(
+          (from, to) => sb
+              .from('product_variants')
+              .select()
+              .inFilter('product_id', chunk)
+              .order('id')
+              .range(from, to),
+          tag: 'InventoryRepository',
+          entity: 'product_variants',
+        );
         variantsList.addAll(
-          (varRows as List)
-              .map((r) => ProductVariant.fromJson(r as Map<String, dynamic>)),
+          varRows.map((r) => ProductVariant.fromJson(r)),
         );
       }
 
@@ -128,28 +135,31 @@ class InventoryRepository {
         variantsByProduct.putIfAbsent(v.productId, () => []).add(v);
       }
 
-      // 3. Fetch inventory balances
-      var balanceQuery = sb
-          .from('inventory_balances')
-          .select(
-            'id, location_id, variant_id, available_qty, committed_qty, damaged_qty',
-          )
-          .eq('business_id', resolvedBusinessId);
-
+      // 3. Fetch inventory balances with deterministic range pagination
       final isSpecificLocation =
           locationId != null &&
           locationId.isNotEmpty &&
           locationId != 'all' &&
           locationId != 'All Locations';
 
-      if (isSpecificLocation) {
-        balanceQuery = balanceQuery.eq('location_id', locationId);
-      }
-
-      final balanceRows = await balanceQuery;
+      final balanceRows = await SupabasePagination.fetchAllPaged(
+        (from, to) {
+          var balanceQuery = sb
+              .from('inventory_balances')
+              .select(
+                'id, location_id, variant_id, available_qty, committed_qty, damaged_qty',
+              )
+              .eq('business_id', resolvedBusinessId);
+          if (isSpecificLocation) {
+            balanceQuery = balanceQuery.eq('location_id', locationId);
+          }
+          return balanceQuery.order('id').range(from, to);
+        },
+        tag: 'InventoryRepository',
+        entity: 'inventory_balances',
+      );
       final Map<String, List<Map<String, dynamic>>> balancesByVariant = {};
-      for (final b in (balanceRows as List)) {
-        final map = b as Map<String, dynamic>;
+      for (final map in balanceRows) {
         final varId = map['variant_id'] as String?;
         if (varId != null) {
           balancesByVariant.putIfAbsent(varId, () => []).add(map);
@@ -397,13 +407,19 @@ class InventoryRepository {
 
     if (sb != null && sb.auth.currentUser != null) {
       try {
-        final List<dynamic> varRows = [];
+        final List<Map<String, dynamic>> varRows = [];
         if (productId != null) {
-          final rows = await sb
-              .from('product_variants')
-              .select('id, product_id')
-              .eq('product_id', productId);
-          varRows.addAll(rows as List);
+          final rows = await SupabasePagination.fetchAllPaged(
+            (from, to) => sb
+                .from('product_variants')
+                .select('id, product_id')
+                .eq('product_id', productId)
+                .order('id')
+                .range(from, to),
+            tag: 'InventoryRepository',
+            entity: 'product_variants',
+          );
+          varRows.addAll(rows);
         } else if (preloadedProducts != null && preloadedProducts.isNotEmpty) {
           final pIds = preloadedProducts.map((p) => p.id).toList();
           const chunkSize = 50;
@@ -412,18 +428,30 @@ class InventoryRepository {
               i,
               i + chunkSize > pIds.length ? pIds.length : i + chunkSize,
             );
-            final rows = await sb
-                .from('product_variants')
-                .select('id, product_id')
-                .inFilter('product_id', chunk);
-            varRows.addAll(rows as List);
+            final rows = await SupabasePagination.fetchAllPaged(
+              (from, to) => sb
+                  .from('product_variants')
+                  .select('id, product_id')
+                  .inFilter('product_id', chunk)
+                  .order('id')
+                  .range(from, to),
+              tag: 'InventoryRepository',
+              entity: 'product_variants',
+            );
+            varRows.addAll(rows);
           }
         } else {
-          final rows = await sb
-              .from('product_variants')
-              .select('id, product_id, products!inner(business_id)')
-              .eq('products.business_id', resolvedBusinessId);
-          varRows.addAll(rows as List);
+          final rows = await SupabasePagination.fetchAllPaged(
+            (from, to) => sb
+                .from('product_variants')
+                .select('id, product_id, products!inner(business_id)')
+                .eq('products.business_id', resolvedBusinessId)
+                .order('id')
+                .range(from, to),
+            tag: 'InventoryRepository',
+            entity: 'product_variants',
+          );
+          varRows.addAll(rows);
         }
         final Map<String, String> variantToProduct = {};
         for (final r in varRows) {
@@ -436,7 +464,7 @@ class InventoryRepository {
 
         if (variantToProduct.isEmpty) return {};
 
-        final List<dynamic> balRows = [];
+        final List<Map<String, dynamic>> balRows = [];
         final vIds = variantToProduct.keys.toList();
         const chunkSize = 50;
         for (var i = 0; i < vIds.length; i += chunkSize) {
@@ -444,12 +472,18 @@ class InventoryRepository {
             i,
             i + chunkSize > vIds.length ? vIds.length : i + chunkSize,
           );
-          final rows = await sb
-              .from('inventory_balances')
-              .select('location_id, variant_id, available_qty')
-              .eq('business_id', resolvedBusinessId)
-              .inFilter('variant_id', chunk);
-          balRows.addAll(rows as List);
+          final rows = await SupabasePagination.fetchAllPaged(
+            (from, to) => sb
+                .from('inventory_balances')
+                .select('id, location_id, variant_id, available_qty')
+                .eq('business_id', resolvedBusinessId)
+                .inFilter('variant_id', chunk)
+                .order('id')
+                .range(from, to),
+            tag: 'InventoryRepository',
+            entity: 'inventory_balances',
+          );
+          balRows.addAll(rows);
         }
 
         final Map<String, Map<String, int>> result = {};
@@ -701,7 +735,7 @@ class InventoryRepository {
         query = query.eq('location_id', locationId);
       }
 
-      final rows = await query;
+      final rows = await query.order('id').limit(500);
       int available = 0;
       int committed = 0;
       int damaged = 0;
@@ -746,22 +780,74 @@ class InventoryRepository {
     }
 
     try {
-      var query = sb
-          .from('inventory_balances')
-          .select('id, business_id, location_id, variant_id, available_qty, committed_qty, damaged_qty, updated_at')
-          .eq('business_id', resolvedBusinessId)
-          .gt('damaged_qty', 0);
+      final rows = await SupabasePagination.fetchAllPaged(
+        (from, to) {
+          var query = sb
+              .from('inventory_balances')
+              .select(
+                'id, business_id, location_id, variant_id, available_qty, committed_qty, damaged_qty, updated_at',
+              )
+              .eq('business_id', resolvedBusinessId)
+              .gt('damaged_qty', 0);
 
-      if (isSpecificLoc) {
-        query = query.eq('location_id', locationId);
-      }
+          if (isSpecificLoc) {
+            query = query.eq('location_id', locationId);
+          }
 
-      final rows = await query;
-      return (rows as List<dynamic>)
-          .map((r) => Map<String, dynamic>.from(r as Map))
-          .toList();
+          return query.order('id').range(from, to);
+        },
+        tag: 'InventoryRepository',
+        entity: 'inventory_balances_damaged',
+      );
+      return rows;
     } catch (e) {
       debugPrint('[InventoryRepository] getDamagedBalances error: $e');
+      rethrow;
+    }
+  }
+
+  /// Server-side aggregated product stock totals via `get_inventory_product_aggregates` RPC.
+  Future<Map<String, Map<String, int>>> getProductInventoryAggregates({
+    required String businessId,
+    String? locationId,
+  }) async {
+    final sb = _resolvedClient;
+    if (sb == null || sb.auth.currentUser == null) return const {};
+    final isSpecificLoc =
+        locationId != null &&
+        locationId.isNotEmpty &&
+        locationId != 'all' &&
+        locationId != 'All Locations';
+    try {
+      final rows = await sb.rpc(
+        'get_inventory_product_aggregates',
+        params: {
+          'p_business_id': businessId,
+          'p_location_id': isSpecificLoc ? locationId : null,
+        },
+      );
+      final map = <String, Map<String, int>>{};
+      if (rows is List) {
+        for (final r in rows) {
+          if (r is! Map) continue;
+          final pid = r['product_id'] as String?;
+          if (pid == null) continue;
+          map[pid] = {
+            'variant_count': (r['variant_count'] as num?)?.toInt() ?? 0,
+            'available_qty': (r['available_qty'] as num?)?.toInt() ?? 0,
+            'committed_qty': (r['committed_qty'] as num?)?.toInt() ?? 0,
+            'damaged_qty': (r['damaged_qty'] as num?)?.toInt() ?? 0,
+          };
+        }
+      }
+      return map;
+    } catch (error, stackTrace) {
+      AppLogger.warn(
+        'InventoryRepository',
+        'get_inventory_product_aggregates RPC error',
+        error: error,
+        stackTrace: stackTrace,
+      );
       rethrow;
     }
   }

@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/business/current_business_service.dart';
 import '../../../../core/widgets/threadstock_hover_row.dart';
 import '../../data/location_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 
 class LocationItem {
   const LocationItem({
@@ -104,20 +106,63 @@ class _LocationsViewState extends State<LocationsView> {
         final sb = Supabase.instance.client;
         final businessId = CurrentBusinessService.instance.currentBusinessId;
         if (businessId != null && businessId.isNotEmpty) {
-          final balances = await sb
-              .from('inventory_balances')
-              .select('location_id, available_qty')
-              .eq('business_id', businessId);
-          for (final b in (balances as List)) {
-            final locId = b['location_id'] as String?;
-            final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
-            if (locId != null && qty > 0) {
-              stockByLocation[locId] = (stockByLocation[locId] ?? 0) + qty;
-              totalUnits += qty;
+          bool loadedViaRpc = false;
+          try {
+            final rpcRows = await sb.rpc(
+              'get_location_inventory_totals',
+              params: {'p_business_id': businessId},
+            );
+            if (rpcRows is List) {
+              for (final row in rpcRows) {
+                if (row is! Map) continue;
+                final locId = row['location_id'] as String?;
+                final qty = (row['total_available'] as num?)?.toInt() ?? 0;
+                if (locId != null && qty > 0) {
+                  stockByLocation[locId] = qty;
+                  totalUnits += qty;
+                }
+              }
+              loadedViaRpc = true;
+            }
+          } catch (rpcErr, rpcSt) {
+            AppLogger.swallowed(
+              'LocationsView',
+              'get_location_inventory_totals RPC fallback to paged balances',
+              rpcErr,
+              rpcSt,
+            );
+          }
+
+          if (!loadedViaRpc) {
+            final balances = await SupabasePagination.fetchAllPaged(
+              (from, to) => sb
+                  .from('inventory_balances')
+                  .select('id, location_id, available_qty')
+                  .eq('business_id', businessId)
+                  .gt('available_qty', 0)
+                  .order('id')
+                  .range(from, to),
+              tag: 'LocationsView',
+              entity: 'inventory_balances',
+            );
+            for (final b in balances) {
+              final locId = b['location_id'] as String?;
+              final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
+              if (locId != null && qty > 0) {
+                stockByLocation[locId] = (stockByLocation[locId] ?? 0) + qty;
+                totalUnits += qty;
+              }
             }
           }
         }
-      } catch (_) {}
+      } catch (error, stackTrace) {
+        AppLogger.swallowed(
+          'LocationsView',
+          'Failed loading per-location inventory totals',
+          error,
+          stackTrace,
+        );
+      }
 
       final items = locations.map((loc) {
         final stockQty = stockByLocation[loc.id] ?? 0;
@@ -476,9 +521,7 @@ class _LocationsViewState extends State<LocationsView> {
             ),
             const SizedBox(width: 10),
             Text(
-              willDeactivate
-                  ? 'Deactivate Location'
-                  : 'Reactivate Location',
+              willDeactivate ? 'Deactivate Location' : 'Reactivate Location',
               style: GoogleFonts.inter(
                 fontWeight: FontWeight.w700,
                 fontSize: 16,

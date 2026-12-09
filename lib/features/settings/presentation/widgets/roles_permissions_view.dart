@@ -10,6 +10,7 @@ import '../../../inventory/data/location_repository.dart';
 import '../../../inventory/domain/models/stock_location.dart';
 import '../../data/team_roles_repository.dart';
 import 'settings_read_scope.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class RolesPermissionsView extends StatefulWidget {
   final Function(String title, String subtitle)? onSubNavChanged;
@@ -134,8 +135,9 @@ class _RolesPermissionsViewState extends State<RolesPermissionsView>
           ])) {
         try {
           members = await _repository.getTeamMembers(businessId: bizId);
-        } catch (_) {
+        } catch (error, stackTrace) {
           // The role itself may be readable even if the directory is unavailable.
+          AppLogger.swallowed('RolesPermissionsView', 'Handled exception in LocationRepository', error, stackTrace);
         }
       }
       if (!isCurrentSettingsRead(revision)) return;

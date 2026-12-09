@@ -11,6 +11,7 @@ import '../../features/sales/presentation/active_sale_session.dart';
 import 'auth_network_utils.dart';
 import 'auth_service.dart';
 import 'authorization_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum AuthValidationResult {
   valid,
@@ -235,7 +236,9 @@ class AuthBootstrapService {
     _lastAuthError = error;
     try {
       await sb.auth.signOut();
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('AuthBootstrap', 'Handled exception in _purgeInvalidSession', error, stackTrace);
+    }
 
     await AppPreferencesService.instance.clearAuthDependentCache();
     AppBootstrapService.reset();

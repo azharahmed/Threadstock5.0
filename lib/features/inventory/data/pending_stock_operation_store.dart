@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../../../../core/services/json_response_helper.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Represents a persistent stock adjustment operation record.
 /// Survives process termination, network drops, and application restarts.
@@ -282,7 +283,9 @@ class PendingStockOperationStore {
               source: 'PendingStockOperationStore.loadTmpPreflight',
             );
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingStockOperationStore', 'Handled exception in _loadFromDisk', error, stackTrace);
+        }
       }
 
       String? content;
@@ -321,7 +324,9 @@ class PendingStockOperationStore {
           jsonMap = tmpJsonMap;
           try {
             tmpFile.renameSync(file.path);
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('PendingStockOperationStore', 'Handled exception in bytes', error, stackTrace);
+          }
         } else {
           // Merge any operations present in tmpFile that were newer or missing in primary
           final map = jsonMap;
@@ -348,7 +353,9 @@ class PendingStockOperationStore {
               _recoveryNotice =
                   'Primary pending operations storage was corrupted. Recovered from local backup copy.';
             }
-          } catch (_) {}
+          } catch (error, stackTrace) {
+            AppLogger.swallowed('PendingStockOperationStore', 'Handled exception in operation', error, stackTrace);
+          }
         }
       }
 
@@ -372,7 +379,9 @@ class PendingStockOperationStore {
               } else {
                 _cache[key] = op;
               }
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('PendingStockOperationStore', 'Handled exception in operation', error, stackTrace);
+            }
           }
         });
       }
@@ -421,7 +430,9 @@ class PendingStockOperationStore {
         }
         try {
           file.deleteSync();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PendingStockOperationStore', 'Handled exception in operation', error, stackTrace);
+        }
       }
       tmpFile.renameSync(file.path);
     } catch (e) {
@@ -651,7 +662,9 @@ class PendingStockOperationStore {
           bakFile.deleteSync();
         }
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogger.swallowed('PendingStockOperationStore', 'Handled exception in clearForTesting', error, stackTrace);
+    }
   }
 }
 

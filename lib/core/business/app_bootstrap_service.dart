@@ -11,6 +11,7 @@ import '../../features/onboarding/domain/onboarding_completion_evaluator.dart';
 import '../../features/inventory/data/location_repository.dart';
 import '../../features/inventory/domain/models/stock_location.dart';
 import 'current_business_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum BootstrapStatus {
   authenticated,
@@ -315,8 +316,9 @@ class AppBootstrapService {
       locations = await LocationRepository(
         client: sb,
       ).getLocations(businessId: resolvedBizId, requireFresh: sb != null);
-    } catch (_) {
+    } catch (error, stackTrace) {
       // The shell distinguishes an unavailable location read from a verified empty result.
+      AppLogger.swallowed('AppBootstrapService', 'Handled exception in LocationRepository', error, stackTrace);
     }
     if (!isCurrentLocationScope()) {
       return const BootstrapResult(

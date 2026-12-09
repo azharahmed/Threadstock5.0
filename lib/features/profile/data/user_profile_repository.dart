@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/models/user_profile.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Repository responsible for loading and updating public.profiles data in Supabase.
 ///
@@ -163,8 +164,9 @@ class UserProfileRepository {
               syncWarning: 'Network interrupted after server commit; verified saved via read-back.',
             );
           }
-        } catch (_) {
+        } catch (error, stackTrace) {
           // Read-back failed or data mismatch, rethrow original error
+          AppLogger.swallowed('UserProfileRepository', 'Handled exception in commit', error, stackTrace);
         }
       }
       debugPrint('[UserProfileRepository] updateProfile authoritative database error: $e');

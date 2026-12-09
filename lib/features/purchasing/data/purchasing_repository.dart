@@ -12,6 +12,8 @@ import '../domain/models/purchase_order_line_detail.dart';
 import '../domain/models/purchase_order_receipt.dart';
 import '../domain/models/purchase_order_receipt_result.dart';
 import '../domain/models/receive_purchase_order_line_input.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/network/supabase_pagination.dart';
 
 export '../domain/exceptions/purchasing_exceptions.dart';
 export '../domain/models/purchase_order_action_policy.dart';
@@ -436,14 +438,28 @@ class PurchasingRepository {
       final variantMap = <String, Map<String, dynamic>>{};
       if (variantIds.isNotEmpty) {
         try {
-          final vRows = await sb
-              .from('product_variants')
-              .select('id, barcode, color, size, color_option_value_id')
-              .inFilter('id', variantIds.toList());
-          for (final row in (vRows as List)) {
-            final vid = row['id']?.toString();
-            if (vid != null) {
-              variantMap[vid] = Map<String, dynamic>.from(row as Map);
+          final vIdList = variantIds.toList();
+          const chunkSize = 50;
+          for (var i = 0; i < vIdList.length; i += chunkSize) {
+            final chunk = vIdList.sublist(
+              i,
+              i + chunkSize > vIdList.length ? vIdList.length : i + chunkSize,
+            );
+            final vRows = await SupabasePagination.fetchAllPaged(
+              (from, to) => sb
+                  .from('product_variants')
+                  .select('id, barcode, color, size, color_option_value_id')
+                  .inFilter('id', chunk)
+                  .order('id')
+                  .range(from, to),
+              tag: 'PurchasingRepository',
+              entity: 'product_variants',
+            );
+            for (final row in vRows) {
+              final vid = row['id']?.toString();
+              if (vid != null) {
+                variantMap[vid] = row;
+              }
             }
           }
         } catch (vErr) {
@@ -477,7 +493,9 @@ class PurchasingRepository {
                         .from('product-media')
                         .getPublicUrl(sp),
                   );
-                } catch (_) {}
+                } catch (error, stackTrace) {
+                  AppLogger.swallowed('PurchasingRepository', 'Handled exception in in', error, stackTrace);
+                }
               }
               mediaByProduct.putIfAbsent(pid, () => []).add(resolvedItem);
             }
@@ -636,7 +654,9 @@ class PurchasingRepository {
               locationId: result.destinationLocationId,
             );
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.swallowed('PurchasingRepository', 'Handled exception in receivePurchaseOrderLines', error, stackTrace);
+        }
       }
       return result;
     }
@@ -872,11 +892,18 @@ class PurchasingRepository {
           destinationLocationId.isNotEmpty &&
           destinationLocationId != 'all') {
         try {
-          final bRows = await sb
-              .from('inventory_balances')
-              .select('variant_id, available_qty')
-              .eq('location_id', destinationLocationId);
-          for (final b in (bRows as List)) {
+          final bRows = await SupabasePagination.fetchAllPaged(
+            (from, to) => sb
+                .from('inventory_balances')
+                .select('id, variant_id, available_qty')
+                .eq('business_id', resolvedBusinessId)
+                .eq('location_id', destinationLocationId)
+                .order('id')
+                .range(from, to),
+            tag: 'PurchasingRepository',
+            entity: 'inventory_balances',
+          );
+          for (final b in bRows) {
             final vid = b['variant_id'] as String?;
             final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
             if (vid != null) availableMap[vid] = qty;
@@ -917,7 +944,9 @@ class PurchasingRepository {
                   .from('product-media')
                   .getPublicUrl(sp);
               return item.copyWith(remoteUrl: publicUrl);
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogger.swallowed('PurchasingRepository', 'Handled exception in products', error, stackTrace);
+            }
           }
           return item;
         }).toList();

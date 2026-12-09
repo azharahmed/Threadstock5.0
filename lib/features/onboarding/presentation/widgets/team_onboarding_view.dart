@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/router/app_router.dart';
 import '../../../../core/navigation/navigation_guard.dart';
 import 'package:threadstock/features/inventory/data/location_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class TeamMemberEntry {
   final TextEditingController emailController;
@@ -102,8 +103,9 @@ class _TeamOnboardingViewState extends State<TeamOnboardingView> {
           _applyLocationAutoSelect();
         });
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
       // Offline or unconfigured fallback
+      AppLogger.swallowed('TeamOnboardingView', 'Handled exception in LocationRepository', error, stackTrace);
     } finally {
       if (mounted) {
         setState(() => _isLoadingLocations = false);
