@@ -6,8 +6,8 @@ import '../../../core/config/app_environment.dart';
 import '../../inventory/domain/models/product_image_item.dart';
 import '../../inventory/domain/services/product_image_resolver.dart';
 import 'pending_transfer_operation_store.dart';
-import 'package:threadstock/core/logging/app_logger.dart';
 import 'package:threadstock/core/network/supabase_pagination.dart';
+import 'package:threadstock/core/storage/signed_media_url_service.dart';
 
 class TransfersRepository {
   TransfersRepository({this.client});
@@ -1167,6 +1167,22 @@ class TransfersRepository {
         }
       }
 
+      final transferMediaPaths = <String>[];
+      for (final p in (prodRows as List)) {
+        final pMap = p as Map<String, dynamic>;
+        if ((pMap['status'] as String? ?? 'active') != 'active') continue;
+        for (final m in (pMap['product_media'] as List? ?? [])) {
+          final sp = (m as Map)['storage_path'] as String?;
+          if (sp != null && sp.isNotEmpty) transferMediaPaths.add(sp);
+        }
+      }
+      final signedTransferMedia = transferMediaPaths.isEmpty
+          ? const <String, String>{}
+          : await SignedMediaUrlService.instance.resolveUrls(
+              client: sb,
+              storagePaths: transferMediaPaths,
+            );
+
       final List<TransferPickableVariant> result = [];
       for (final p in (prodRows as List)) {
         final pMap = p as Map<String, dynamic>;
@@ -1189,13 +1205,9 @@ class TransfersRepository {
           if (sp != null &&
               sp.isNotEmpty &&
               (item.remoteUrl == null || item.remoteUrl!.isEmpty)) {
-            try {
-              final publicUrl = sb.storage
-                  .from('product-media')
-                  .getPublicUrl(sp);
-              return item.copyWith(remoteUrl: publicUrl);
-            } catch (error, stackTrace) {
-              AppLogger.swallowed('TransfersRepository', 'Handled exception in in', error, stackTrace);
+            final resolvedUrl = signedTransferMedia[sp];
+            if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+              return item.copyWith(remoteUrl: resolvedUrl);
             }
           }
           return item;

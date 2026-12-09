@@ -14,6 +14,7 @@ import '../domain/models/purchase_order_receipt_result.dart';
 import '../domain/models/receive_purchase_order_line_input.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 import 'package:threadstock/core/network/supabase_pagination.dart';
+import 'package:threadstock/core/storage/signed_media_url_service.dart';
 
 export '../domain/exceptions/purchasing_exceptions.dart';
 export '../domain/models/purchase_order_action_policy.dart';
@@ -476,25 +477,32 @@ class PurchasingRepository {
                 'id, product_id, storage_path, is_primary, sort_order, color_option_value_id',
               )
               .inFilter('product_id', productIds.toList());
-          for (final m in (mRows as List)) {
+          final mRowsList = (mRows as List)
+              .map((m) => Map<String, dynamic>.from(m as Map))
+              .toList();
+          final pathsToSign = <String>[];
+          for (final m in mRowsList) {
+            final sp = m['storage_path']?.toString();
+            if (sp != null && sp.isNotEmpty) pathsToSign.add(sp);
+          }
+          final signedUrls = pathsToSign.isEmpty
+              ? const <String, String>{}
+              : await SignedMediaUrlService.instance.resolveUrls(
+                  client: sb,
+                  storagePaths: pathsToSign,
+                );
+          for (final m in mRowsList) {
             final pid = m['product_id']?.toString();
             if (pid != null) {
-              final item = ProductImageItem.fromStorageJson(
-                Map<String, dynamic>.from(m as Map),
-              );
+              final item = ProductImageItem.fromStorageJson(m);
               final sp = m['storage_path']?.toString();
               ProductImageItem resolvedItem = item;
               if (sp != null &&
                   sp.isNotEmpty &&
                   (item.remoteUrl == null || item.remoteUrl!.isEmpty)) {
-                try {
-                  resolvedItem = item.copyWith(
-                    remoteUrl: sb.storage
-                        .from('product-media')
-                        .getPublicUrl(sp),
-                  );
-                } catch (error, stackTrace) {
-                  AppLogger.swallowed('PurchasingRepository', 'Handled exception in in', error, stackTrace);
+                final url = signedUrls[sp];
+                if (url != null && url.isNotEmpty) {
+                  resolvedItem = item.copyWith(remoteUrl: url);
                 }
               }
               mediaByProduct.putIfAbsent(pid, () => []).add(resolvedItem);
@@ -918,6 +926,22 @@ class PurchasingRepository {
       final List<PurchasableVariant> result = [];
       int productsAfterStatusFilter = 0;
 
+      final purchasableMediaPaths = <String>[];
+      for (final p in rawProducts) {
+        final pMap = p as Map<String, dynamic>;
+        if ((pMap['status'] as String? ?? 'active') == 'archived') continue;
+        for (final m in (pMap['product_media'] as List? ?? [])) {
+          final sp = (m as Map)['storage_path'] as String?;
+          if (sp != null && sp.isNotEmpty) purchasableMediaPaths.add(sp);
+        }
+      }
+      final signedMediaMap = purchasableMediaPaths.isEmpty
+          ? const <String, String>{}
+          : await SignedMediaUrlService.instance.resolveUrls(
+              client: sb,
+              storagePaths: purchasableMediaPaths,
+            );
+
       for (final p in rawProducts) {
         final pMap = p as Map<String, dynamic>;
         final prodId = pMap['id'] as String;
@@ -939,13 +963,9 @@ class PurchasingRepository {
           if (sp != null &&
               sp.isNotEmpty &&
               (item.remoteUrl == null || item.remoteUrl!.isEmpty)) {
-            try {
-              final publicUrl = sb.storage
-                  .from('product-media')
-                  .getPublicUrl(sp);
-              return item.copyWith(remoteUrl: publicUrl);
-            } catch (error, stackTrace) {
-              AppLogger.swallowed('PurchasingRepository', 'Handled exception in products', error, stackTrace);
+            final resolvedUrl = signedMediaMap[sp];
+            if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+              return item.copyWith(remoteUrl: resolvedUrl);
             }
           }
           return item;

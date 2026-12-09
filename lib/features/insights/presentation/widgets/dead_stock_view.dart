@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/money/money_minor.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/business/current_business_service.dart';
@@ -335,7 +336,7 @@ class _DeadStockViewState extends State<DeadStockView> {
                     _buildDialogRow(
                       'Tied-up Valuation',
                       item.hasKnownCost && item.valuationMinor != null
-                          ? _formatAmount(item.valuationMinor! / 100.0)
+                          ? _formatMinor(item.valuationMinor!)
                           : 'Unrecorded',
                     ),
                     const SizedBox(height: 6),
@@ -386,14 +387,8 @@ class _DeadStockViewState extends State<DeadStockView> {
     );
   }
 
-  String _formatAmount(double amount) {
-    if (amount >= 100000) {
-      return '₹${(amount / 100000).toStringAsFixed(2)}L';
-    } else if (amount >= 1000) {
-      return '₹${(amount / 1000).toStringAsFixed(1)}K';
-    }
-    return '₹${amount.toStringAsFixed(2)}';
-  }
+  String _formatMinor(int minorUnits) =>
+      MoneyMinor.formatCompactK(minorUnits);
 
   @override
   Widget build(BuildContext context) {
@@ -518,8 +513,8 @@ class _DeadStockViewState extends State<DeadStockView> {
               _buildMetricCard(
                 title: 'TIED-UP VALUATION',
                 value: data.hasUnrecordedCosts
-                    ? '${_formatAmount(data.totalStagnantValue)}*'
-                    : _formatAmount(data.totalStagnantValue),
+                    ? '${_formatMinor(data.totalStagnantValueMinor)}*'
+                    : _formatMinor(data.totalStagnantValueMinor),
                 subtitle: data.hasUnrecordedCosts
                     ? 'Known basis (${data.itemsMissingCostCount} unrecorded)'
                     : 'At standard cost valuation',
@@ -554,8 +549,8 @@ class _DeadStockViewState extends State<DeadStockView> {
               child: _buildMetricCard(
                 title: 'TIED-UP VALUATION',
                 value: data.hasUnrecordedCosts
-                    ? '${_formatAmount(data.totalStagnantValue)}*'
-                    : _formatAmount(data.totalStagnantValue),
+                    ? '${_formatMinor(data.totalStagnantValueMinor)}*'
+                    : _formatMinor(data.totalStagnantValueMinor),
                 subtitle: data.hasUnrecordedCosts
                     ? 'Known basis (${data.itemsMissingCostCount} unrecorded)'
                     : 'At standard cost valuation',
@@ -1247,7 +1242,7 @@ class _DeadStockViewState extends State<DeadStockView> {
                               }
                               final String costLabel =
                                   item.hasKnownCost && item.valuationMinor != null
-                                      ? _formatAmount(item.valuationMinor! / 100.0)
+                                      ? _formatMinor(item.valuationMinor!)
                                       : 'Cost Unrecorded';
                               return '$ageLabel · Qty: ${item.onHandQty} · $costLabel';
                             }(),
@@ -1348,7 +1343,7 @@ class _DeadStockViewState extends State<DeadStockView> {
                         }
                         final String costLabel =
                             item.hasKnownCost && item.valuationMinor != null
-                                ? _formatAmount(item.valuationMinor! / 100.0)
+                                ? _formatMinor(item.valuationMinor!)
                                 : 'Cost Unrecorded';
                         return '$ageLabel · Qty: ${item.onHandQty} · $costLabel';
                       }(),
@@ -1417,7 +1412,7 @@ class _DeadStockViewState extends State<DeadStockView> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Identified ${data.stagnantItems.length} styles with ${data.totalStagnantUnits} units without sale in the last ${data.thresholdDays} days. Tied-up capital: ${_formatAmount(data.totalStagnantValue)}. Stock actions require human authorization before balance adjustment.',
+                  'Identified ${data.stagnantItems.length} styles with ${data.totalStagnantUnits} units without sale in the last ${data.thresholdDays} days. Tied-up capital: ${_formatMinor(data.totalStagnantValueMinor)}. Stock actions require human authorization before balance adjustment.',
                   style: GoogleFonts.inter(
                     fontSize: 12,
                     color: const Color(0xFF4B5563),

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/router/app_router.dart';
 import 'app/theme/app_theme.dart';
@@ -83,9 +84,14 @@ Future<void> main() async {
 }
 
 class ThreadStockApp extends StatelessWidget {
-  const ThreadStockApp({this.initialRoute, super.key});
+  const ThreadStockApp({
+    this.initialRoute,
+    this.providerOverrides = const <Override>[],
+    super.key,
+  });
 
   final String? initialRoute;
+  final List<Override> providerOverrides;
 
   @override
   Widget build(BuildContext context) {
@@ -101,16 +107,19 @@ class ThreadStockApp extends StatelessWidget {
     // because the cache may belong to a different business.
     final effectiveRoute = initialRoute ?? AppRoutes.login;
 
-    return MaterialApp(
-      navigatorKey: NavigationGuard.navigatorKey,
-      title: 'ThreadStock',
-      debugShowCheckedModeBanner: false,
-      theme: ThreadStockTheme.light(),
-      darkTheme: ThreadStockTheme.dark(),
-      themeMode: ThemeMode.system,
-      initialRoute: effectiveRoute,
-      onGenerateRoute: AppRouter.onGenerateRoute,
-      navigatorObservers: [NavigationGuard.observer],
+    return ProviderScope(
+      overrides: providerOverrides,
+      child: MaterialApp(
+        navigatorKey: NavigationGuard.navigatorKey,
+        title: 'ThreadStock',
+        debugShowCheckedModeBanner: false,
+        theme: ThreadStockTheme.light(),
+        darkTheme: ThreadStockTheme.dark(),
+        themeMode: ThemeMode.system,
+        initialRoute: effectiveRoute,
+        onGenerateRoute: AppRouter.onGenerateRoute,
+        navigatorObservers: [NavigationGuard.observer],
+      ),
     );
   }
 }

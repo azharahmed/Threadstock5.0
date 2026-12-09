@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/business/current_business_service.dart';
 import '../../../core/config/app_preferences_service.dart';
+import '../../../core/storage/signed_media_url_service.dart';
 
 class BusinessProfileRepository {
   BusinessProfileRepository({this.client});
@@ -343,7 +344,10 @@ class BusinessProfileRepository {
       );
       for (final file in files) {
         if (file.id != null && _logoImageName.hasMatch(file.name)) {
-          return storage.getPublicUrl('$folder/${file.name}');
+          return SignedMediaUrlService.instance.resolveUrl(
+            client: client,
+            storagePath: '$folder/${file.name}',
+          );
         }
       }
       if (files.length < pageSize) return null;
@@ -464,9 +468,10 @@ class BusinessProfileRepository {
       'webp' => 'image/webp',
       _ => throw ArgumentError('Unsupported logo image type.'),
     };
-    final cleanFileName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final storagePath =
-        '$businessId/company/logo_${DateTime.now().microsecondsSinceEpoch}_$cleanFileName';
+    final storagePath = SignedMediaUrlService.buildCompanyLogoPath(
+      businessId: businessId,
+      fileName: fileName,
+    );
     const bucket = 'product-media';
     final storage = sb.storage.from(bucket);
     final confirmedKey = await storage.uploadBinary(
@@ -481,16 +486,19 @@ class BusinessProfileRepository {
       throw StateError('Storage did not confirm the requested logo.');
     }
 
-    final publicUrl = storage.getPublicUrl(storagePath);
+    final signedUrl = await SignedMediaUrlService.instance.resolveUrl(
+      client: sb,
+      storagePath: storagePath,
+    );
     try {
       await AppPreferencesService.instance.setCompanyLogoUrl(
         businessId,
-        publicUrl,
+        signedUrl,
       );
     } catch (_) {
       // Storage has confirmed the object even if local preferences cannot save.
       debugPrint('Could not cache the confirmed company logo.');
     }
-    return publicUrl;
+    return signedUrl;
   }
 }

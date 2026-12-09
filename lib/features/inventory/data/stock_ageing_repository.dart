@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/money/money_minor.dart';
 import '../../insights/data/insights_snapshot_store.dart';
 import '../../insights/data/insights_snapshot_access.dart';
 import '../../insights/presentation/widgets/insights_state_widgets.dart';
@@ -17,6 +18,7 @@ class StockAgeingItem {
   final int? inactivityDays;
   final bool hasKnownInactivity;
   final int qty;
+  final int? valueMinor;
   final double numericValue;
   final String valueFormatted;
   final String location;
@@ -50,6 +52,7 @@ class StockAgeingItem {
     this.inactivityDays,
     this.hasKnownInactivity = true,
     required this.qty,
+    this.valueMinor,
     required this.numericValue,
     required this.valueFormatted,
     required this.location,
@@ -90,38 +93,61 @@ class StockAgeingItem {
     return 'Default Variant';
   }
 
-  double get costValue => (costPriceCents != null && costPriceCents! > 0)
-      ? (qty * (costPriceCents! / 100.0))
-      : 0.0;
+  int get costValueMinor =>
+      (costPriceCents != null && costPriceCents! > 0) ? qty * costPriceCents! : 0;
 
-  double get retailValue => (retailPriceCents != null && retailPriceCents! > 0)
-      ? (qty * (retailPriceCents! / 100.0))
-      : 0.0;
+  int get retailValueMinor => (retailPriceCents != null && retailPriceCents! > 0)
+      ? qty * retailPriceCents!
+      : 0;
 
-  double getValueForBasis(String basis) {
+  int get effectiveValueMinor {
+    if (valueMinor != null) return valueMinor!;
+    if (hasCostPrice && costPriceCents != null && costPriceCents! > 0) {
+      return qty * costPriceCents!;
+    }
+    if (isRetailPriceFallback &&
+        retailPriceCents != null &&
+        retailPriceCents! > 0) {
+      return qty * retailPriceCents!;
+    }
+    return MoneyMinor.fromMajor(numericValue);
+  }
+
+  /// Monthly carrying cost estimated at 1.8% (180 bps) in exact minor units.
+  int get monthlyCarryingCostMinor =>
+      MoneyMinor.applyBasisPoints(effectiveValueMinor, 180);
+
+  double get costValue => MoneyMinor.toMajorDouble(costValueMinor);
+
+  double get retailValue => MoneyMinor.toMajorDouble(retailValueMinor);
+
+  int getValueMinorForBasis(String basis) {
     if (basis == 'Selling Price Basis') {
-      return retailValue;
+      return retailValueMinor;
     }
     if (hasCostPrice) {
-      return costValue;
+      return costValueMinor;
     }
     if (isRetailPriceFallback) {
-      return retailValue;
+      return retailValueMinor;
     }
-    return numericValue;
+    return effectiveValueMinor;
   }
+
+  double getValueForBasis(String basis) =>
+      MoneyMinor.toMajorDouble(getValueMinorForBasis(basis));
 
   String getFormattedValueForBasis(String basis) {
     if (basis == 'Selling Price Basis') {
-      return StockAgeingRepository.formatCurrency(retailValue);
+      return StockAgeingRepository.formatCurrencyMinor(retailValueMinor);
     }
     if (hasCostPrice) {
-      return StockAgeingRepository.formatCurrency(costValue);
+      return StockAgeingRepository.formatCurrencyMinor(costValueMinor);
     }
     if (isRetailPriceFallback) {
-      return '${StockAgeingRepository.formatCurrency(retailValue)} (Retail Est.)';
+      return '${StockAgeingRepository.formatCurrencyMinor(retailValueMinor)} (Retail Est.)';
     }
-    if (numericValue > 0) {
+    if (effectiveValueMinor > 0) {
       return valueFormatted;
     }
     return '₹0 (Unrecorded)';
@@ -139,6 +165,7 @@ class StockAgeingItem {
       if (inactivityDays != null) 'inactivityDays': inactivityDays,
       'hasKnownInactivity': hasKnownInactivity,
       'qty': qty,
+      'valueMinor': effectiveValueMinor,
       'numericValue': numericValue,
       'valueFormatted': valueFormatted,
       'location': location,
@@ -189,6 +216,7 @@ class StockAgeingItem {
       inactivityDays: json['inactivityDays'] as int?,
       hasKnownInactivity: json['hasKnownInactivity'] as bool? ?? true,
       qty: json['qty'] as int? ?? 0,
+      valueMinor: json['valueMinor'] as int?,
       numericValue: (json['numericValue'] as num?)?.toDouble() ?? 0.0,
       valueFormatted: json['valueFormatted'] as String? ?? '',
       location: json['location'] as String? ?? '',
@@ -220,15 +248,22 @@ class StockAgeingItem {
 
 class StockAgeingSummary {
   final List<StockAgeingItem> items;
+  final int totalValueMinor;
   final double totalValue;
   final int totalUnits;
   final int trackedSkus;
+  final int bucket0to30Minor;
+  final int bucket31to90Minor;
+  final int bucket91to180Minor;
+  final int bucket180PlusMinor;
   final double bucket0to30Value;
   final double bucket31to90Value;
   final double bucket91to180Value;
   final double bucket180PlusValue;
   final Map<String, double> categoryDistribution;
   final List<String> categories;
+  final int totalCostBasisMinor;
+  final int totalRetailBasisMinor;
   final double totalCostBasisValue;
   final double totalRetailBasisValue;
   final int itemsUsingRetailFallback;
@@ -252,6 +287,13 @@ class StockAgeingSummary {
     required this.bucket180PlusValue,
     required this.categoryDistribution,
     required this.categories,
+    this.totalValueMinor = 0,
+    this.bucket0to30Minor = 0,
+    this.bucket31to90Minor = 0,
+    this.bucket91to180Minor = 0,
+    this.bucket180PlusMinor = 0,
+    this.totalCostBasisMinor = 0,
+    this.totalRetailBasisMinor = 0,
     this.totalCostBasisValue = 0,
     this.totalRetailBasisValue = 0,
     this.itemsUsingRetailFallback = 0,
@@ -755,18 +797,19 @@ class StockAgeingRepository {
         // Preserve ageDays as receipt-based stock age for existing ageing consumers
         final ageDays = receiptAgeDays;
 
-        // Unit cost in INR
-        final costPriceCents = v['cost_price_cents'] as num?;
-        final retailPriceCents = v['retail_price_cents'] as num?;
+        // Unit cost in exact integer minor units (paise/cents)
+        final costPriceCents = (v['cost_price_cents'] as num?)?.toInt();
+        final retailPriceCents = (v['retail_price_cents'] as num?)?.toInt();
         final hasCost = costPriceCents != null && costPriceCents > 0;
         final hasRetail = retailPriceCents != null && retailPriceCents > 0;
         final isRetailFallback = !hasCost && hasRetail;
 
-        final unitCost = hasCost
-            ? (costPriceCents / 100.0)
-            : (hasRetail ? retailPriceCents / 100.0 : 0.0);
+        final unitCostMinor = hasCost
+            ? costPriceCents
+            : (hasRetail ? retailPriceCents : 0);
 
-        final totalValue = availableQty * unitCost;
+        final totalValueMinor = MoneyMinor.multiply(unitCostMinor, availableQty);
+        final totalValue = MoneyMinor.toMajorDouble(totalValueMinor);
 
         // Risk buckets & colors based on stock age
         String riskLevel;
@@ -790,9 +833,13 @@ class StockAgeingRepository {
           riskColor = const Color(0xFFDC2626);
         }
 
-        // Monthly carrying cost estimated at ~1.8% of holding value
-        final carryingCost = totalValue > 0
-            ? '₹${(totalValue * 0.018).toStringAsFixed(0)} / mo'
+        // Monthly carrying cost estimated at 1.8% (180 bps) in exact integer minor units
+        final carryingCostMinor = MoneyMinor.applyBasisPoints(
+          totalValueMinor,
+          180,
+        );
+        final carryingCost = totalValueMinor > 0
+            ? '₹${(carryingCostMinor + 50) ~/ MoneyMinor.scale} / mo'
             : '—';
 
         // Deterministic AI suggestion
@@ -819,8 +866,9 @@ class StockAgeingRepository {
             inactivityDays: inactivityDays,
             hasKnownInactivity: hasKnownInactivity,
             qty: availableQty,
+            valueMinor: totalValueMinor,
             numericValue: totalValue,
-            valueFormatted: formatCurrency(totalValue),
+            valueFormatted: formatCurrencyMinor(totalValueMinor),
             location: locationName,
             riskLevel: riskLevel,
             riskBg: riskBg,
@@ -838,8 +886,8 @@ class StockAgeingRepository {
             damageStatus: ageDays > 180
                 ? 'Quarantine Recommended'
                 : 'Standard Stock',
-            costPriceCents: costPriceCents?.toInt(),
-            retailPriceCents: retailPriceCents?.toInt(),
+            costPriceCents: costPriceCents,
+            retailPriceCents: retailPriceCents,
             isRetailPriceFallback: isRetailFallback,
             hasCostPrice: hasCost,
           ),
@@ -931,67 +979,78 @@ class StockAgeingRepository {
       );
     }
 
-    double totalVal = 0;
-    double totalCostVal = 0;
-    double totalRetailVal = 0;
+    int totalValMinor = 0;
+    int totalCostValMinor = 0;
+    int totalRetailValMinor = 0;
     int itemsUsingFallback = 0;
     int itemsMissingCostCount = 0;
     int totalUnits = 0;
-    double b0 = 0;
-    double b31 = 0;
-    double b91 = 0;
-    double b180 = 0;
+    int b0Minor = 0;
+    int b31Minor = 0;
+    int b91Minor = 0;
+    int b180Minor = 0;
 
-    final Map<String, double> catValues = {};
+    final Map<String, int> catValuesMinor = {};
 
     for (final item in items) {
-      totalVal += item.numericValue;
-      totalCostVal += item.costValue;
-      totalRetailVal += item.retailValue;
+      final itemMinor = item.effectiveValueMinor;
+      totalValMinor += itemMinor;
+      totalCostValMinor += item.costValueMinor;
+      totalRetailValMinor += item.retailValueMinor;
       if (item.isRetailPriceFallback) itemsUsingFallback++;
       if (!item.hasCostPrice) itemsMissingCostCount++;
       totalUnits += item.qty;
 
       if (item.ageDays <= 30) {
-        b0 += item.numericValue;
+        b0Minor += itemMinor;
       } else if (item.ageDays <= 90) {
-        b31 += item.numericValue;
+        b31Minor += itemMinor;
       } else if (item.ageDays <= 180) {
-        b91 += item.numericValue;
+        b91Minor += itemMinor;
       } else {
-        b180 += item.numericValue;
+        b180Minor += itemMinor;
       }
 
-      catValues[item.category] =
-          (catValues[item.category] ?? 0) + item.numericValue;
+      catValuesMinor[item.category] =
+          (catValuesMinor[item.category] ?? 0) + itemMinor;
     }
 
     final Map<String, double> catDist = {};
-    if (totalVal > 0) {
-      for (final entry in catValues.entries) {
-        catDist[entry.key] = (entry.value / totalVal) * 100.0;
+    if (totalValMinor > 0) {
+      for (final entry in catValuesMinor.entries) {
+        catDist[entry.key] = MoneyMinor.sharePercent(
+          entry.value,
+          totalValMinor,
+        );
       }
     } else {
-      for (final cat in catValues.keys) {
-        catDist[cat] = 100.0 / catValues.length;
+      for (final cat in catValuesMinor.keys) {
+        catDist[cat] = 100.0 / catValuesMinor.length;
       }
     }
 
-    final categories = ['All Categories', ...catValues.keys];
+    final categories = ['All Categories', ...catValuesMinor.keys];
 
     return StockAgeingSummary(
       items: items,
-      totalValue: totalVal,
+      totalValueMinor: totalValMinor,
+      totalValue: MoneyMinor.toMajorDouble(totalValMinor),
       totalUnits: totalUnits,
       trackedSkus: items.length,
-      bucket0to30Value: b0,
-      bucket31to90Value: b31,
-      bucket91to180Value: b91,
-      bucket180PlusValue: b180,
+      bucket0to30Minor: b0Minor,
+      bucket31to90Minor: b31Minor,
+      bucket91to180Minor: b91Minor,
+      bucket180PlusMinor: b180Minor,
+      bucket0to30Value: MoneyMinor.toMajorDouble(b0Minor),
+      bucket31to90Value: MoneyMinor.toMajorDouble(b31Minor),
+      bucket91to180Value: MoneyMinor.toMajorDouble(b91Minor),
+      bucket180PlusValue: MoneyMinor.toMajorDouble(b180Minor),
       categoryDistribution: catDist,
       categories: categories,
-      totalCostBasisValue: totalCostVal,
-      totalRetailBasisValue: totalRetailVal,
+      totalCostBasisMinor: totalCostValMinor,
+      totalRetailBasisMinor: totalRetailValMinor,
+      totalCostBasisValue: MoneyMinor.toMajorDouble(totalCostValMinor),
+      totalRetailBasisValue: MoneyMinor.toMajorDouble(totalRetailValMinor),
       itemsUsingRetailFallback: itemsUsingFallback,
       itemsMissingCost: itemsMissingCostCount,
       isEstimateBasedOnEarliestReceipt: true,
@@ -1138,15 +1197,9 @@ class StockAgeingRepository {
     );
   }
 
-  static String formatCurrency(double amount) {
-    if (amount >= 10000000) {
-      return '₹${(amount / 10000000).toStringAsFixed(1)}Cr';
-    } else if (amount >= 100000) {
-      return '₹${(amount / 100000).toStringAsFixed(1)}L';
-    } else if (amount >= 1000) {
-      return '₹${amount.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d+?)(?=(\d\d)+(\d)(?!\d))'), (m) => '${m[1]},')}';
-    } else {
-      return '₹${amount.toStringAsFixed(0)}';
-    }
-  }
+  static String formatCurrencyMinor(int minorUnits) =>
+      MoneyMinor.formatIndianCompact(minorUnits);
+
+  static String formatCurrency(double amount) =>
+      MoneyMinor.formatIndianCompact(MoneyMinor.fromMajor(amount));
 }

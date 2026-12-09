@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/auth/auth_service.dart';
 import '../../../../core/auth/authorization_service.dart';
+import '../../../../core/money/money_minor.dart';
 import '../../data/inventory_ledger_repository.dart';
 import '../../data/inventory_repository.dart';
 import '../../data/location_repository.dart';
@@ -32,6 +33,8 @@ class DamagedStockRecord {
   final String? reportedBy;
   final double unitCost;
   final double lossValue;
+  final int? unitCostMinor;
+  final int? lossValueMinor;
   final String category;
   final String? ledgerId;
 
@@ -53,9 +56,19 @@ class DamagedStockRecord {
     this.reportedBy,
     required this.unitCost,
     required this.lossValue,
+    this.unitCostMinor,
+    this.lossValueMinor,
     this.category = 'Apparel',
     this.ledgerId,
   });
+
+  /// Canonical exact integer unit cost in minor units (paise/cents).
+  int get effectiveUnitCostMinor =>
+      unitCostMinor ?? MoneyMinor.fromMajor(unitCost);
+
+  /// Canonical exact integer loss value in minor units (paise/cents).
+  int get effectiveLossValueMinor =>
+      lossValueMinor ?? MoneyMinor.fromMajor(lossValue);
 
   DamagedStockRecord copyWith({
     String? balanceId,
@@ -75,6 +88,8 @@ class DamagedStockRecord {
     String? reportedBy,
     double? unitCost,
     double? lossValue,
+    int? unitCostMinor,
+    int? lossValueMinor,
     String? category,
     String? ledgerId,
   }) {
@@ -96,6 +111,8 @@ class DamagedStockRecord {
       reportedBy: reportedBy ?? this.reportedBy,
       unitCost: unitCost ?? this.unitCost,
       lossValue: lossValue ?? this.lossValue,
+      unitCostMinor: unitCostMinor ?? this.unitCostMinor,
+      lossValueMinor: lossValueMinor ?? this.lossValueMinor,
       category: category ?? this.category,
       ledgerId: ledgerId ?? this.ledgerId,
     );
@@ -309,8 +326,11 @@ class _DamagedStockViewState extends State<DamagedStockView> {
           ? variant!.sku
           : (variantId.length >= 8 ? variantId.substring(0, 8).toUpperCase() : variantId);
       final locationName = locationNameMap[locId] ?? 'Primary Warehouse';
-      final unitCost = (variant?.costPriceCents ?? variant?.retailPriceCents ?? 0) / 100.0;
-      final lossValue = damagedQty * unitCost;
+      final unitCostMinor =
+          variant?.costPriceCents ?? variant?.retailPriceCents ?? 0;
+      final lossValueMinor = MoneyMinor.multiply(unitCostMinor, damagedQty);
+      final unitCost = MoneyMinor.toMajorDouble(unitCostMinor);
+      final lossValue = MoneyMinor.toMajorDouble(lossValueMinor);
 
       // Determine Quarantine vs Damaged status and reason from ledger or balance metadata
       final rawStatus = b['status'] as String?;
@@ -339,6 +359,8 @@ class _DamagedStockViewState extends State<DamagedStockView> {
           reportedBy: b['reported_by'] as String? ?? 'Store Staff',
           unitCost: unitCost,
           lossValue: lossValue,
+          unitCostMinor: unitCostMinor,
+          lossValueMinor: lossValueMinor,
           category: product?.tags.isNotEmpty == true ? product!.tags.first : 'Apparel',
         ),
       );
@@ -398,8 +420,11 @@ class _DamagedStockViewState extends State<DamagedStockView> {
     return _filteredRecords.map((r) => r.sku).toSet().length;
   }
 
-  double get _totalLossValue {
-    return _filteredRecords.fold<double>(0.0, (sum, r) => sum + r.lossValue);
+  int get _totalLossValueMinor {
+    return _filteredRecords.fold<int>(
+      0,
+      (sum, r) => sum + r.effectiveLossValueMinor,
+    );
   }
 
   Future<void> _handleRestoreSellable(DamagedStockRecord record) async {
@@ -1354,14 +1379,8 @@ class _DamagedStockViewState extends State<DamagedStockView> {
     );
   }
 
-  String _formatCurrency(double amount) {
-    final integerPart = amount.toInt();
-    final isWhole = (amount - integerPart).abs() < 0.01;
-    if (isWhole) {
-      return '₹${integerPart.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')}';
-    }
-    return '₹${amount.toStringAsFixed(2)}';
-  }
+  String _formatMinorCurrency(int minorUnits) =>
+      MoneyMinor.formatWholeOrExact(minorUnits);
 
   String _formatDate(DateTime dt) {
     final d = dt.toLocal();
@@ -1666,7 +1685,7 @@ class _DamagedStockViewState extends State<DamagedStockView> {
         Expanded(
           child: _buildMetricCard(
             label: 'Estimated Loss Value',
-            value: _formatCurrency(_totalLossValue),
+            value: _formatMinorCurrency(_totalLossValueMinor),
             icon: Icons.currency_rupee_rounded,
             iconColor: const Color(0xFFDC2626),
             iconBg: const Color(0xFFFEF2F2),
@@ -2112,7 +2131,7 @@ class _DamagedStockViewState extends State<DamagedStockView> {
                         ),
                         DataCell(
                           Text(
-                            _formatCurrency(record.lossValue),
+                            _formatMinorCurrency(record.effectiveLossValueMinor),
                             style: GoogleFonts.inter(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -2288,9 +2307,9 @@ class _DamagedStockViewState extends State<DamagedStockView> {
             const SizedBox(height: 10),
             _buildInspectorRow('Reported By', item.reportedBy ?? 'Store Staff'),
             const SizedBox(height: 10),
-            _buildInspectorRow('Unit Cost Basis', _formatCurrency(item.unitCost)),
+            _buildInspectorRow('Unit Cost Basis', _formatMinorCurrency(item.effectiveUnitCostMinor)),
             const SizedBox(height: 10),
-            _buildInspectorRow('Estimated Loss', _formatCurrency(item.lossValue), isLoss: true),
+            _buildInspectorRow('Estimated Loss', _formatMinorCurrency(item.effectiveLossValueMinor), isLoss: true),
             if (item.notes != null && item.notes!.isNotEmpty) ...[
               const SizedBox(height: 10),
               _buildInspectorRow('Notes', item.notes!),

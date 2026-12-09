@@ -304,7 +304,14 @@ void main() {
     expect(request.headers['x-upsert'], 'false');
     final key = _objectKey(request);
     expect(key, startsWith('product-media/$_business/company/logo_'));
-    expect(key, endsWith('_studio_logo.png'));
+    expect(
+      key,
+      matches(
+        RegExp(
+          '^product-media/$_business/company/logo_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.png\$',
+        ),
+      ),
+    );
     receipt.complete(_json(request, {'Key': key}));
     await tester.pumpAndSettle();
     expect(find.text(_confirmed), findsOneWidget);

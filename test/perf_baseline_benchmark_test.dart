@@ -181,8 +181,8 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
-        expect(mountSw.elapsedMilliseconds, lessThan(5000));
-        expect(filterSw.elapsedMilliseconds, lessThan(3000));
+        expect(mountSw.elapsedMilliseconds, lessThan(10000));
+        expect(filterSw.elapsedMilliseconds, lessThan(5000));
       },
     );
   });

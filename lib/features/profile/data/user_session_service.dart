@@ -146,7 +146,16 @@ class UserSessionService {
       try {
         await sb.rpc('revoke_user_session', params: {'session_id': sessionId});
         return;
+      } on PostgrestException catch (e) {
+        if (e.code == 'PGRST202' || e.code == '42883') {
+          throw UnsupportedError(
+            'Individual session revocation is unavailable on the server. '
+            'Use "Sign out of all other sessions" to revoke remote sessions.',
+          );
+        }
+        rethrow;
       } catch (e) {
+        if (e is UnsupportedError) rethrow;
         throw UnsupportedError(
           'Individual session revocation is unavailable on the server. '
           'Use "Sign out of all other sessions" to revoke remote sessions.',

@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/auth/authorization_service.dart';
 import '../../../../core/business/current_business_service.dart';
 import '../../../../core/events/reporting_refresh_coordinator.dart';
+import '../../../../core/storage/signed_media_url_service.dart';
 import '../../../../core/responsive/desktop_layout.dart';
 import '../../../../core/widgets/threadstock_hover_row.dart';
 import '../widgets/customers_view.dart';
@@ -611,15 +612,28 @@ class _SalesPageState extends State<SalesPage> {
               .select('product_id, storage_path, is_primary')
               .inFilter('product_id', productIds.toList())
               .order('is_primary', ascending: false);
+          final pendingPaths = <String, String>{};
           for (final mRow in mediaRows as List) {
             final pid = mRow['product_id'] as String?;
             final sp = mRow['storage_path'] as String?;
             if (pid != null &&
                 sp != null &&
-                !productImageMap.containsKey(pid)) {
-              productImageMap[pid] = sb.storage
-                  .from('product-media')
-                  .getPublicUrl(sp);
+                sp.isNotEmpty &&
+                !productImageMap.containsKey(pid) &&
+                !pendingPaths.containsKey(pid)) {
+              pendingPaths[pid] = sp;
+            }
+          }
+          if (pendingPaths.isNotEmpty) {
+            final signedUrls = await SignedMediaUrlService.instance.resolveUrls(
+              client: sb,
+              storagePaths: pendingPaths.values,
+            );
+            for (final entry in pendingPaths.entries) {
+              final url = signedUrls[entry.value];
+              if (url != null && url.isNotEmpty) {
+                productImageMap[entry.key] = url;
+              }
             }
           }
         } catch (e) {

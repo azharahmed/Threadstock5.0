@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/storage/signed_media_url_service.dart';
 import '../domain/models/product_image_item.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 
@@ -248,9 +249,11 @@ class ProductMediaRepository {
       (sb != null && sb.auth.currentUser != null
         ? _SupabaseProductMediaUploadOperations(sb)
         : null);
-    final cleanFileName = item.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final storagePath =
-        '$businessId/$productId/${DateTime.now().millisecondsSinceEpoch}_$cleanFileName';
+    final storagePath = SignedMediaUrlService.buildProductMediaPath(
+      businessId: businessId,
+      productId: productId,
+      fileName: item.name,
+    );
 
     final resolvedColorOptionId = colorOptionValueId ?? item.colorOptionValueId;
     final effectiveIsPrimary = isPrimary || item.isPrimary;
@@ -267,7 +270,12 @@ class ProductMediaRepository {
           bytes: item.bytes!,
           contentType: _getMimeType(item.name),
         );
-        final publicUrl = operations.getPublicUrl(storagePath);
+        final accessUrl = (uploadOperations == null && sb != null)
+            ? await SignedMediaUrlService.instance.resolveUrl(
+                client: sb,
+                storagePath: storagePath,
+              )
+            : operations.getPublicUrl(storagePath);
 
         // Demote existing primaries if needed
         if (effectiveIsPrimary) {
@@ -307,7 +315,7 @@ class ProductMediaRepository {
               ? inserted['id'].toString()
               : item.id,
           storagePath: storagePath,
-          remoteUrl: publicUrl,
+          remoteUrl: accessUrl,
           isPrimary: effectiveIsPrimary,
           colorOptionValueId: resolvedColorOptionId,
           isColorPrimary: effectiveIsColorPrimary,
@@ -681,6 +689,7 @@ class ProductMediaRepository {
         final wasDeleted = (deleted as List).isNotEmpty;
 
         if (storagePath != null && storagePath.isNotEmpty) {
+          SignedMediaUrlService.instance.evict(storagePath);
           try {
             await sb.storage.from('product-media').remove([storagePath]);
           } catch (storageErr) {
@@ -724,16 +733,31 @@ class ProductMediaRepository {
           .order('sort_order', ascending: true)
           .order('created_at', ascending: true);
 
-        final items = (rows as List).map((r) {
-          final item = ProductImageItem.fromStorageJson(
-            r as Map<String, dynamic>,
-          );
+        final rowList = (rows as List).cast<Map<String, dynamic>>();
+        final pathsToResolve = <String>[];
+        for (final r in rowList) {
+          final sp = r['storage_path'] as String?;
+          if (sp != null && sp.isNotEmpty) {
+            pathsToResolve.add(sp);
+          }
+        }
+        final signedUrls = pathsToResolve.isEmpty
+            ? const <String, String>{}
+            : await SignedMediaUrlService.instance.resolveUrls(
+                client: sb,
+                storagePaths: pathsToResolve,
+              );
+
+        final items = rowList.map((r) {
+          final item = ProductImageItem.fromStorageJson(r);
           final sp = r['storage_path'] as String?;
           if (sp != null &&
               sp.isNotEmpty &&
               (item.remoteUrl == null || item.remoteUrl!.isEmpty)) {
-            final publicUrl = sb.storage.from('product-media').getPublicUrl(sp);
-            return item.copyWith(remoteUrl: publicUrl);
+            final resolvedUrl = signedUrls[sp];
+            if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+              return item.copyWith(remoteUrl: resolvedUrl);
+            }
           }
           return item;
         }).toList();

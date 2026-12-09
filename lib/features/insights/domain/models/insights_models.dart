@@ -1,3 +1,4 @@
+import '../../../../core/money/money_minor.dart';
 import 'insights_snapshot_validation.dart';
 
 /// Single day bar point for Weekly Sales Summary.
@@ -709,6 +710,10 @@ class DeadStockProductItem {
     this.inactivityDays,
   });
 
+  /// Canonical exact integer valuation in minor currency units (paise/cents).
+  int get effectiveValueMinor =>
+      valuationMinor ?? MoneyMinor.fromMajor(numericValue);
+
   Map<String, dynamic> toJson() => {
     'productId': productId,
     'variantId': variantId,
@@ -784,6 +789,10 @@ class DeadStockAnalysisModel {
     this.cacheScope,
     this.isCoverageQualified = true,
   });
+
+  /// Canonical exact integer stagnant valuation in minor currency units (paise/cents).
+  int get totalStagnantValueMinor =>
+      totalKnownValuationMinor ?? MoneyMinor.fromMajor(totalStagnantValue);
 
   static const empty = DeadStockAnalysisModel(
     period: 'Past 90 Days (Stagnant)',

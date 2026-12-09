@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/money/money_minor.dart';
 
 import '../../../../core/responsive/responsive_values.dart';
 import '../../../../core/widgets/safe_image.dart';
@@ -784,37 +785,38 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
               final catItems = _summary.items
                   .where((i) => i.category == catName)
                   .toList();
-              final catTotalVal = catItems.fold<double>(
-                0,
-                (sum, i) => sum + i.getValueForBasis(_valuationBasis),
-              );
-
-              double b0 = 0, b31 = 0, b91 = 0, b180 = 0;
+              int catTotalMinor = 0;
+              int b0Minor = 0, b31Minor = 0, b91Minor = 0, b180Minor = 0;
               for (final i in catItems) {
-                final itemVal = i.getValueForBasis(_valuationBasis);
+                final itemMinor = i.getValueMinorForBasis(_valuationBasis);
+                catTotalMinor += itemMinor;
                 if (i.ageDays <= 30) {
-                  b0 += itemVal;
+                  b0Minor += itemMinor;
                 } else if (i.ageDays <= 90) {
-                  b31 += itemVal;
+                  b31Minor += itemMinor;
                 } else if (i.ageDays <= 180) {
-                  b91 += itemVal;
+                  b91Minor += itemMinor;
                 } else {
-                  b180 += itemVal;
+                  b180Minor += itemMinor;
                 }
               }
 
-              final pct1 = catTotalVal > 0
-                  ? ((b0 / catTotalVal) * 100).round()
-                  : 0;
-              final pct2 = catTotalVal > 0
-                  ? ((b31 / catTotalVal) * 100).round()
-                  : 0;
-              final pct3 = catTotalVal > 0
-                  ? ((b91 / catTotalVal) * 100).round()
-                  : 0;
-              final pct4 = catTotalVal > 0
-                  ? ((b180 / catTotalVal) * 100).round()
-                  : 0;
+              final pct1 = MoneyMinor.sharePercentRounded(
+                b0Minor,
+                catTotalMinor,
+              );
+              final pct2 = MoneyMinor.sharePercentRounded(
+                b31Minor,
+                catTotalMinor,
+              );
+              final pct3 = MoneyMinor.sharePercentRounded(
+                b91Minor,
+                catTotalMinor,
+              );
+              final pct4 = MoneyMinor.sharePercentRounded(
+                b180Minor,
+                catTotalMinor,
+              );
 
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -1632,7 +1634,8 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                 ),
               ],
             ),
-            if (item.isRetailPriceFallback && _valuationBasis == 'Cost Basis') ...[
+            if (item.isRetailPriceFallback &&
+                _valuationBasis == 'Cost Basis') ...[
               const SizedBox(height: 3),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
@@ -1779,7 +1782,7 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
 
   // 4. Bottom AI Callout Banner
   Widget _buildAiInsightBanner() {
-    final hasCritical = _summary.bucket180PlusValue > 0;
+    final hasCritical = _summary.bucket180PlusMinor > 0;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
