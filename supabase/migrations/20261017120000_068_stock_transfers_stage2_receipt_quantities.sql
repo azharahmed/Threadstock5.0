@@ -180,9 +180,4 @@ ALTER FUNCTION public.receive_stock_transfer(uuid, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.receive_stock_transfer(uuid, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.receive_stock_transfer(uuid, jsonb) TO authenticated, service_role;
 
--- Record migration history atomically
-INSERT INTO supabase_migrations.schema_migrations (version, name)
-VALUES ('20261017120000', '068_stock_transfers_stage2_receipt_quantities')
-ON CONFLICT (version) DO NOTHING;
-
 COMMIT;
