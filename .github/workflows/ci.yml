@@ -110,7 +110,7 @@ jobs:
       - name: Start ephemeral CI Supabase PostgreSQL
         run: |
           set -euo pipefail
-          if ! supabase start --exclude studio,imgproxy,inbucket,edge-runtime,analytics,vector,kong,meta,realtime,rest > /tmp/sb_start.log 2>&1; then
+          if ! supabase start --exclude studio,imgproxy,inbucket,edge-runtime,analytics,vector,meta > /tmp/sb_start.log 2>&1; then
             cat /tmp/sb_start.log
             ERR_LINES=$(grep -E 'ERROR:|FATAL:|Applying migration|failed' /tmp/sb_start.log | tail -n 10 | tr '\n' ' ')
             echo "::error::supabase start failed: $ERR_LINES"
