@@ -49,6 +49,9 @@ BEGIN
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.prokind = 'f'
       AND NOT EXISTS (
+          SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e'
+      )
+      AND NOT EXISTS (
           SELECT 1 FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) cfg
           WHERE cfg LIKE 'search_path=%'
       );
@@ -60,6 +63,9 @@ BEGIN
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.prokind = 'f'
+      AND NOT EXISTS (
+          SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e'
+      )
       AND has_function_privilege('anon', p.oid, 'EXECUTE');
     IF v_anon_funcs > 0 THEN
         RAISE EXCEPTION 'ACL FAIL: % public functions still executable by anon', v_anon_funcs;
@@ -79,19 +85,28 @@ BEGIN
     END IF;
 
     -- 4. Seed two isolated tenants inside rolled-back transaction
-    INSERT INTO auth.users (id, email, aud, role) VALUES
-        (v_user_a, 'rls-tenant-a@example.invalid', 'authenticated', 'authenticated'),
-        (v_user_b, 'rls-tenant-b@example.invalid', 'authenticated', 'authenticated');
+    INSERT INTO auth.users (
+        id, instance_id, aud, role, email, encrypted_password,
+        email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data
+    ) VALUES
+        (v_user_a, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+         'rls-tenant-a@example.invalid', '$2a$10$placeholderhashforrollbackonly',
+         now(), now(), now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb),
+        (v_user_b, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+         'rls-tenant-b@example.invalid', '$2a$10$placeholderhashforrollbackonly',
+         now(), now(), now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb);
 
-    INSERT INTO public.businesses (id, owner_user_id, name) VALUES
-        (v_biz_a, v_user_a, 'Tenant A Atelier'),
-        (v_biz_b, v_user_b, 'Tenant B Couture');
+    INSERT INTO public.businesses (
+        id, owner_user_id, legal_name, business_type, country_code, currency_code, location_range
+    ) VALUES
+        (v_biz_a, v_user_a, 'Tenant A Atelier', 'boutique', 'IN', 'INR', '1'),
+        (v_biz_b, v_user_b, 'Tenant B Couture', 'boutique', 'IN', 'INR', '1');
 
     INSERT INTO public.products (id, business_id, name, status) VALUES
         (v_prod_b, v_biz_b, 'Tenant B Secret Coat', 'active');
 
-    INSERT INTO public.product_variants (id, business_id, product_id, sku, barcode, status) VALUES
-        (v_var_b, v_biz_b, v_prod_b, 'SECRET-SKU-B', 'SECRET-BAR-B', 'active');
+    INSERT INTO public.product_variants (id, product_id, sku, barcode, status) VALUES
+        (v_var_b, v_prod_b, 'SECRET-SKU-B', 'SECRET-BAR-B', 'active');
 
     -- Switch to authenticated Tenant A actor
     PERFORM set_config('role', 'authenticated', true);

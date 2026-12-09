@@ -199,14 +199,26 @@ jobs:
           fi
           for sql_file in "${SQL_TESTS[@]}"; do
             echo "=== Running $sql_file ==="
-            psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$sql_file"
+            if ! psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$sql_file" > /tmp/sql_test.log 2>&1; then
+              cat /tmp/sql_test.log
+              ERR_LINES=$(grep -E 'ERROR:|FATAL:' /tmp/sql_test.log | tail -n 10 | tr '\n' ' ')
+              echo "::error::SQL regression $sql_file failed: $ERR_LINES"
+              exit 1
+            fi
+            cat /tmp/sql_test.log
           done
 
       - name: Run 10K-SKU / 100K-Sales EXPLAIN (ANALYZE, BUFFERS) benchmark
         run: |
           set -euo pipefail
           DB_URL=$(supabase status -o env | grep '^DB_URL=' | cut -d= -f2- | tr -d '"')
-          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tool/perf_benchmark_10k_100k.sql
+          if ! psql "$DB_URL" -v ON_ERROR_STOP=1 -f tool/perf_benchmark_10k_100k.sql > /tmp/sql_bench.log 2>&1; then
+            cat /tmp/sql_bench.log
+            ERR_LINES=$(grep -E 'ERROR:|FATAL:' /tmp/sql_bench.log | tail -n 10 | tr '\n' ' ')
+            echo "::error::10K/100K SQL benchmark failed: $ERR_LINES"
+            exit 1
+          fi
+          cat /tmp/sql_bench.log
 
       - name: Stop ephemeral CI Supabase
         if: always()
