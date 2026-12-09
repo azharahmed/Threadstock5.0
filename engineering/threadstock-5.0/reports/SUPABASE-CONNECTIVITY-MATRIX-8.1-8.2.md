@@ -31,3 +31,15 @@
 - **`purchase_orders`, `purchase_order_receipts`, `stock_count_lines`, `stock_transfer_recoveries`:** Migration `080` PO location hardening applied live on hosted PG 17.11; all table selects bounded.
 - **`tax_rule_audit_events`, `tax_rule_review_queue`, `tax_rule_versions`, `tax_source_documents`, `tax_source_registry`:** RLS enabled with zero permissive client policies (default-deny to `anon` and `authenticated`; `service_role` only).
 - **Legacy Extra Table on Hosted DB (`public.stock_transfer_items`):** Zero references in `lib/` or `supabase/migrations/`. Preserved intentionally pending explicit owner confirmation before any destructive `DROP TABLE`.
+
+---
+
+## 3. Section 8.3 RPC Connectivity Audit — 42/42 Verified Live
+
+- **Previously Missing Session RPCs Now Deployed (Migration `086`):**
+  - `public.get_user_sessions()` — `SECURITY DEFINER`, `SET search_path = pg_catalog, public`, revoked from `PUBLIC, anon`, granted to `authenticated`, returns exact 8 columns consumed by `UserSession.fromMap` (`id`, `user_id`, `created_at`, `updated_at`, `refreshed_at`, `not_after`, `user_agent`, `ip`).
+  - `public.revoke_user_session(session_id uuid)` — `SECURITY DEFINER`, `SET search_path = pg_catalog, public`, revoked from `PUBLIC, anon`, granted to `authenticated`, verifies ownership against `auth.uid()`, revokes `auth.refresh_tokens`, and expires `auth.sessions.not_after` without deleting auth rows.
+- **Complete Live Hosted Probe (`https://ahxyembxddwdtvvkdjeh.supabase.co`):**
+  - All **`42/42`** distinct app-called RPCs (the 35 previously connected + `get_user_sessions`, `revoke_user_session`, `get_location_inventory_totals`, `get_inventory_product_aggregates`, `get_stock_ageing_ledger_anchors`, plus indirect transfer/team RPCs) are confirmed registered in PostgREST's live schema cache with matching parameter names and strict anonymous rejection (**HTTP `401` / `42501 permission denied`**, `0` HTTP `200`, `0` HTTP `5xx`).
+  - End-to-end client-to-RPC wire tests verified in [core_supabase_connectivity_8_1_8_2_test.dart](file:///D:/Threadstock5.0/test/core_supabase_connectivity_8_1_8_2_test.dart) and [core_signed_media_and_sessions_test.dart](file:///D:/Threadstock5.0/test/core_signed_media_and_sessions_test.dart).
+
