@@ -12,6 +12,7 @@ import '../../../../core/config/app_preferences_service.dart';
 import '../../../../core/navigation/navigation_guard.dart';
 import '../../../../core/reference/country_currency_reference.dart';
 import '../../../../core/services/google_places_service.dart';
+import '../../../../core/widgets/threadstock_tooltip.dart';
 import '../../../../app/router/app_router.dart';
 import '../../../inventory/data/brand_repository.dart';
 import '../../../inventory/data/category_repository.dart';
@@ -94,9 +95,20 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   void _hydrateFields(OnboardingProgress progress) {
-    // Hydrate fields from persisted progress if available
-    if (progress.businessName != null && progress.businessName!.isNotEmpty) {
-      _businessNameController.text = progress.businessName!;
+    // Hydrate fields from persisted progress or signup metadata if available
+    final metaBizName = AuthService
+        .instance
+        .currentUser
+        ?.userMetadata?['business_name']
+        ?.toString();
+    final nameToPrefill =
+        (progress.businessName != null && progress.businessName!.isNotEmpty)
+        ? progress.businessName!
+        : (metaBizName != null && metaBizName.trim().isNotEmpty
+              ? metaBizName.trim()
+              : null);
+    if (nameToPrefill != null && _businessNameController.text.isEmpty) {
+      _businessNameController.text = nameToPrefill;
     }
     _selectedIndustry = progress.businessType;
     _selectedCountryCode = _normalizeCountryCode(
@@ -160,7 +172,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   Future<void> _verifyServerOnboardingStatus() async {
-    final sb = CurrentBusinessService.instance.client ??
+    final sb =
+        CurrentBusinessService.instance.client ??
         (() {
           try {
             return Supabase.instance.client;
@@ -174,7 +187,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
     }
 
     try {
-      final bizId = await CurrentBusinessService.instance.resolveCurrentBusinessId();
+      final bizId = await CurrentBusinessService.instance
+          .resolveCurrentBusinessId();
       if (bizId != null && bizId.isNotEmpty) {
         final progress = await _repository.loadProgressForBusiness(bizId);
         if (progress.isOnboardingCompleted) {
@@ -182,24 +196,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
             source: 'OnboardingPage._verifyServerOnboardingStatus.completed',
           );
           return;
-        }
-
-        // Existing products guard: if products already exist, complete onboarding and route to Dashboard
-        try {
-          final products = await sb
-              .from('products')
-              .select('id')
-              .eq('business_id', bizId)
-              .limit(1);
-          if ((products as List).isNotEmpty) {
-            await _repository.markStepComplete(6);
-            _redirectToOverview(
-              source: 'OnboardingPage._verifyServerOnboardingStatus.hasProducts',
-            );
-            return;
-          }
-        } catch (e) {
-          debugPrint('[OnboardingPage] Notice checking existing products: $e');
         }
 
         if (mounted) {
@@ -216,7 +212,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
         }
       }
     } catch (e) {
-      debugPrint('[OnboardingPage] Error checking server onboarding status: $e');
+      debugPrint(
+        '[OnboardingPage] Error checking server onboarding status: $e',
+      );
     }
 
     if (mounted) {
@@ -237,9 +235,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
     if (progress.isOnboardingCompleted) {
       _currentStep = 6;
       _isCheckingCompletion = true;
-      _redirectToOverview(
-        source: 'OnboardingPage.initState.alreadyComplete',
-      );
+      _redirectToOverview(source: 'OnboardingPage.initState.alreadyComplete');
       return;
     }
 
@@ -259,7 +255,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
     _hydrateFields(progress);
 
-    final sb = CurrentBusinessService.instance.client ??
+    final sb =
+        CurrentBusinessService.instance.client ??
         (() {
           try {
             return Supabase.instance.client;
@@ -313,7 +310,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   /// After saving Business successfully: Setting up: [Business Name]
   String get _currentBusinessDisplayName {
     final progress = _repository.currentProgress;
-    final activeBizName = CurrentBusinessService.instance.currentBusiness?.legalName;
+    final activeBizName =
+        CurrentBusinessService.instance.currentBusiness?.legalName;
     if (activeBizName != null && activeBizName.trim().isNotEmpty) {
       return activeBizName.trim();
     }
@@ -896,7 +894,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
     try {
       final locRepo = widget.locationRepository ?? LocationRepository();
-      final bizId = await CurrentBusinessService.instance.resolveCurrentBusinessId();
+      final bizId = await CurrentBusinessService.instance
+          .resolveCurrentBusinessId();
 
       StockLocation? firstPersisted;
       for (final loc in _configuredLocations) {
@@ -918,7 +917,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
             longitude: loc['longitude']?.trim().isNotEmpty == true
                 ? double.tryParse(loc['longitude']!)
                 : null,
-            formattedAddress: loc['formatted_address']?.trim().isNotEmpty == true
+            formattedAddress:
+                loc['formatted_address']?.trim().isNotEmpty == true
                 ? loc['formatted_address']
                 : null,
           );
@@ -929,7 +929,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
             onlyActive: false,
           );
           final existing = all.firstWhere(
-            (l) => l.name.trim().toLowerCase() == (loc['name'] ?? '').trim().toLowerCase(),
+            (l) =>
+                l.name.trim().toLowerCase() ==
+                (loc['name'] ?? '').trim().toLowerCase(),
             orElse: () => all.first,
           );
           firstPersisted ??= existing;
@@ -956,7 +958,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
       if (mounted) {
         setState(() {
           _isSavingLocationStep = false;
-          _locationSaveError = 'Could not save location. Please check details and try again.';
+          _locationSaveError =
+              'Could not save location. Please check details and try again.';
         });
       }
     }
@@ -1015,7 +1018,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
       );
 
       // 3. Invalidate/refresh the onboarding progress provider with authoritative persisted milestones
-      final bizId = CurrentBusinessService.instance.currentBusinessId ??
+      final bizId =
+          CurrentBusinessService.instance.currentBusinessId ??
           _repository.currentProgress.businessId;
       if (bizId != null && bizId.isNotEmpty) {
         await _repository.loadProgressForBusiness(bizId);
@@ -1197,7 +1201,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
     });
 
     try {
-      final bizId = _repository.currentProgress.businessId ??
+      final bizId =
+          _repository.currentProgress.businessId ??
           CurrentBusinessService.instance.currentBusinessId;
       final methodStr = _inventoryStartMethod != null
           ? _inventoryMethodToString(_inventoryStartMethod!)
@@ -1219,8 +1224,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
         await AppPreferencesService.instance.setCurrentBusinessId(bizId);
         CurrentBusinessService.instance.setCurrentBusinessId(bizId);
         try {
-          await AuthorizationService.instance
-              .refreshAuthorization(businessId: bizId);
+          await AuthorizationService.instance.refreshAuthorization(
+            businessId: bizId,
+          );
         } catch (e) {
           debugPrint('[OnboardingPage] Notice refreshing authorization: $e');
         }
@@ -1241,7 +1247,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
     } catch (e, st) {
       debugPrint('[OnboardingPage] Skip & Go to Dashboard failed: $e\n$st');
       if (mounted) {
-        final isLocationMissing = e is StateError && e.message.contains('location');
+        final isLocationMissing =
+            e is StateError && e.message.contains('location');
         setState(() {
           _inventorySelectionError = isLocationMissing
               ? 'At least one location must be configured before accessing the dashboard.'
@@ -1428,7 +1435,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
           })();
 
       final authUserPresent = sb?.auth.currentUser != null;
-      final currentBizId = CurrentBusinessService.instance.currentBusinessId ??
+      final currentBizId =
+          CurrentBusinessService.instance.currentBusinessId ??
           CurrentBusinessService.instance.currentBusiness?.id;
       final onboardingBizId = _repository.currentProgress.businessId;
       final targetBizId = currentBizId ?? onboardingBizId;
@@ -1472,7 +1480,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             "We couldn't establish an authenticated session.\n"
             "Please sign in to your account, then try again.";
       } else if (errorMsg.contains('record not found or not owned') ||
-                 errorMsg.contains('Business ID mismatch')) {
+          errorMsg.contains('Business ID mismatch')) {
         userFacingError =
             'Workspace authorization failed. Please reload the workspace or re-authenticate.';
       }
@@ -1510,20 +1518,26 @@ class _OnboardingPageState extends State<OnboardingPage> {
     }
   }
 
-  Future<void> _finishOnboarding() async {
-    final completeProgress = await _repository.markStepComplete(6);
+  Future<void> _finishOnboarding({String teamSetupStatus = 'completed'}) async {
+    final completeProgress = await _repository.markStepComplete(
+      6,
+      data: {'teamSetupStatus': teamSetupStatus},
+    );
     if (!mounted) return;
-    final bizId = completeProgress.businessId ??
+    final bizId =
+        completeProgress.businessId ??
         CurrentBusinessService.instance.currentBusinessId;
     if (bizId != null && bizId.isNotEmpty) {
       await AppPreferencesService.instance.setCurrentBusinessId(bizId);
       CurrentBusinessService.instance.setCurrentBusinessId(bizId);
-      await CurrentBusinessService.instance
-          .resolveCurrentBusinessId(forceRefresh: true);
+      await CurrentBusinessService.instance.resolveCurrentBusinessId(
+        forceRefresh: true,
+      );
       await _repository.loadProgressForBusiness(bizId);
       try {
-        await AuthorizationService.instance
-            .refreshAuthorization(businessId: bizId);
+        await AuthorizationService.instance.refreshAuthorization(
+          businessId: bizId,
+        );
       } catch (e) {
         debugPrint('[OnboardingPage] Notice refreshing authorization: $e');
       }
@@ -1546,11 +1560,15 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final progress = _repository.currentProgress;
     switch (_currentStep) {
       case 1:
-        final nameChanged = _businessNameController.text.trim().isNotEmpty &&
-            _businessNameController.text.trim() != (progress.businessName ?? '');
-        final typeChanged = _selectedIndustry != null &&
+        final nameChanged =
+            _businessNameController.text.trim().isNotEmpty &&
+            _businessNameController.text.trim() !=
+                (progress.businessName ?? '');
+        final typeChanged =
+            _selectedIndustry != null &&
             _selectedIndustry != progress.businessType;
-        final countryChanged = _selectedCountryCode != null &&
+        final countryChanged =
+            _selectedCountryCode != null &&
             _selectedCountryCode != progress.countryCode;
         return nameChanged || typeChanged || countryChanged;
       case 2:
@@ -1562,7 +1580,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
             _selectedSalesChannels != progress.selectedSalesChannels;
       case 4:
         return _inventoryStartMethod != null &&
-            (_inventoryMethodToString(_inventoryStartMethod!) != progress.inventoryStartMethod);
+            (_inventoryMethodToString(_inventoryStartMethod!) !=
+                progress.inventoryStartMethod);
       default:
         return false;
     }
@@ -1574,7 +1593,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
       final shouldSignOut = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           backgroundColor: const Color(0xFFFAF7F2),
           title: Text(
             'Sign out?',
@@ -1592,7 +1613,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
               height: 1.4,
             ),
           ),
-          actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          actionsPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -1614,7 +1638,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 elevation: 0,
               ),
               child: Text(
@@ -1639,23 +1666,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
       debugPrint('[OnboardingPage] Error signing out: $e');
     }
 
-    if (!mounted) return;
-    await NavigationGuard.safePushNamedAndRemoveUntil(
-      context,
-      AppRoutes.login,
-      (route) => false,
-      source: 'OnboardingPage._handleSignOut',
-    );
+    if (mounted && NavigationGuard.navigatorKey.currentState == null) {
+      NavigationGuard.safePushNamedAndRemoveUntil(
+        context,
+        AppRoutes.login,
+        (route) => false,
+        source: 'OnboardingPage._handleSignOut.fallback',
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isCheckingCompletion || _repository.currentProgress.isOnboardingCompleted) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+    if (_isCheckingCompletion ||
+        _repository.currentProgress.isOnboardingCompleted) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -1706,37 +1731,65 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              InkWell(
-                                onTap: () {},
-                                borderRadius: BorderRadius.circular(20),
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: isMobile ? 4 : 6,
-                                    vertical: 4,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.help_outline_rounded,
-                                        size: 15,
-                                        color: Color(0xFF1E1C1A),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        isMobile ? 'Support' : 'ThreadStock Support',
-                                        style: GoogleFonts.inter(
-                                          fontSize: isMobile ? 11.5 : 13,
-                                          fontWeight: FontWeight.w500,
-                                          color: const Color(0xFF1E1C1A),
+                              ThreadStockTooltip(
+                                title: 'ThreadStock Support',
+                                description:
+                                    'Access setup documentation, live onboarding assistance, and support guides.',
+                                icon: Icons.help_outline_rounded,
+                                accent: TooltipAccent.sales,
+                                child: InkWell(
+                                  onTap: () {
+                                    showDialog<void>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        title: const Text('ThreadStock Support'),
+                                        content: const Text(
+                                          'Complete your business details, primary store location, and tax profile to activate your workspace. '
+                                          'Your progress is saved automatically after each step.',
                                         ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () => Navigator.of(ctx).pop(),
+                                            child: const Text('Got it'),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    );
+                                  },
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: isMobile ? 4 : 6,
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.help_outline_rounded,
+                                          size: 15,
+                                          color: Color(0xFF1E1C1A),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          isMobile
+                                              ? 'Support'
+                                              : 'ThreadStock Support',
+                                          style: GoogleFonts.inter(
+                                            fontSize: isMobile ? 11.5 : 13,
+                                            fontWeight: FontWeight.w500,
+                                            color: const Color(0xFF1E1C1A),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                               Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
                                 child: Text(
                                   '|',
                                   style: GoogleFonts.inter(
@@ -1746,7 +1799,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                                 ),
                               ),
                               InkWell(
-                                key: const ValueKey('onboarding_sign_out_button'),
+                                key: const ValueKey(
+                                  'onboarding_sign_out_button',
+                                ),
                                 onTap: _handleSignOut,
                                 borderRadius: BorderRadius.circular(20),
                                 hoverColor: Colors.transparent,
@@ -1780,45 +1835,54 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           ),
                           const SizedBox(height: 3),
                           // Subtle Workspace / Business indicator across all onboarding pages
-                          Container(
-                            key: const ValueKey('onboarding_workspace_badge'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF6EFE6).withValues(alpha: 0.9),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFDFD4C5),
-                                width: 0.8,
+                          ThreadStockTooltip(
+                            title: 'Active Organization',
+                            description:
+                                'All locations, tax configurations, and catalog data will be initialized under this business entity.',
+                            icon: Icons.business_outlined,
+                            accent: TooltipAccent.location,
+                            child: Container(
+                              key: const ValueKey('onboarding_workspace_badge'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3.5,
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.business_outlined,
-                                  size: 12,
-                                  color: Color(0xFFBA8A55),
+                              decoration: BoxDecoration(
+                                color: const Color(
+                                  0xFFF6EFE6,
+                                ).withValues(alpha: 0.9),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFDFD4C5),
+                                  width: 0.8,
                                 ),
-                                const SizedBox(width: 5),
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: isMobile ? 130 : 240,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.business_outlined,
+                                    size: 12,
+                                    color: Color(0xFFBA8A55),
                                   ),
-                                  child: Text(
-                                    'Setting up: $_currentBusinessDisplayName',
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 1,
-                                    style: GoogleFonts.inter(
-                                      fontSize: isMobile ? 10.5 : 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: const Color(0xFF5E574E),
+                                  const SizedBox(width: 5),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: isMobile ? 130 : 240,
+                                    ),
+                                    child: Text(
+                                      'Setting up: $_currentBusinessDisplayName',
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                      style: GoogleFonts.inter(
+                                        fontSize: isMobile ? 10.5 : 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: const Color(0xFF5E574E),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -1976,10 +2040,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
   // ==========================================
   Widget _buildStep0Welcome() {
     final progress = _repository.currentProgress;
-    final activeBizId = CurrentBusinessService.instance.currentBusinessId ??
+    final activeBizId =
+        CurrentBusinessService.instance.currentBusinessId ??
         progress.businessId;
     final hasBusiness = activeBizId != null && activeBizId.isNotEmpty;
-    final hasIncompleteBusiness = hasBusiness && !progress.isOnboardingCompleted;
+    final hasIncompleteBusiness =
+        hasBusiness && !progress.isOnboardingCompleted;
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isMobile = screenWidth < 600;
@@ -2086,8 +2152,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             onPressed: () {
               if (hasIncompleteBusiness) {
-                final targetViewStep =
-                    (progress.firstIncompleteStep - 1).clamp(0, 5);
+                final targetViewStep = (progress.firstIncompleteStep - 1).clamp(
+                  0,
+                  5,
+                );
                 _goToStep(targetViewStep);
               } else {
                 _nextStep();
@@ -2215,6 +2283,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
               child: DropdownButtonFormField<String>(
                 value: _selectedIndustry,
                 isExpanded: true,
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF1E1C1A),
+                ),
                 icon: const Icon(
                   Icons.keyboard_arrow_down_rounded,
                   color: Color(0xFF7A7268),
@@ -2266,11 +2339,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     _industryError = null;
                   });
                 },
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                  color: const Color(0xFF1E1C1A),
-                ),
               ),
             ),
             const SizedBox(height: 18),
@@ -2913,9 +2981,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
                                             height: 14,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
-                                              valueColor: AlwaysStoppedAnimation<Color>(
-                                                Color(0xFFBA8A55),
-                                              ),
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                    Color(0xFFBA8A55),
+                                                  ),
                                             ),
                                           ),
                                         )
@@ -3026,9 +3095,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
                                       height: 14,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
-                                        valueColor: AlwaysStoppedAnimation<Color>(
-                                          Color(0xFFBA8A55),
-                                        ),
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                              Color(0xFFBA8A55),
+                                            ),
                                       ),
                                     ),
                                   )
@@ -3438,95 +3508,90 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
             )
           : notice != null && predictions.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: Color(0xFFBA8A55),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.info_outline_rounded,
-                        size: 16,
-                        color: Color(0xFFBA8A55),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      notice,
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: const Color(0xFF5E574E),
+                        height: 1.4,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          notice,
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: const Color(0xFF5E574E),
-                            height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : ListView.separated(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              itemCount: predictions.length,
+              separatorBuilder: (context, index) =>
+                  const Divider(color: Color(0xFFF2ECE1), height: 1),
+              itemBuilder: (context, index) {
+                final pred = predictions[index];
+                return InkWell(
+                  onTap: () => onSelect(pred),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.location_on_outlined,
+                            size: 16,
+                            color: Color(0xFFBA8A55),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  itemCount: predictions.length,
-                  separatorBuilder: (context, index) => const Divider(
-                    color: Color(0xFFF2ECE1),
-                    height: 1,
-                  ),
-                  itemBuilder: (context, index) {
-                    final pred = predictions[index];
-                    return InkWell(
-                      onTap: () => onSelect(pred),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.only(top: 2),
-                              child: Icon(
-                                Icons.location_on_outlined,
-                                size: 16,
-                                color: Color(0xFFBA8A55),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                pred.mainText.isNotEmpty
+                                    ? pred.mainText
+                                    : pred.description,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF1E1C1A),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    pred.mainText.isNotEmpty
-                                        ? pred.mainText
-                                        : pred.description,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFF1E1C1A),
-                                    ),
+                              if (pred.secondaryText.isNotEmpty)
+                                Text(
+                                  pred.secondaryText,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11.5,
+                                    color: const Color(0xFF7A7268),
                                   ),
-                                  if (pred.secondaryText.isNotEmpty)
-                                    Text(
-                                      pred.secondaryText,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11.5,
-                                        color: const Color(0xFF7A7268),
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 
@@ -3653,6 +3718,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     child: DropdownButtonFormField<String>(
                       value: _paymentTerms,
                       isExpanded: true,
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        color: const Color(0xFF1E1C1A),
+                      ),
                       hint: Text(
                         'Select payment terms',
                         style: GoogleFonts.inter(
@@ -3684,11 +3754,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           _paymentTermsError = null;
                         });
                       },
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                        color: const Color(0xFF1E1C1A),
-                      ),
                     ),
                   ),
                 ),
@@ -3740,7 +3805,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 height: 46,
                 child: ElevatedButton.icon(
                   key: const ValueKey('commerce_continue_button'),
-                  onPressed: _isSavingCommerce ? null : _saveCommerceAndContinue,
+                  onPressed: _isSavingCommerce
+                      ? null
+                      : _saveCommerceAndContinue,
                   iconAlignment: IconAlignment.end,
                   icon: _isSavingCommerce
                       ? const SizedBox(
@@ -4063,8 +4130,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       ),
                     ),
                     ElevatedButton.icon(
-                      onPressed: (!_isSkippingToDashboard &&
-                              !_isInitializingCatalog)
+                      onPressed:
+                          (!_isSkippingToDashboard && !_isInitializingCatalog)
                           ? _skipAndGoToDashboard
                           : null,
                       iconAlignment: IconAlignment.end,
@@ -4246,7 +4313,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
       availableLocations: _availableLocations,
       onBack: _previousStep,
       onSkip: () async {
-        await _repository.markStepComplete(5);
+        await _repository.markStepComplete(
+          5,
+          data: {'teamSetupStatus': 'skipped'},
+        );
         if (mounted) {
           setState(() {
             _currentStep = 6;
@@ -4271,7 +4341,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
         }
         await _repository.markStepComplete(
           5,
-          data: {'savedTeamInvites': _savedTeamInvites},
+          data: {
+            'savedTeamInvites': _savedTeamInvites,
+            'teamSetupStatus': 'completed',
+          },
         );
         if (mounted) {
           setState(() {
@@ -4279,7 +4352,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
           });
         }
       },
-      onOpenDashboard: _finishOnboarding,
+      onOpenDashboard: () => _finishOnboarding(teamSetupStatus: 'completed'),
     );
   }
 
@@ -4520,8 +4593,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
             final rightStepNumber = leftStepNumber + 1;
 
             final leftCompleted = progress.isMilestoneCompleted(leftStepNumber);
-            final rightCompleted = progress.isMilestoneCompleted(rightStepNumber);
-            final rightActive = !rightCompleted &&
+            final rightCompleted = progress.isMilestoneCompleted(
+              rightStepNumber,
+            );
+            final rightActive =
+                !rightCompleted &&
                 activeMilestone != null &&
                 rightStepNumber == activeMilestone;
 
@@ -4534,7 +4610,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 leftCompleted && (rightCompleted || rightActive);
 
             return Container(
-              key: ValueKey('stepper_connector_${leftStepNumber}_$rightStepNumber'),
+              key: ValueKey(
+                'stepper_connector_${leftStepNumber}_$rightStepNumber',
+              ),
               margin: const EdgeInsets.symmetric(horizontal: 8),
               width: 22,
               height: 1.5,
@@ -4551,7 +4629,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
           final stepNumber = stepIdx + 1; // 1 to 6
           final isCompleted = progress.isMilestoneCompleted(stepNumber);
 
-          final isActive = !isCompleted && activeMilestone != null && stepNumber == activeMilestone;
+          final isActive =
+              !isCompleted &&
+              activeMilestone != null &&
+              stepNumber == activeMilestone;
           final isLocked = stepNumber > (progress.completedMilestoneCount + 1);
 
           VoidCallback? onTap;
@@ -4586,8 +4667,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }) {
     // Circle background and border
     Color circleBg = Colors.transparent;
-    Color borderColor =
-        isLocked ? const Color(0xFFE5DACD) : const Color(0xFFD6CABD);
+    Color borderColor = isLocked
+        ? const Color(0xFFE5DACD)
+        : const Color(0xFFD6CABD);
     Widget circleContent;
 
     if (isCompleted) {
@@ -4614,8 +4696,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
     } else {
       // Upcoming steps: very light border, muted gray text
       circleBg = Colors.transparent;
-      borderColor =
-          isLocked ? const Color(0xFFE5DACD) : const Color(0xFFD6CABD);
+      borderColor = isLocked
+          ? const Color(0xFFE5DACD)
+          : const Color(0xFFD6CABD);
       circleContent = Text(
         '$stepNumber',
         style: GoogleFonts.inter(

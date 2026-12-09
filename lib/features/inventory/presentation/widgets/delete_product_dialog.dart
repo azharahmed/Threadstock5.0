@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/theme/threadstock_typography.dart';
 
 class DeleteProductDialog extends StatefulWidget {
   const DeleteProductDialog({
@@ -159,12 +160,7 @@ class _DeleteProductDialogState extends State<DeleteProductDialog> {
             children: [
               Text(
                 'Delete Product',
-                style: GoogleFonts.cormorantGaramond(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF181513),
-                  letterSpacing: -0.2,
-                ),
+                style: ThreadStockTypography.modalTitle(context),
               ),
               const SizedBox(height: 2),
               Text(

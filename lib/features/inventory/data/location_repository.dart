@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/network/unconfirmed_write.dart';
+import '../../../core/auth/auth_service.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/services/json_response_helper.dart';
 import '../domain/inventory_change_notifier.dart';
 import '../domain/models/stock_location.dart';
 
@@ -25,19 +28,55 @@ class LocationRepository {
   static final Map<String, List<StockLocation>>
   _localFallbackLocationsByBusiness = {};
 
+  static final Map<String, String> _lastSavedPayloadByBusiness = {};
+
   @visibleForTesting
-  static void setLocationsForTesting(String businessId, List<StockLocation> locations) {
+  static void setLocationsForTesting(
+    String businessId,
+    List<StockLocation> locations,
+  ) {
     _localFallbackLocationsByBusiness[businessId] = List.from(locations);
   }
 
   @visibleForTesting
   static void clearTestingLocations() {
     _localFallbackLocationsByBusiness.clear();
+    _lastSavedPayloadByBusiness.clear();
   }
 
+  /// Returns cached locations synchronously if available in memory or disk cache.
+  List<StockLocation> getCachedLocations({
+    String? businessId,
+    bool onlyActive = true,
+  }) {
+    final resolvedBusinessId =
+        businessId ?? CurrentBusinessService.instance.currentBusinessId;
+    if (resolvedBusinessId == null || resolvedBusinessId.isEmpty) {
+      return const [];
+    }
+
+    if (!_localFallbackLocationsByBusiness.containsKey(resolvedBusinessId)) {
+      final diskList = _loadFromDiskCache(resolvedBusinessId);
+      if (diskList != null) {
+        _localFallbackLocationsByBusiness[resolvedBusinessId] = diskList;
+      }
+    }
+
+    final all =
+        _localFallbackLocationsByBusiness[resolvedBusinessId] ?? const [];
+    return onlyActive
+        ? all.where((l) => l.status == 'active').toList()
+        : List<StockLocation>.from(all);
+  }
 
   // Persistent disk cache file for surviving restarts in offline / local development mode
+  @visibleForTesting
+  static File? customCacheFileForTesting;
+
   static File? _resolveCacheFile() {
+    if (customCacheFileForTesting != null) {
+      return customCacheFileForTesting;
+    }
     try {
       final configDir = Directory('config');
       if (!configDir.existsSync()) {
@@ -54,6 +93,21 @@ class LocationRepository {
     List<StockLocation> locations,
   ) {
     try {
+      SupabaseClient? sb;
+      try {
+        sb = Supabase.instance.client;
+      } catch (_) {}
+      if (sb != null && sb.auth.currentUser == null) {
+        return;
+      }
+
+      final serializedLocations = jsonEncode(
+        locations.map((l) => l.toJson()).toList(),
+      );
+      if (_lastSavedPayloadByBusiness[businessId] == serializedLocations) {
+        return;
+      }
+
       final file = _resolveCacheFile();
       if (file == null) return;
 
@@ -61,14 +115,19 @@ class LocationRepository {
       if (file.existsSync()) {
         try {
           final content = file.readAsStringSync();
-          if (content.isNotEmpty) {
-            data = jsonDecode(content) as Map<String, dynamic>;
+          final parsed =
+              JsonResponseHelper.decodeOptionalJsonResponse<
+                Map<String, dynamic>
+              >(content, source: 'LocationRepository.saveToDiskCache');
+          if (parsed != null) {
+            data = parsed;
           }
         } catch (_) {}
       }
 
       data[businessId] = locations.map((l) => l.toJson()).toList();
       file.writeAsStringSync(jsonEncode(data), flush: true);
+      _lastSavedPayloadByBusiness[businessId] = serializedLocations;
     } catch (e) {
       debugPrint('Error saving locations cache: $e');
     }
@@ -80,9 +139,13 @@ class LocationRepository {
       if (file == null || !file.existsSync()) return null;
 
       final content = file.readAsStringSync();
-      if (content.isEmpty) return null;
+      final data =
+          JsonResponseHelper.decodeOptionalJsonResponse<Map<String, dynamic>>(
+            content,
+            source: 'LocationRepository.loadFromDiskCache',
+          );
+      if (data == null) return null;
 
-      final data = jsonDecode(content) as Map<String, dynamic>;
       final listJson = data[businessId] as List<dynamic>?;
       if (listJson == null) return null;
 
@@ -155,6 +218,7 @@ class LocationRepository {
   Future<List<StockLocation>> getLocations({
     String? businessId,
     bool onlyActive = true,
+    bool requireFresh = false,
   }) async {
     final resolvedBusinessId =
         businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
@@ -169,6 +233,7 @@ class LocationRepository {
     }
 
     if (sb == null || sb.auth.currentUser == null) {
+      if (requireFresh) throw StateError('Authoritative locations unavailable');
       final all =
           _localFallbackLocationsByBusiness[resolvedBusinessId] ?? const [];
       return onlyActive
@@ -195,6 +260,7 @@ class LocationRepository {
       return remoteList;
     } catch (e) {
       debugPrint('Error fetching locations from Supabase: $e');
+      if (requireFresh) rethrow;
       final all =
           _localFallbackLocationsByBusiness[resolvedBusinessId] ?? const [];
       return onlyActive
@@ -204,8 +270,15 @@ class LocationRepository {
   }
 
   static String normalizeLocationType(String type) {
-    final lower = type.trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
-    if (lower.contains('store') || lower.contains('retail') || lower.contains('flagship') || lower.contains('boutique')) {
+    final lower = type
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_')
+        .replaceAll(' ', '_');
+    if (lower.contains('store') ||
+        lower.contains('retail') ||
+        lower.contains('flagship') ||
+        lower.contains('boutique')) {
       return 'retail_store';
     }
     if (lower.contains('showroom')) {
@@ -220,12 +293,192 @@ class LocationRepository {
     if (lower.contains('office') || lower.contains('headquarters')) {
       return 'office';
     }
-    if (lower.contains('warehouse') || lower.contains('stockroom') || lower.contains('storage')) {
+    if (lower.contains('warehouse') ||
+        lower.contains('stockroom') ||
+        lower.contains('storage')) {
       return 'warehouse';
     }
-    const allowed = ['retail_store', 'warehouse', 'showroom', 'distribution_hub', 'pop_up', 'office'];
+    const allowed = [
+      'retail_store',
+      'warehouse',
+      'showroom',
+      'distribution_hub',
+      'pop_up',
+      'office',
+    ];
     if (allowed.contains(lower)) return lower;
     return 'retail_store';
+  }
+
+  Map<String, dynamic> _locationPayload({
+    required String businessId,
+    required String name,
+    required String locationType,
+    String? streetAddress,
+    String? city,
+    String? postalCode,
+    String? countryCode,
+    String? timezone,
+  }) => {
+    'business_id': businessId,
+    'name': name.trim(),
+    'location_type': normalizeLocationType(locationType),
+    'status': 'active',
+    if (streetAddress?.trim().isNotEmpty ?? false)
+      'street_address': streetAddress!.trim(),
+    if (city?.trim().isNotEmpty ?? false) 'city': city!.trim(),
+    if (postalCode?.trim().isNotEmpty ?? false)
+      'postal_code': postalCode!.trim(),
+    if (countryCode?.trim().isNotEmpty ?? false)
+      'country_code': countryCode!.trim().toUpperCase(),
+    if (timezone?.trim().isNotEmpty ?? false) 'timezone': timezone!.trim(),
+  };
+
+  static const unconfirmedLocationWrite =
+      'Could not confirm the location change. Check Locations before trying again.';
+
+  /// Saves a Settings location and requires the authoritative row.
+  Future<StockLocation> createConfirmedLocation({
+    required String businessId,
+    required String name,
+    required String locationType,
+    required bool Function() isCurrentRequest,
+    String? streetAddress,
+    String? city,
+    String? postalCode,
+    String? countryCode,
+    String? timezone,
+  }) async {
+    final payload = _locationPayload(
+      businessId: businessId,
+      name: name,
+      locationType: locationType,
+      streetAddress: streetAddress,
+      city: city,
+      postalCode: postalCode,
+      countryCode: countryCode,
+      timezone: timezone,
+    );
+    final locationName = name.trim();
+    if (locationName.isEmpty) throw StateError('Enter a location name.');
+
+    return _confirmLocationWrite(businessId, payload, isCurrentRequest, (
+      sb,
+      isCurrent,
+    ) async {
+      final existing = await sb
+          .from('locations')
+          .select('name')
+          .eq('business_id', businessId);
+      if (!isCurrent()) throw UnconfirmedWrite(unconfirmedLocationWrite);
+      if (existing.any(
+        (row) =>
+            (row['name'] as String).trim().toLowerCase() ==
+            locationName.toLowerCase(),
+      )) {
+        throw StateError('A location with this name already exists.');
+      }
+      return sb.from('locations').insert(payload).select();
+    });
+  }
+
+  /// Changes only a matching location that still has the displayed status.
+  Future<StockLocation> changeConfirmedLocationStatus({
+    required String businessId,
+    required String locationId,
+    required String previousStatus,
+    required bool Function() isCurrentRequest,
+  }) {
+    final status = switch (previousStatus) {
+      'active' => 'inactive',
+      'inactive' => 'active',
+      _ => throw StateError('This location status cannot be changed here.'),
+    };
+    return _confirmLocationWrite(
+      businessId,
+      {'id': locationId, 'business_id': businessId, 'status': status},
+      isCurrentRequest,
+      (sb, _) => sb
+          .from('locations')
+          .update({'status': status})
+          .eq('business_id', businessId)
+          .eq('id', locationId)
+          .eq('status', previousStatus)
+          .select(),
+    );
+  }
+
+  Future<StockLocation> _confirmLocationWrite(
+    String businessId,
+    Map<String, dynamic> expected,
+    bool Function() isCurrentRequest,
+    Future<List<Map<String, dynamic>>> Function(
+      SupabaseClient sb,
+      bool Function() isCurrent,
+    )
+    write,
+  ) async {
+    final sb = _resolvedClient;
+    final actor = sb?.auth.currentUser?.id;
+    final authGeneration = AuthService.authGeneration;
+    final business = CurrentBusinessService.instance;
+    if (sb == null || actor == null) {
+      throw StateError('Sign in to manage locations.');
+    }
+    bool isCurrent() =>
+        business.currentBusinessId == businessId &&
+        AuthService.authGeneration == authGeneration &&
+        sb.auth.currentUser?.id == actor &&
+        isCurrentRequest();
+    if (!isCurrent()) throw UnconfirmedWrite(unconfirmedLocationWrite);
+
+    final List<Map<String, dynamic>> rows;
+    try {
+      rows = await write(sb, isCurrent);
+    } on PostgrestException catch (e) {
+      if (e.code == '42501') {
+        throw StateError('You do not have permission to change locations.');
+      }
+      if (e.code == '23505') {
+        throw StateError('A location with this name already exists.');
+      }
+      throw UnconfirmedWrite(unconfirmedLocationWrite);
+    } on StateError {
+      rethrow;
+    } catch (_) {
+      throw UnconfirmedWrite(unconfirmedLocationWrite);
+    }
+    final row = rows.length == 1 ? rows.single : null;
+    final id = row?['id'];
+    if (row == null ||
+        id is! String ||
+        !RegExp(
+          r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+          caseSensitive: false,
+        ).hasMatch(id) ||
+        !expected.entries.every((field) => row[field.key] == field.value)) {
+      throw UnconfirmedWrite(unconfirmedLocationWrite);
+    }
+    final StockLocation location;
+    try {
+      location = StockLocation.fromJson(row);
+    } catch (_) {
+      throw UnconfirmedWrite(unconfirmedLocationWrite);
+    }
+    if (location.name.trim().isEmpty) {
+      throw UnconfirmedWrite(unconfirmedLocationWrite);
+    }
+    if (!isCurrent()) throw UnconfirmedWrite(unconfirmedLocationWrite);
+    final list = _localFallbackLocationsByBusiness[businessId];
+    // A single confirmed row cannot replace an unread directory.
+    if (list != null) {
+      list.removeWhere((item) => item.id == location.id);
+      list.add(location);
+      list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _saveToDiskCache(businessId, list);
+    }
+    InventoryChangeNotifier.instance.notifyInventoryChanged();
+    return location;
   }
 
   /// Creates a new location for the business in Supabase.
@@ -266,27 +519,16 @@ class LocationRepository {
     final sb = _resolvedClient;
     if (sb != null && sb.auth.currentUser != null) {
       try {
-        final payload = <String, dynamic>{
-          'business_id': resolvedBusinessId,
-          'name': trimmedName,
-          'location_type': normalizedType,
-          'status': 'active',
-        };
-        if (streetAddress != null && streetAddress.trim().isNotEmpty) {
-          payload['street_address'] = streetAddress.trim();
-        }
-        if (city != null && city.trim().isNotEmpty) {
-          payload['city'] = city.trim();
-        }
-        if (postalCode != null && postalCode.trim().isNotEmpty) {
-          payload['postal_code'] = postalCode.trim();
-        }
-        if (countryCode != null && countryCode.trim().isNotEmpty) {
-          payload['country_code'] = countryCode.trim().toUpperCase();
-        }
-        if (timezone != null && timezone.trim().isNotEmpty) {
-          payload['timezone'] = timezone.trim();
-        }
+        final payload = _locationPayload(
+          businessId: resolvedBusinessId,
+          name: trimmedName,
+          locationType: locationType,
+          streetAddress: streetAddress,
+          city: city,
+          postalCode: postalCode,
+          countryCode: countryCode,
+          timezone: timezone,
+        );
         if (googlePlaceId != null && googlePlaceId.trim().isNotEmpty) {
           payload['google_place_id'] = googlePlaceId.trim();
         }
@@ -310,7 +552,8 @@ class LocationRepository {
         } on PostgrestException catch (pe) {
           // If remote schema does not yet have Google columns (migration prepared but not deployed),
           // fallback to inserting standard columns
-          if (pe.code == '42703' || pe.message.toLowerCase().contains('column')) {
+          if (pe.code == '42703' ||
+              pe.message.toLowerCase().contains('column')) {
             final fallbackPayload = Map<String, dynamic>.from(payload)
               ..remove('google_place_id')
               ..remove('latitude')
@@ -415,6 +658,7 @@ class LocationRepository {
             .eq('business_id', resolvedBusinessId);
       } catch (e) {
         debugPrint('Supabase update location error: $e');
+        rethrow;
       }
     }
 
@@ -430,11 +674,17 @@ class LocationRepository {
   }
 
   @visibleForTesting
-  static void setMockLocations(String businessId, List<StockLocation> locations) {
+  static void setMockLocations(
+    String businessId,
+    List<StockLocation> locations,
+  ) {
     _localFallbackLocationsByBusiness[businessId] = List.from(locations);
     _saveToDiskCache(businessId, locations);
     InventoryChangeNotifier.instance.notifyInventoryChanged();
   }
+
+  /// Synchronous reset method for logout.
+  static void reset() => clearCache();
 
   /// Purges in-memory location fallback store and disk cache across sign-out.
   static void clearCache() => clearLocalState();
@@ -442,6 +692,7 @@ class LocationRepository {
   @visibleForTesting
   static void clearLocalState() {
     _localFallbackLocationsByBusiness.clear();
+    _lastSavedPayloadByBusiness.clear();
     try {
       final file = _resolveCacheFile();
       if (file != null && file.existsSync()) {

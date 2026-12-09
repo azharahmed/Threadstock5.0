@@ -58,60 +58,74 @@ void main() {
   });
 
   group('1. One Authoritative Business Identity & Profile Fallbacks', () {
-    test('BusinessProfileRepository falls back to businesses table when settings row is missing', () async {
-      final repo = BusinessProfileRepository();
+    test(
+      'BusinessProfileRepository falls back to businesses table when settings row is missing',
+      () async {
+        final repo = BusinessProfileRepository();
 
-      // Seed business in CurrentBusinessService
-      CurrentBusinessService.instance.setCurrentBusiness(
-        createTestBusiness(
-          id: 'e7c1462e-0478-4f5b-8b97-7c8bc3580bec',
-          legalName: 'LaunchGrid',
-          businessType: 'Multi-brand Fashion / Department',
-        ),
-      );
+        // Seed business in CurrentBusinessService
+        CurrentBusinessService.instance.setCurrentBusiness(
+          createTestBusiness(
+            id: 'e7c1462e-0478-4f5b-8b97-7c8bc3580bec',
+            legalName: 'LaunchGrid',
+            businessType: 'Multi-brand Fashion / Department',
+          ),
+        );
 
-      final profile = await repo.loadProfile(businessId: 'e7c1462e-0478-4f5b-8b97-7c8bc3580bec');
+        final profile = await repo.loadProfile(
+          businessId: 'e7c1462e-0478-4f5b-8b97-7c8bc3580bec',
+        );
 
-      // Verify display fallback from authoritative business
-      expect(profile['display_name'], equals('LaunchGrid'));
-      expect(profile['legal_entity_name'], equals('LaunchGrid'));
-      expect(profile['business_type'], equals('Multi-brand Fashion / Department'));
-      expect(profile['registered_country'], contains('India'));
-      expect(profile['primary_currency'], contains('INR'));
-    });
+        // Verify display fallback from authoritative business
+        expect(profile['display_name'], equals('LaunchGrid'));
+        expect(profile['legal_entity_name'], equals('LaunchGrid'));
+        expect(
+          profile['business_type'],
+          equals('Multi-brand Fashion / Department'),
+        );
+        expect(profile['registered_country'], contains('India'));
+        expect(profile['primary_currency'], contains('INR'));
+      },
+    );
 
-    test('BusinessProfileRepository saves and upserts settings row cleanly', () async {
-      final repo = BusinessProfileRepository();
+    test(
+      'BusinessProfileRepository offline save leaves the loaded profile unchanged',
+      () async {
+        final repo = BusinessProfileRepository();
 
-      CurrentBusinessService.instance.setCurrentBusiness(
-        createTestBusiness(
-          id: 'test_biz_upsert',
-          legalName: 'Test Business',
-          businessType: 'Boutique',
-        ),
-      );
+        CurrentBusinessService.instance.setCurrentBusiness(
+          createTestBusiness(
+            id: 'test_biz_upsert',
+            legalName: 'Test Business',
+            businessType: 'Boutique',
+          ),
+        );
 
-      await repo.saveProfile(
-        businessId: 'test_biz_upsert',
-        displayName: 'LaunchGrid Flagship',
-        legalEntityName: 'LaunchGrid Retail Pvt Ltd',
-        businessType: 'Multi-brand Fashion / Department',
-        registeredCountry: 'India (IN)',
-        primaryCurrency: 'INR (₹) - Indian Rupee',
-        defaultLanguage: 'English (United States)',
-        timezone: 'India Standard Time (GMT+5:30)',
-        email: 'info@launchgrid.com',
-        phone: '+91 98765 43210',
-        website: 'https://launchgrid.com',
-        streetAddress: 'Brigade Gateway',
-        city: 'Bengaluru',
-        postalCode: '560055',
-      );
+        final before = await repo.loadProfile(businessId: 'test_biz_upsert');
+        await expectLater(
+          repo.saveProfile(
+            businessId: 'test_biz_upsert',
+            displayName: 'LaunchGrid Flagship',
+            legalEntityName: 'LaunchGrid Retail Pvt Ltd',
+            businessType: 'Multi-brand Fashion / Department',
+            registeredCountry: 'India (IN)',
+            primaryCurrency: 'INR (₹) - Indian Rupee',
+            defaultLanguage: 'English (United States)',
+            timezone: 'India Standard Time (GMT+5:30)',
+            email: 'info@launchgrid.com',
+            phone: '+91 98765 43210',
+            website: 'https://launchgrid.com',
+            streetAddress: 'Brigade Gateway',
+            city: 'Bengaluru',
+            postalCode: '560055',
+          ),
+          throwsStateError,
+        );
 
-      final loaded = await repo.loadProfile(businessId: 'test_biz_upsert');
-      expect(loaded['display_name'], equals('LaunchGrid Flagship'));
-      expect(loaded['legal_entity_name'], equals('LaunchGrid Retail Pvt Ltd'));
-    });
+        final loaded = await repo.loadProfile(businessId: 'test_biz_upsert');
+        expect(loaded, before);
+      },
+    );
   });
 
   group('2. Google Places Search & Place Details', () {
@@ -145,7 +159,8 @@ void main() {
       GooglePlacesService.mockDetails = const PlaceDetails(
         placeId: 'place_orion_mall',
         name: 'Orion Mall',
-        formattedAddress: 'Orion Mall, 26/1 Dr Rajkumar Rd, Bengaluru 560055, India',
+        formattedAddress:
+            'Orion Mall, 26/1 Dr Rajkumar Rd, Bengaluru 560055, India',
         streetAddress: '26/1 Dr Rajkumar Rd',
         city: 'Bengaluru',
         state: 'Karnataka',
@@ -156,7 +171,9 @@ void main() {
         longitude: 77.5946,
       );
 
-      final details = await GooglePlacesService.instance.getPlaceDetails('place_orion_mall');
+      final details = await GooglePlacesService.instance.getPlaceDetails(
+        'place_orion_mall',
+      );
 
       expect(details, isNotNull);
       expect(details!.streetAddress, equals('26/1 Dr Rajkumar Rd'));
@@ -169,189 +186,203 @@ void main() {
   });
 
   group('3. Location Persistence & Normalization', () {
-    test('LocationRepository.createLocation normalizes locationType and persists address', () async {
-      final repo = LocationRepository();
+    test(
+      'LocationRepository.createLocation normalizes locationType and persists address',
+      () async {
+        final repo = LocationRepository();
 
-      final loc = await repo.createLocation(
-        name: 'LaunchGrid Flagship',
-        locationType: 'Flagship Store',
-        streetAddress: '26/1 Dr Rajkumar Rd',
-        city: 'Bengaluru',
-        postalCode: '560055',
-        countryCode: 'IN',
-        businessId: 'test_biz_1',
-      );
+        final loc = await repo.createLocation(
+          name: 'LaunchGrid Flagship',
+          locationType: 'Flagship Store',
+          streetAddress: '26/1 Dr Rajkumar Rd',
+          city: 'Bengaluru',
+          postalCode: '560055',
+          countryCode: 'IN',
+          businessId: 'test_biz_1',
+        );
 
-      expect(loc.id, isNotEmpty);
-      expect(loc.name, equals('LaunchGrid Flagship'));
-      expect(loc.locationType, equals('retail_store')); // Normalized to DB check constraint
-      expect(loc.streetAddress, equals('26/1 Dr Rajkumar Rd'));
-      expect(loc.city, equals('Bengaluru'));
-      expect(loc.postalCode, equals('560055'));
-      expect(loc.countryCode, equals('IN'));
+        expect(loc.id, isNotEmpty);
+        expect(loc.name, equals('LaunchGrid Flagship'));
+        expect(
+          loc.locationType,
+          equals('retail_store'),
+        ); // Normalized to DB check constraint
+        expect(loc.streetAddress, equals('26/1 Dr Rajkumar Rd'));
+        expect(loc.city, equals('Bengaluru'));
+        expect(loc.postalCode, equals('560055'));
+        expect(loc.countryCode, equals('IN'));
 
-      final all = await repo.getLocations(businessId: 'test_biz_1');
-      expect(all.length, equals(1));
-      expect(all.first.name, equals('LaunchGrid Flagship'));
-    });
+        final all = await repo.getLocations(businessId: 'test_biz_1');
+        expect(all.length, equals(1));
+        expect(all.first.name, equals('LaunchGrid Flagship'));
+      },
+    );
 
-    test('LocationRepository rejects duplicate location name within same business', () async {
-      final repo = LocationRepository();
+    test(
+      'LocationRepository rejects duplicate location name within same business',
+      () async {
+        final repo = LocationRepository();
 
-      await repo.createLocation(
-        name: 'Central Warehouse',
-        locationType: 'warehouse',
-        businessId: 'test_biz_1',
-      );
-
-      expect(
-        () => repo.createLocation(
-          name: '  central warehouse  ',
+        await repo.createLocation(
+          name: 'Central Warehouse',
           locationType: 'warehouse',
           businessId: 'test_biz_1',
-        ),
-        throwsA(isA<StateError>()),
-      );
-    });
+        );
+
+        expect(
+          () => repo.createLocation(
+            name: '  central warehouse  ',
+            locationType: 'warehouse',
+            businessId: 'test_biz_1',
+          ),
+          throwsA(isA<StateError>()),
+        );
+      },
+    );
   });
 
   group('4. Navigation Guard Idempotency & Lock Release', () {
-    testWidgets('NavigationGuard releases lock and allows successive navigations', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          navigatorObservers: [NavigationGuard.observer],
-          initialRoute: '/login',
-          routes: {
-            '/login': (context) => const Scaffold(body: Text('Login')),
-            '/overview': (context) => const Scaffold(body: Text('Overview')),
-            '/settings': (context) => const Scaffold(body: Text('Settings')),
-          },
-        ),
-      );
+    testWidgets(
+      'NavigationGuard releases lock and allows successive navigations',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorObservers: [NavigationGuard.observer],
+            initialRoute: '/login',
+            routes: {
+              '/login': (context) => const Scaffold(body: Text('Login')),
+              '/overview': (context) => const Scaffold(body: Text('Overview')),
+              '/settings': (context) => const Scaffold(body: Text('Settings')),
+            },
+          ),
+        );
 
-      expect(NavigationGuard.isNavigating, isFalse);
+        expect(NavigationGuard.isNavigating, isFalse);
 
-      final navContext = tester.element(find.text('Login'));
+        final navContext = tester.element(find.text('Login'));
 
-      // First navigation to /overview
-      await NavigationGuard.safePushReplacementNamed(
-        navContext,
-        '/overview',
-        source: 'test_first',
-      );
-      await tester.pumpAndSettle();
+        // First navigation to /overview
+        await NavigationGuard.safePushReplacementNamed(
+          navContext,
+          '/overview',
+          source: 'test_first',
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Overview'), findsOneWidget);
-      expect(NavigationGuard.isNavigating, isFalse);
+        expect(find.text('Overview'), findsOneWidget);
+        expect(NavigationGuard.isNavigating, isFalse);
 
-      // Idempotent navigation to /overview (already current route)
-      final overviewContext = tester.element(find.text('Overview'));
-      await NavigationGuard.safePushReplacementNamed(
-        overviewContext,
-        '/overview',
-        source: 'test_duplicate',
-      );
-      await tester.pumpAndSettle();
+        // Idempotent navigation to /overview (already current route)
+        final overviewContext = tester.element(find.text('Overview'));
+        await NavigationGuard.safePushReplacementNamed(
+          overviewContext,
+          '/overview',
+          source: 'test_duplicate',
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Overview'), findsOneWidget);
-      expect(NavigationGuard.isNavigating, isFalse);
+        expect(find.text('Overview'), findsOneWidget);
+        expect(NavigationGuard.isNavigating, isFalse);
 
-      // Navigation to another route succeeds without lock conflict
-      await NavigationGuard.safePushReplacementNamed(
-        overviewContext,
-        '/settings',
-        source: 'test_settings',
-      );
-      await tester.pumpAndSettle();
+        // Navigation to another route succeeds without lock conflict
+        await NavigationGuard.safePushReplacementNamed(
+          overviewContext,
+          '/settings',
+          source: 'test_settings',
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Settings'), findsOneWidget);
-      expect(NavigationGuard.isNavigating, isFalse);
-    });
+        expect(find.text('Settings'), findsOneWidget);
+        expect(NavigationGuard.isNavigating, isFalse);
+      },
+    );
   });
 
   group('5. Authorization Deduplication', () {
-    test('Concurrent refresh calls are deduplicated into a single in-flight operation', () async {
-      final auth = AuthorizationService();
+    test(
+      'Concurrent refresh calls are deduplicated into a single in-flight operation',
+      () async {
+        final auth = AuthorizationService();
 
-      final future1 = auth.refreshAuthorization(businessId: 'biz_dedup_test');
-      final future2 = auth.refreshAuthorization(businessId: 'biz_dedup_test');
+        final future1 = auth.refreshAuthorization(businessId: 'biz_dedup_test');
+        final future2 = auth.refreshAuthorization(businessId: 'biz_dedup_test');
 
-      // Both should complete without throwing
-      await Future.wait<void>([future1, future2]);
+        // Both should complete without throwing
+        await Future.wait<void>([future1, future2]);
 
-      expect(auth.isLoading, isFalse);
-    });
+        expect(auth.isLoading, isFalse);
+      },
+    );
   });
 
   group('6. Overview Zero-Locations Recoverable State', () {
-    testWidgets('OverviewPage displays recoverable empty state when business has 0 locations', (tester) async {
-      CurrentBusinessService.instance.setCurrentBusiness(
-        createTestBusiness(
-          id: 'biz_zero_locations',
-          legalName: 'LaunchGrid',
-          businessType: 'Multi-brand Fashion / Department',
-        ),
-      );
-
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: OverviewPage(),
+    testWidgets(
+      'OverviewPage displays recoverable empty state when business has 0 locations',
+      (tester) async {
+        CurrentBusinessService.instance.setCurrentBusiness(
+          createTestBusiness(
+            id: 'biz_zero_locations',
+            legalName: 'LaunchGrid',
+            businessType: 'Multi-brand Fashion / Department',
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
 
-      // Expect honest recoverable empty state
-      expect(find.text('No location configured'), findsOneWidget);
-      expect(
-        find.text('Add your first location to start inventory and sales.'),
-        findsOneWidget,
-      );
-      expect(find.text('Add Location'), findsOneWidget);
-    });
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: OverviewPage())),
+        );
+        await tester.pumpAndSettle();
+
+        // Expect honest recoverable empty state
+        expect(find.text('No location configured'), findsOneWidget);
+        expect(
+          find.text('Add your first location to start inventory and sales.'),
+          findsOneWidget,
+        );
+        expect(find.text('Add Location'), findsOneWidget);
+      },
+    );
   });
 
   group('7. Onboarding Header Immediate Business Name Update', () {
-    testWidgets('Header displays Setting up: Your Workspace before business save, and LaunchGrid after save', (tester) async {
-      final repo = OnboardingRepository.instance;
-      await repo.reset();
+    testWidgets(
+      'Header displays Setting up: Your Workspace before business save, and LaunchGrid after save',
+      (tester) async {
+        final repo = OnboardingRepository.instance;
+        await repo.reset();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: OnboardingPage(
-              initialStep: 0,
-              repository: repo,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OnboardingPage(initialStep: 0, repository: repo),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Before Business is saved: shows Setting up: Your Workspace
-      expect(find.text('Setting up: Your Workspace'), findsOneWidget);
+        // Before Business is saved: shows Setting up: Your Workspace
+        expect(find.text('Setting up: Your Workspace'), findsOneWidget);
 
-      // Save business
-      await repo.markStepComplete(
-        1,
-        data: {
-          'businessName': 'LaunchGrid',
-          'businessType': 'Multi-brand Fashion / Department',
-        },
-      );
-      CurrentBusinessService.instance.setCurrentBusiness(
-        createTestBusiness(
-          id: 'biz_launchgrid',
-          legalName: 'LaunchGrid',
-          businessType: 'Multi-brand Fashion / Department',
-        ),
-      );
+        // Save business
+        await repo.markStepComplete(
+          1,
+          data: {
+            'businessName': 'LaunchGrid',
+            'businessType': 'Multi-brand Fashion / Department',
+          },
+        );
+        CurrentBusinessService.instance.setCurrentBusiness(
+          createTestBusiness(
+            id: 'biz_launchgrid',
+            legalName: 'LaunchGrid',
+            businessType: 'Multi-brand Fashion / Department',
+          ),
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      // Header immediately updates without restart
-      expect(find.text('Setting up: LaunchGrid'), findsOneWidget);
-    });
+        // Header immediately updates without restart
+        expect(find.text('Setting up: LaunchGrid'), findsOneWidget);
+      },
+    );
   });
 }

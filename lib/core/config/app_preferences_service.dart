@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:flutter/foundation.dart';
+import '../services/json_response_helper.dart';
 
 class AppPreferencesService {
   AppPreferencesService._();
@@ -10,15 +12,62 @@ class AppPreferencesService {
   static String? _currentBusinessId;
   static bool _loaded = false;
 
+  @visibleForTesting
+  static String? customPrefsFilePathForTesting;
+
+  static File? _flutterTestIsolatedPrefsFile;
+
   static File? _resolvePrefsFile() {
     try {
+      if (customPrefsFilePathForTesting != null) {
+        final customFile = File(customPrefsFilePathForTesting!);
+        if (!customFile.parent.existsSync()) {
+          customFile.parent.createSync(recursive: true);
+        }
+        return customFile;
+      }
+
+      if (Platform.environment['FLUTTER_TEST'] == 'true') {
+        _flutterTestIsolatedPrefsFile ??= File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}'
+          'ts_flutter_test_prefs_${pid}_${Isolate.current.hashCode}.json',
+        );
+        return _flutterTestIsolatedPrefsFile;
+      }
+
+      if (Platform.isWindows) {
+        final appData = Platform.environment['APPDATA'];
+        if (appData != null && appData.trim().isNotEmpty) {
+          final threadStockDir = Directory('$appData\\ThreadStock');
+          if (!threadStockDir.existsSync()) {
+            threadStockDir.createSync(recursive: true);
+          }
+          final appDataFile = File('$appData\\ThreadStock\\user_preferences.json');
+          final legacyFile = File('config/user_preferences.json');
+          if (!appDataFile.existsSync() && legacyFile.existsSync()) {
+            try {
+              appDataFile.writeAsStringSync(legacyFile.readAsStringSync(), flush: true);
+            } catch (_) {}
+          }
+          return appDataFile;
+        }
+      }
+
       final configDir = Directory('config');
       if (!configDir.existsSync()) {
         configDir.createSync(recursive: true);
       }
       return File('config/user_preferences.json');
     } catch (_) {
-      return null;
+      try {
+        final configDir = Directory('config');
+        if (!configDir.existsSync()) {
+          configDir.createSync(recursive: true);
+        }
+        return File('config/user_preferences.json');
+      } catch (_) {
+        return null;
+      }
     }
   }
 
@@ -82,6 +131,9 @@ class AppPreferencesService {
   }
 
   static final Map<String, String> _companyLogoUrls = {};
+  static final _companyLogoChanges = ValueNotifier<int>(0);
+
+  Listenable get companyLogoChanges => _companyLogoChanges;
 
   /// Gets the persisted company logo URL for the given business.
   String? getCompanyLogoUrl(String businessId) {
@@ -96,17 +148,21 @@ class AppPreferencesService {
     if (!_loaded) {
       _loadFromDisk();
     }
+    final previousUrl = _companyLogoUrls[businessId];
     if (url == null || url.isEmpty) {
       _companyLogoUrls.remove(businessId);
     } else {
       _companyLogoUrls[businessId] = url;
+    }
+    if (_companyLogoUrls[businessId] != previousUrl) {
+      _companyLogoChanges.value++;
     }
     _saveToDisk();
   }
 
   static final Map<String, String> _currentLocationByBusiness = {};
 
-  /// Gets the persisted active location ID for the given business.
+  /// Gets the persisted active POS/Sales location ID for the given business.
   String? getCurrentLocationId(String businessId) {
     if (!_loaded) {
       _loadFromDisk();
@@ -114,8 +170,11 @@ class AppPreferencesService {
     return _currentLocationByBusiness[businessId];
   }
 
-  /// Sets the active location ID for the given business.
-  Future<void> setCurrentLocationId(String businessId, String? locationId) async {
+  /// Sets the active POS/Sales location ID for the given business.
+  Future<void> setCurrentLocationId(
+    String businessId,
+    String? locationId,
+  ) async {
     if (!_loaded) {
       _loadFromDisk();
     }
@@ -134,14 +193,134 @@ class AppPreferencesService {
     _saveToDisk();
   }
 
+  // ---------------------------------------------------------------------------
+  // Inventory-specific location scope (independent of POS/Sales location)
+  // Default is 'all' — Inventory always shows all locations until the user
+  // explicitly narrows the scope.
+  // ---------------------------------------------------------------------------
+
+  static final Map<String, String> _billingEmails = {};
+
+  /// Gets the billing contact email for the business.
+  String getBillingContactEmail(String businessId) {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    return _billingEmails[businessId] ?? 'finance@threadstock.ai';
+  }
+
+  /// Sets the billing contact email for the business.
+  Future<void> setBillingContactEmail(String businessId, String email) async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    _billingEmails[businessId] = email.trim();
+    _saveToDisk();
+  }
+
+  static final Map<String, String> _inventoryLocationByBusiness = {};
+
+  /// Gets the persisted Inventory location scope for the given business.
+  /// Returns 'all' when no explicit preference is stored.
+  String getInventoryLocationId(String businessId) {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    return _inventoryLocationByBusiness[businessId] ?? 'all';
+  }
+
+  static final Map<String, List<Map<String, dynamic>>> _dashboardLayouts = {};
+
+  /// Gets persisted dashboard layout scoped to business and user.
+  List<Map<String, dynamic>>? getDashboardLayout(
+    String businessId, {
+    String? userId,
+  }) {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    final key = '${businessId}_${userId ?? 'default'}';
+    return _dashboardLayouts[key];
+  }
+
+  /// Sets persisted dashboard layout scoped to business and user.
+  Future<void> setDashboardLayout(
+    String businessId,
+    List<Map<String, dynamic>> layout, {
+    String? userId,
+  }) async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    final key = '${businessId}_${userId ?? 'default'}';
+    final previous = _dashboardLayouts[key];
+    _dashboardLayouts[key] = layout;
+    try {
+      _saveToDisk();
+    } catch (e) {
+      if (previous != null) {
+        _dashboardLayouts[key] = previous;
+      } else {
+        _dashboardLayouts.remove(key);
+      }
+      rethrow;
+    }
+  }
+
+  /// Clears persisted dashboard layout scoped to business and user.
+  Future<void> clearDashboardLayout(String businessId, {String? userId}) async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    final key = '${businessId}_${userId ?? 'default'}';
+    final previous = _dashboardLayouts[key];
+    _dashboardLayouts.remove(key);
+    try {
+      _saveToDisk();
+    } catch (e) {
+      if (previous != null) {
+        _dashboardLayouts[key] = previous;
+      }
+      rethrow;
+    }
+  }
+
+  /// Sets the Inventory location scope for the given business.
+  /// Pass 'all' or null to reset to all-locations view.
+  Future<void> setInventoryLocationId(
+    String businessId,
+    String? locationId,
+  ) async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    final trimmedBizId = businessId.trim();
+    if (!_isValidUuid(trimmedBizId)) {
+      debugPrint(
+        '[AppPreferencesService] Ignoring inventory location preference for non-UUID business: "$trimmedBizId"',
+      );
+      return;
+    }
+    if (locationId == null || locationId.isEmpty || locationId == 'all') {
+      _inventoryLocationByBusiness.remove(trimmedBizId);
+    } else {
+      _inventoryLocationByBusiness[trimmedBizId] = locationId;
+    }
+    _saveToDisk();
+  }
+
   void _loadFromDisk() {
     _loaded = true;
     try {
       final file = _resolvePrefsFile();
       if (file == null || !file.existsSync()) return;
       final content = file.readAsStringSync();
-      if (content.isEmpty) return;
-      final data = jsonDecode(content) as Map<String, dynamic>;
+      final data =
+          JsonResponseHelper.decodeOptionalJsonResponse<Map<String, dynamic>>(
+            content,
+            source: 'AppPreferencesService.loadFromDisk (${file.path})',
+          );
+      if (data == null) return;
       _dashboardSearchShortcutHintSeen =
           data['dashboardSearchShortcutHintSeen'] == true;
       final rawBizId = data['currentBusinessId'];
@@ -177,25 +356,70 @@ class AppPreferencesService {
           }
         }
       }
+      final rawInvLocs = data['inventoryLocationByBusiness'];
+      if (rawInvLocs is Map) {
+        _inventoryLocationByBusiness.clear();
+        for (final entry in rawInvLocs.entries) {
+          if (entry.key is String && entry.value is String) {
+            final k = (entry.key as String).trim();
+            if (_isValidUuid(k)) {
+              _inventoryLocationByBusiness[k] = entry.value as String;
+            }
+          }
+        }
+      }
+      final rawBillingEmails = data['billingEmails'];
+      if (rawBillingEmails is Map) {
+        _billingEmails.clear();
+        for (final entry in rawBillingEmails.entries) {
+          if (entry.key is String && entry.value is String) {
+            _billingEmails[entry.key as String] = entry.value as String;
+          }
+        }
+      }
+      final rawDashboardLayouts = data['dashboardLayouts'];
+      if (rawDashboardLayouts is Map) {
+        _dashboardLayouts.clear();
+        for (final entry in rawDashboardLayouts.entries) {
+          if (entry.key is String && entry.value is List) {
+            _dashboardLayouts[entry.key as String] = (entry.value as List)
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .toList();
+          }
+        }
+      }
     } catch (e) {
       debugPrint('[AppPreferencesService] Error loading preferences: $e');
     }
   }
 
+  static bool saveFailureSimulatedForTesting = false;
+
   void _saveToDisk() {
+    if (!kReleaseMode && saveFailureSimulatedForTesting) {
+      throw const FileSystemException(
+        'Simulated disk write failure / permission denied',
+      );
+    }
     try {
       final file = _resolvePrefsFile();
-      if (file == null) return;
+      if (file == null) {
+        throw const FileSystemException('Could not resolve preferences file');
+      }
       final data = {
         'dashboardSearchShortcutHintSeen': _dashboardSearchShortcutHintSeen,
         'currentBusinessId': _currentBusinessId,
         'companyLogoUrls': _companyLogoUrls,
         'currentLocationByBusiness': _currentLocationByBusiness,
+        'inventoryLocationByBusiness': _inventoryLocationByBusiness,
+        'billingEmails': _billingEmails,
+        'dashboardLayouts': _dashboardLayouts,
         'updatedAt': DateTime.now().toIso8601String(),
       };
       file.writeAsStringSync(jsonEncode(data), flush: true);
     } catch (e) {
       debugPrint('[AppPreferencesService] Error saving preferences: $e');
+      rethrow;
     }
   }
 
@@ -208,11 +432,31 @@ class AppPreferencesService {
     _saveToDisk();
   }
 
+  /// Clears only auth-dependent cached preferences (business selection, locations, logos, billing emails).
+  /// Preserves non-auth preferences like dashboardSearchShortcutHintSeen.
+  Future<void> clearAuthDependentCache() async {
+    if (!_loaded) {
+      _loadFromDisk();
+    }
+    _currentBusinessId = null;
+    _currentLocationByBusiness.clear();
+    _inventoryLocationByBusiness.clear();
+    final hadCompanyLogos = _companyLogoUrls.isNotEmpty;
+    _companyLogoUrls.clear();
+    _billingEmails.clear();
+    if (hadCompanyLogos) {
+      _companyLogoChanges.value++;
+    }
+    _saveToDisk();
+  }
+
   @visibleForTesting
   static void reloadForTesting() {
     _loaded = false;
     _currentBusinessId = null;
     _currentLocationByBusiness.clear();
+    _inventoryLocationByBusiness.clear();
+    saveFailureSimulatedForTesting = false;
   }
 
   @visibleForTesting
@@ -220,6 +464,9 @@ class AppPreferencesService {
     _dashboardSearchShortcutHintSeen = seen;
     _currentBusinessId = businessId;
     _currentLocationByBusiness.clear();
+    _inventoryLocationByBusiness.clear();
+    saveFailureSimulatedForTesting = false;
+    customPrefsFilePathForTesting = null;
     _loaded = true;
   }
 

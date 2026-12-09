@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/responsive/responsive_values.dart';
+import '../../../../core/widgets/safe_image.dart';
+import '../../../../core/widgets/threadstock_tooltip.dart';
 import '../../data/stock_ageing_repository.dart';
 
 class StockAgeingReportView extends StatefulWidget {
@@ -30,6 +32,7 @@ class StockAgeingReportView extends StatefulWidget {
 class _StockAgeingReportViewState extends State<StockAgeingReportView> {
   late final StockAgeingRepository _repository;
   bool _isLoading = true;
+  String? _errorMessage;
   StockAgeingSummary _summary = StockAgeingSummary.empty;
   StockAgeingItem? _selectedItem;
 
@@ -66,7 +69,10 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
       final summary = await _repository.loadStockAgeing(
         locationId: widget.locationId,
@@ -75,14 +81,16 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
         setState(() {
           _summary = summary;
           _isLoading = false;
+          _errorMessage = null;
           // Do NOT select any product by default - user selects to inspect
           _selectedItem = null;
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           _summary = StockAgeingSummary.empty;
+          _errorMessage = e.toString();
           _isLoading = false;
           _selectedItem = null;
         });
@@ -275,6 +283,57 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
         child: const CircularProgressIndicator(
           strokeWidth: 2,
           color: Color(0xFF8C5E33),
+        ),
+      );
+    }
+
+    if (_errorMessage != null && _summary.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                size: 40,
+                color: Color(0xFFDC2626),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Failed to load stock ageing report',
+                style: GoogleFonts.inter(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF111827),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF6B7280),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                key: const ValueKey('ageing_report_retry_btn'),
+                onPressed: _loadData,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Retry'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF181513),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -672,28 +731,31 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Ageing Distribution by Category',
-                    style: GoogleFonts.inter(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF181512),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ageing Distribution by Category',
+                      style: GoogleFonts.inter(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF181512),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Share of inventory value across ageing buckets',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
-                      color: const Color(0xFF6B6358),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Share of inventory value across estimated ageing buckets (based on earliest receipt date)',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        color: const Color(0xFF6B6358),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               // Legend
               Wrap(
                 spacing: 14,
@@ -724,19 +786,20 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                   .toList();
               final catTotalVal = catItems.fold<double>(
                 0,
-                (sum, i) => sum + i.numericValue,
+                (sum, i) => sum + i.getValueForBasis(_valuationBasis),
               );
 
               double b0 = 0, b31 = 0, b91 = 0, b180 = 0;
               for (final i in catItems) {
+                final itemVal = i.getValueForBasis(_valuationBasis);
                 if (i.ageDays <= 30) {
-                  b0 += i.numericValue;
+                  b0 += itemVal;
                 } else if (i.ageDays <= 90) {
-                  b31 += i.numericValue;
+                  b31 += itemVal;
                 } else if (i.ageDays <= 180) {
-                  b91 += i.numericValue;
+                  b91 += itemVal;
                 } else {
-                  b180 += i.numericValue;
+                  b180 += itemVal;
                 }
               }
 
@@ -957,7 +1020,7 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                 child: Row(
                   children: [
                     Expanded(
-                      flex: 25,
+                      flex: 20,
                       child: Text(
                         'Product',
                         style: GoogleFonts.inter(
@@ -968,7 +1031,29 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                       ),
                     ),
                     Expanded(
-                      flex: 12,
+                      flex: 16,
+                      child: Text(
+                        'Variant',
+                        style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF6B6358),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 13,
+                      child: Text(
+                        'SKU',
+                        style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF6B6358),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 11,
                       child: Text(
                         'Category',
                         style: GoogleFonts.inter(
@@ -979,13 +1064,19 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                       ),
                     ),
                     Expanded(
-                      flex: 12,
-                      child: Text(
-                        'Age (Days)',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF6B6358),
+                      flex: 10,
+                      child: ThreadStockTooltip(
+                        title: 'Stock Age (Earliest Receipt Estimate)',
+                        description:
+                            'Elapsed days since earliest recorded stock receipt for this SKU. Represents an estimated aging indicator; individual receipt-layer consumption tracking is not maintained in the current schema.',
+                        icon: Icons.schedule_rounded,
+                        child: Text(
+                          'Age',
+                          style: GoogleFonts.inter(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF6B6358),
+                          ),
                         ),
                       ),
                     ),
@@ -1002,24 +1093,36 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                     ),
                     Expanded(
                       flex: 10,
-                      child: Text(
-                        'Value',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF6B6358),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      flex: 11,
-                      child: Center(
+                      child: ThreadStockTooltip(
+                        title: 'Valuation Basis ($_valuationBasis)',
+                        description:
+                            'Inventory value calculated on the selected basis ($_valuationBasis). If Cost Basis is selected and a product lacks cost records, a retail price estimate is clearly disclosed.',
+                        icon: Icons.payments_outlined,
                         child: Text(
-                          'Risk Level',
+                          'Value',
                           style: GoogleFonts.inter(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
                             color: const Color(0xFF6B6358),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 12,
+                      child: Center(
+                        child: ThreadStockTooltip(
+                          title: 'Risk Level',
+                          description:
+                              'Depreciation and obsolescence risk classification based on elapsed holding time.',
+                          icon: Icons.shield_outlined,
+                          child: Text(
+                            'Risk Level',
+                            style: GoogleFonts.inter(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF6B6358),
+                            ),
                           ),
                         ),
                       ),
@@ -1047,6 +1150,9 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                   final isSelected = _selectedItem?.variantId == item.variantId;
                   return InkWell(
                     onTap: () => setState(() => _selectedItem = item),
+                    hoverColor: Colors.transparent,
+                    splashColor: Colors.transparent,
+                    highlightColor: Colors.transparent,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -1061,67 +1167,95 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                           left: isSelected
                               ? const BorderSide(
                                   color: Color(0xFFBA8A55),
-                                  width: 3,
+                                  width: 2.5,
                                 )
-                              : BorderSide.none,
+                              : const BorderSide(
+                                  color: Colors.transparent,
+                                  width: 2.5,
+                                ),
                         ),
                       ),
                       child: Row(
                         children: [
-                          // Product Name & SKU
+                          // 1. Product Name & Image
                           Expanded(
-                            flex: 25,
+                            flex: 20,
                             child: Row(
                               children: [
-                                Container(
-                                  width: 36,
-                                  height: 36,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF3ECE1),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: SafeImage(
+                                    source: item.imagePath,
+                                    width: 32,
+                                    height: 32,
+                                    fit: BoxFit.cover,
                                     borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Icon(
-                                    Icons.checkroom_rounded,
-                                    size: 18,
-                                    color: Color(0xFF8C5E33),
+                                    fallback: Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF3ECE1),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: const Icon(
+                                        Icons.checkroom_rounded,
+                                        size: 16,
+                                        color: Color(0xFF8C5E33),
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        item.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.inter(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF181512),
-                                        ),
-                                      ),
-                                      Text(
-                                        item.sku,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.inter(
-                                          fontSize: 11,
-                                          color: const Color(0xFF8C5E33),
-                                        ),
-                                      ),
-                                    ],
+                                  child: Text(
+                                    item.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF181512),
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
 
-                          // Category
+                          // 2. Variant
                           Expanded(
-                            flex: 12,
+                            flex: 16,
+                            child: Text(
+                              item.variantDisplayTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF8C5E33),
+                              ),
+                            ),
+                          ),
+
+                          // 3. SKU
+                          Expanded(
+                            flex: 13,
+                            child: Text(
+                              item.sku,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF6B6358),
+                              ),
+                            ),
+                          ),
+
+                          // 4. Category
+                          Expanded(
+                            flex: 11,
                             child: Text(
                               item.category,
                               style: GoogleFonts.inter(
@@ -1134,9 +1268,9 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                             ),
                           ),
 
-                          // Age (Days)
+                          // 5. Age
                           Expanded(
-                            flex: 12,
+                            flex: 10,
                             child: Text(
                               '${item.ageDays} Days',
                               style: GoogleFonts.inter(
@@ -1149,7 +1283,7 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                             ),
                           ),
 
-                          // Qty
+                          // 6. Qty
                           Expanded(
                             flex: 8,
                             child: Text(
@@ -1162,22 +1296,22 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                             ),
                           ),
 
-                          // Value
+                          // 7. Value
                           Expanded(
                             flex: 10,
                             child: Text(
-                              item.valueFormatted,
+                              item.getFormattedValueForBasis(_valuationBasis),
                               style: GoogleFonts.inter(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
                                 color: const Color(0xFF181512),
                               ),
                             ),
                           ),
 
-                          // Risk Level Pill
+                          // 8. Risk Level Pill
                           Expanded(
-                            flex: 11,
+                            flex: 12,
                             child: Center(
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
@@ -1307,19 +1441,29 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                 border: Border.all(color: const Color(0xFFF3ECE1)),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFEADBCA)),
-                    ),
-                    child: const Icon(
-                      Icons.checkroom_rounded,
-                      size: 22,
-                      color: Color(0xFF8C5E33),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SafeImage(
+                      source: item.imagePath,
+                      width: 44,
+                      height: 44,
+                      fit: BoxFit.cover,
+                      fallback: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFEADBCA)),
+                        ),
+                        child: const Icon(
+                          Icons.checkroom_rounded,
+                          size: 22,
+                          color: Color(0xFF8C5E33),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1337,11 +1481,62 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'SKU: ${item.sku} • Location: ${item.location}',
+                          item.variantDisplayTitle,
                           style: GoogleFonts.inter(
-                            fontSize: 11.5,
-                            color: const Color(0xFF6B6358),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF8C5E33),
                           ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 75,
+                              child: Text(
+                                'SKU',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  color: const Color(0xFF6B6358),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                item.sku,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF181512),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 75,
+                              child: Text(
+                                'Location',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  color: const Color(0xFF6B6358),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                item.location,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF181512),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -1355,11 +1550,27 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Days Stagnant',
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    color: const Color(0xFF6B6358),
+                ThreadStockTooltip(
+                  title: 'Estimated Holding Time',
+                  description:
+                      'Elapsed days since earliest recorded stock receipt for this SKU. Represents an estimated aging indicator; per-batch consumption layers are not maintained in the current schema.',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Days Stagnant',
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          color: const Color(0xFF6B6358),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 13,
+                        color: Color(0xFF9E9282),
+                      ),
+                    ],
                   ),
                 ),
                 Text(
@@ -1379,10 +1590,89 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Carrying Cost (Est.)',
+                  'Quantity',
                   style: GoogleFonts.inter(
                     fontSize: 12.5,
                     color: const Color(0xFF6B6358),
+                  ),
+                ),
+                Text(
+                  '${item.qty} Units',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF181512),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                ThreadStockTooltip(
+                  title: 'Stock Value Basis ($_valuationBasis)',
+                  description:
+                      'Calculated on current $_valuationBasis. Discloses retail price estimate if cost is unrecorded.',
+                  child: Text(
+                    'Stock Value',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF6B6358),
+                    ),
+                  ),
+                ),
+                Text(
+                  item.getFormattedValueForBasis(_valuationBasis),
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF181512),
+                  ),
+                ),
+              ],
+            ),
+            if (item.isRetailPriceFallback && _valuationBasis == 'Cost Basis') ...[
+              const SizedBox(height: 3),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    '* Cost unrecorded; estimated at retail price',
+                    style: GoogleFonts.inter(
+                      fontSize: 10.5,
+                      fontStyle: FontStyle.italic,
+                      color: const Color(0xFFB45309),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                ThreadStockTooltip(
+                  title: 'Carrying Cost',
+                  description:
+                      'Estimated cost of holding this inventory over time, including capital cost and depreciation.',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Carrying Cost',
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          color: const Color(0xFF6B6358),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.payments_outlined,
+                        size: 13,
+                        color: Color(0xFF9E9282),
+                      ),
+                    ],
                   ),
                 ),
                 Text(
@@ -1399,67 +1689,88 @@ class _StockAgeingReportViewState extends State<StockAgeingReportView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Stock Balance',
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    color: const Color(0xFF6B6358),
+                ThreadStockTooltip(
+                  title: 'Quarantine Status',
+                  description:
+                      'Operational stock status indicating whether goods are available for sale or isolated in quarantine.',
+                  child: Text(
+                    'Damage/Quarantine Status',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF6B6358),
+                    ),
                   ),
                 ),
-                Text(
-                  '${item.qty} Units (${item.valueFormatted})',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF181512),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    item.damageStatus ??
+                        (item.ageDays > 180
+                            ? 'Quarantine Recommended'
+                            : 'Standard Stock'),
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color:
+                          (item.damageStatus != null &&
+                                  item.damageStatus!.contains('Quarantine')) ||
+                              item.ageDays > 180
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF15803D),
+                    ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
 
-            // AI Suggestion Box (Requirement 7: No fake recommendations)
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFDF8),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.lightbulb_outline_rounded,
-                        size: 16,
-                        color: Color(0xFFD97706),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'AI SUGGESTION',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFFD97706),
-                          letterSpacing: 0.4,
+            // AI Suggestion Box (Requirement 18: Hide empty panel when no recommendation)
+            if (item.aiSuggestion.trim().isNotEmpty &&
+                item.aiSuggestion.trim() !=
+                    'No AI recommendation available yet.')
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFDF8),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.lightbulb_outline_rounded,
+                          size: 16,
+                          color: Color(0xFFD97706),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    item.aiSuggestion,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: const Color(0xFF4B5563),
-                      height: 1.35,
+                        const SizedBox(width: 6),
+                        Text(
+                          'AI SUGGESTION',
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFFD97706),
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      item.aiSuggestion,
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: const Color(0xFF4B5563),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
         ],
       ),

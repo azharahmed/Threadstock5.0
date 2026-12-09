@@ -1,9 +1,4 @@
-enum CustomerInputType {
-  phone,
-  email,
-  name,
-  empty,
-}
+enum CustomerInputType { phone, email, name, empty }
 
 class CustomerInputClassification {
   final CustomerInputType type;
@@ -129,7 +124,9 @@ class CustomerInputClassifier {
     final isPhoneCharsOnly = RegExp(r'^[0-9+\s\-().]+$').hasMatch(trimmed);
 
     if (!hasLetters && (isPhoneCharsOnly || trimmed.startsWith('+'))) {
-      if (digits.length >= 7 || trimmed.startsWith('+') || (digits.isNotEmpty && isPhoneCharsOnly)) {
+      if (digits.length >= 7 ||
+          trimmed.startsWith('+') ||
+          (digits.isNotEmpty && isPhoneCharsOnly)) {
         // Detect if explicit ISD prefix was typed (e.g. +91, +971, +1, etc.)
         String detectedIsd = defaultIsd;
         String localNumber = trimmed;

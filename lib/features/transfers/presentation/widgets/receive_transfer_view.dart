@@ -1,58 +1,87 @@
-// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/auth/auth_service.dart';
+import '../../../../core/auth/authorization_service.dart';
+import '../../../../core/business/current_business_service.dart';
+import '../../../../core/widgets/threadstock_hover_row.dart';
+import '../../data/transfers_repository.dart';
+import '../../data/pending_transfer_operation_store.dart';
 
 class ReceiveItemData {
   ReceiveItemData({
+    this.lineId,
     required this.name,
     required this.sku,
     required this.category,
     required this.unit,
     required this.expectedQty,
     required this.receivedQty,
+    int? baselineReceivedQty,
+    this.recoveredQty = 0,
     required this.conditionStatus,
     required this.imageAsset,
     this.isSelected = false,
-  });
+  }) : baselineReceivedQty = baselineReceivedQty ?? receivedQty;
 
+  final String? lineId;
   final String name;
   final String sku;
   final String category;
   final String unit;
   final int expectedQty;
+  final int baselineReceivedQty;
   int receivedQty;
+  int recoveredQty;
   String conditionStatus;
   final String imageAsset;
   bool isSelected;
 
-  int get variance => receivedQty - expectedQty;
+  int get additionalCredit =>
+      (receivedQty > baselineReceivedQty) ? (receivedQty - baselineReceivedQty) : 0;
+
+  int get accountedQty =>
+      (receivedQty >= 0 ? receivedQty : baselineReceivedQty) + recoveredQty;
+
+  int get outstandingQty =>
+      (expectedQty - accountedQty) > 0 ? (expectedQty - accountedQty) : 0;
+
+  int get variance => accountedQty - expectedQty;
+
   double get variancePercent =>
-      expectedQty > 0 ? ((receivedQty - expectedQty) / expectedQty) * 100 : 0.0;
+      expectedQty > 0 ? ((accountedQty - expectedQty) / expectedQty) * 100 : 0.0;
 }
 
 class ReceiveTransferView extends StatefulWidget {
   const ReceiveTransferView({
     super.key,
-    this.transferId = 'TR-NEW',
-    this.supplier = 'Primary Supplier',
-    this.categoriesCount = '0 Categories',
-    this.expectedDelivery = 'Feb 15, 2027',
-    this.receivedBy = 'Store Manager (Admin)',
-    this.logTimestamp = 'Feb 15, 2027  10:32 AM',
+    this.transferId = '',
+    this.supplier = '',
+    this.categoriesCount = '',
+    this.expectedDelivery = '',
+    this.receivedBy = '',
+    this.logTimestamp = '',
     this.status = 'In Receiving',
-    this.sourceName = 'Main Facility',
-    this.sourceDetails = 'Zone A • Main Facility',
-    this.destName = 'Storage Facility',
-    this.destDetails = 'Zone A',
-    this.createdBy = 'Store Manager',
-    this.createdOn = '15 Feb 2027, 10:32 AM',
-    this.overallStatus = 'In Receiving',
+    this.sourceName = '',
+    this.sourceDetails = '',
+    this.destName = '',
+    this.destDetails = '',
+    this.createdBy = '',
+    this.createdOn = '',
+    this.initialItems,
+    this.repository,
     this.onViewTransfer,
     this.onCompleteReceiving,
     this.onPrintReport,
     this.onSaveDraft,
+    this.onNavigateBack,
+    this.authorizationService,
   });
 
+  final VoidCallback? onNavigateBack;
+
+  final TransfersRepository? repository;
+  final AuthorizationService? authorizationService;
+  final List<ReceiveItemData>? initialItems;
   final String transferId;
   final String supplier;
   final String categoriesCount;
@@ -66,22 +95,85 @@ class ReceiveTransferView extends StatefulWidget {
   final String destDetails;
   final String createdBy;
   final String createdOn;
-  final String overallStatus;
   final VoidCallback? onViewTransfer;
   final VoidCallback? onCompleteReceiving;
   final VoidCallback? onPrintReport;
   final VoidCallback? onSaveDraft;
+
+  /// Pure mapping from database stock_transfer_lines into ReceiveItemData.
+  /// Preserves exact transfer-line UUIDs and existing cumulative received counts.
+  static List<ReceiveItemData> mapLinesToReceiveItems(List<dynamic> rawLines) {
+    return rawLines.map((row) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final received = (map['received_quantity'] as num?)?.toInt() ?? 0;
+      return ReceiveItemData(
+        lineId: map['id']?.toString(),
+        name: map['product_name']?.toString() ?? 'Unnamed Item',
+        sku: map['sku']?.toString() ?? 'NO-SKU',
+        category: 'Inventory Transfer',
+        unit: 'pcs',
+        expectedQty: (map['quantity'] as num?)?.toInt() ?? 0,
+        receivedQty: received,
+        baselineReceivedQty: received,
+        recoveredQty: (map['recovered_quantity'] as num?)?.toInt() ?? 0,
+        conditionStatus: 'Good Condition',
+        imageAsset: '',
+      );
+    }).toList();
+  }
 
   @override
   State<ReceiveTransferView> createState() => _ReceiveTransferViewState();
 }
 
 class _ReceiveTransferViewState extends State<ReceiveTransferView> {
+  TransfersRepository get _repo => widget.repository ?? TransfersRepository.instance;
+  bool get _canManage {
+    if (widget.authorizationService != null) {
+      return widget.authorizationService!.can('transfers.manage');
+    }
+    return AuthorizationService.instance.can('transfers.manage');
+  }
+  bool _isSubmittingReceipt = false;
+  bool _isLoading = false;
+  String? _errorMessage;
+  bool _isNotFound = false;
+  int _loadGeneration = 0;
+  int _contextGeneration = 0;
+  late String _currentStatus;
+  late String _sourceName;
+  late String _destName;
   bool _selectAll = false;
   bool _aiAutoMatchActive = true;
   late final TextEditingController _discrepancyNotesController;
-  late final List<ReceiveItemData> _items;
+  late List<ReceiveItemData> _items;
   final Map<int, TextEditingController> _qtyControllers = {};
+
+  PendingTransferOperation? _unresolvedOp;
+  bool _hasForeignLock = false;
+  bool _isReconciling = false;
+  String? _reconciliationMessage;
+
+  void _checkUnresolvedOperation() {
+    final bizId = CurrentBusinessService.instance.currentBusinessId ?? '';
+    final tid = widget.transferId.trim();
+    final uid = AuthService.instance.currentUser?.id ?? '';
+    if (bizId.isNotEmpty && tid.isNotEmpty && uid.isNotEmpty) {
+      _unresolvedOp = PendingTransferOperationStore.instance.getUnresolvedForTransfer(
+        transferId: tid,
+        businessId: bizId,
+        userId: uid,
+      );
+      _hasForeignLock = PendingTransferOperationStore.instance.hasForeignUnresolvedLock(
+        transferId: tid,
+        businessId: bizId,
+        userId: uid,
+      );
+    } else {
+      _unresolvedOp = null;
+      _hasForeignLock = false;
+    }
+  }
 
   final List<String> _conditionOptions = [
     'Good Condition',
@@ -91,22 +183,52 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     'Wrong Item',
   ];
 
+  bool get _isTerminalStatus {
+    final s = _currentStatus.trim().toLowerCase();
+    return s == 'received' || s == 'completed' || s == 'cancelled';
+  }
+
   @override
   void initState() {
     super.initState();
+    _currentStatus = widget.status;
+    _sourceName = widget.sourceName;
+    _destName = widget.destName;
     _discrepancyNotesController = TextEditingController();
+    CurrentBusinessService.instance.addListener(_handleBusinessServiceChange);
+    _checkUnresolvedOperation();
 
-    _items = [];
+    if (widget.initialItems != null && widget.initialItems!.isNotEmpty) {
+      _items = List<ReceiveItemData>.from(widget.initialItems!);
+      _syncControllers();
+    } else if (widget.transferId.isNotEmpty) {
+      _items = [];
+      _loadTransferDetails();
+    } else {
+      _items = [];
+    }
+  }
 
-    for (int i = 0; i < _items.length; i++) {
-      _qtyControllers[i] = TextEditingController(
-        text: '${_items[i].receivedQty}',
-      );
+  @override
+  void didUpdateWidget(ReceiveTransferView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.transferId != widget.transferId) {
+      _contextGeneration++;
+      _checkUnresolvedOperation();
+      if (widget.initialItems != null && widget.initialItems!.isNotEmpty) {
+        setState(() {
+          _items = List<ReceiveItemData>.from(widget.initialItems!);
+          _syncControllers();
+        });
+      } else if (widget.transferId.isNotEmpty) {
+        _loadTransferDetails();
+      }
     }
   }
 
   @override
   void dispose() {
+    CurrentBusinessService.instance.removeListener(_handleBusinessServiceChange);
     _discrepancyNotesController.dispose();
     for (final c in _qtyControllers.values) {
       c.dispose();
@@ -114,13 +236,419 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     super.dispose();
   }
 
+  void _handleBusinessServiceChange() {
+    if (mounted) {
+      setState(() {
+        _contextGeneration++;
+        _checkUnresolvedOperation();
+      });
+      if (widget.initialItems == null || widget.initialItems!.isEmpty) {
+        _loadTransferDetails();
+      }
+    }
+  }
+
+  Future<void> _loadTransferDetails() async {
+    final targetId = widget.transferId.trim();
+    if (targetId.isEmpty) return;
+
+    final bizId = CurrentBusinessService.instance.currentBusinessId;
+    _loadGeneration++;
+    final gen = _loadGeneration;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _isNotFound = false;
+    });
+
+    try {
+      final details = await _repo.getTransferDetails(
+        transferId: targetId,
+        businessId: bizId,
+      );
+
+      if (!mounted || _loadGeneration != gen) return;
+      if (CurrentBusinessService.instance.currentBusinessId != bizId) return;
+
+      if (details == null) {
+        setState(() {
+          _isLoading = false;
+          _isNotFound = true;
+          _items = [];
+        });
+        return;
+      }
+
+      final rawLines = details['lines'] as List? ?? [];
+      final loadedItems = ReceiveTransferView.mapLinesToReceiveItems(rawLines);
+
+      setState(() {
+        _isLoading = false;
+        _isNotFound = false;
+        _currentStatus = details['status']?.toString() ?? widget.status;
+        _sourceName = (details['source'] as Map?)?['name']?.toString() ?? widget.sourceName;
+        _destName = (details['dest'] as Map?)?['name']?.toString() ?? widget.destName;
+        _items = loadedItems;
+        _syncControllers();
+      });
+    } catch (e) {
+      if (!mounted || _loadGeneration != gen) return;
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.toString().replaceAll('Exception: ', '').replaceAll('StateError: ', '');
+      });
+    }
+  }
+
+  Future<void> _reconcileUnresolvedOperation() async {
+    final op = _unresolvedOp;
+    if (op == null) return;
+
+    final bizId = CurrentBusinessService.instance.currentBusinessId ?? '';
+    final targetId = widget.transferId.trim();
+    final uid = AuthService.instance.currentUser?.id ?? '';
+    final locGen = CurrentBusinessService.instance.locationGeneration;
+    final ctxGen = _contextGeneration;
+    if (bizId.isEmpty || targetId.isEmpty || uid.isEmpty) return;
+
+    setState(() {
+      _isReconciling = true;
+      _reconciliationMessage = null;
+    });
+
+    try {
+      final details = await _repo.getTransferDetails(
+        transferId: targetId,
+        businessId: bizId,
+      );
+
+      if (!mounted ||
+          CurrentBusinessService.instance.currentBusinessId != bizId ||
+          AuthService.instance.currentUser?.id != uid ||
+          CurrentBusinessService.instance.locationGeneration != locGen ||
+          _contextGeneration != ctxGen ||
+          widget.transferId.trim() != targetId) {
+        return;
+      }
+
+      if (details == null) {
+        setState(() {
+          _isReconciling = false;
+          _reconciliationMessage =
+              'Reconciliation check: Transfer record not found or inaccessible.';
+        });
+        return;
+      }
+
+      final serverStatus = details['status']?.toString().toLowerCase() ?? '';
+      final rawLines = details['lines'] as List? ?? [];
+
+      bool confirmed = false;
+
+      if (op.operationType == 'receive_all') {
+        if (serverStatus == 'received' || serverStatus == 'completed') {
+          bool allLinesReceived = rawLines.isNotEmpty;
+          for (final l in rawLines) {
+            final map = Map<String, dynamic>.from(l as Map);
+            final expected = (map['quantity'] as num?)?.toInt() ?? 0;
+            final rec = (map['received_quantity'] as num?)?.toInt() ?? 0;
+            if (rec < expected) {
+              allLinesReceived = false;
+              break;
+            }
+          }
+          if (allLinesReceived) {
+            confirmed = true;
+          }
+        }
+      } else if (op.operationType == 'receive') {
+        final payloadLines = (op.payload['lines'] as List? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+
+        // Terminal receipt status alone must NOT confirm an unmatched cumulative receipt
+        bool allMatch = payloadLines.isNotEmpty;
+        for (final pl in payloadLines) {
+          final targetLineId = pl['line_id']?.toString();
+          final targetQty = pl['received_quantity'] as int?;
+          if (targetLineId == null || targetQty == null) continue;
+
+          final matchedServerLine = rawLines
+              .where((sl) => (sl as Map)['id']?.toString() == targetLineId)
+              .firstOrNull;
+
+          if (matchedServerLine == null) {
+            allMatch = false;
+            break;
+          }
+
+          final sReceived =
+              (matchedServerLine as Map)['received_quantity'] as int? ?? 0;
+          if (sReceived < targetQty) {
+            allMatch = false;
+            break;
+          }
+        }
+
+        if (allMatch) {
+          confirmed = true;
+        }
+      }
+
+      if (confirmed) {
+        if (!mounted ||
+            CurrentBusinessService.instance.currentBusinessId != bizId ||
+            AuthService.instance.currentUser?.id != uid ||
+            CurrentBusinessService.instance.locationGeneration != locGen ||
+            _contextGeneration != ctxGen ||
+            widget.transferId.trim() != targetId) {
+          return;
+        }
+
+        await PendingTransferOperationStore.instance.markConfirmed(
+          op.operationId,
+        );
+
+        if (!mounted ||
+            CurrentBusinessService.instance.currentBusinessId != bizId ||
+            AuthService.instance.currentUser?.id != uid ||
+            CurrentBusinessService.instance.locationGeneration != locGen ||
+            _contextGeneration != ctxGen ||
+            widget.transferId.trim() != targetId) {
+          return;
+        }
+
+        final loadedItems = ReceiveTransferView.mapLinesToReceiveItems(rawLines);
+        setState(() {
+          _isReconciling = false;
+          _unresolvedOp = null;
+          _reconciliationMessage = null;
+          _currentStatus = details['status']?.toString() ?? _currentStatus;
+          _items = loadedItems;
+          _syncControllers();
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Operation ${op.operationId.substring(0, 8)}... reconciled successfully as confirmed.',
+              ),
+              backgroundColor: const Color(0xFF16A34A),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } else {
+        if (!mounted ||
+            CurrentBusinessService.instance.currentBusinessId != bizId ||
+            AuthService.instance.currentUser?.id != uid ||
+            CurrentBusinessService.instance.locationGeneration != locGen ||
+            _contextGeneration != ctxGen ||
+            widget.transferId.trim() != targetId) {
+          return;
+        }
+        // Read shows old state or values do not match
+        setState(() {
+          _isReconciling = false;
+          _reconciliationMessage =
+              'Authoritative read shows previous line values. Uncertainty retained to protect against double-crediting. You may re-check outcome or consult server logs.';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isReconciling = false;
+        _reconciliationMessage =
+            'Reconciliation query failed: ${e.toString().replaceAll('Exception: ', '')}. Retaining uncertainty.';
+      });
+    }
+  }
+
+  Widget _buildUnresolvedBanner() {
+    if (_hasForeignLock && _unresolvedOp == null) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFF59E0B)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.lock_outline_rounded,
+              color: Color(0xFFB45309),
+              size: 22,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Resource Locked by Concurrent Session',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF92400E),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Transfer ${widget.transferId} is currently locked by an unresolved receipt operation from another user session. Mutations are locked until that operation is reconciled.',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF78350F),
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final op = _unresolvedOp;
+    if (op == null) return const SizedBox.shrink();
+
+    final isInterrupted = op.status == 'in_flight';
+    final statusLabel =
+        isInterrupted ? 'In-Flight / Interrupted' : 'Outcome Uncertain';
+    final opShort = op.operationId.length >= 8
+        ? op.operationId.substring(0, 8)
+        : op.operationId;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF3C7),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFF59E0B)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFB45309),
+                size: 22,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Unresolved Receipt Operation ($statusLabel)',
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF92400E),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'A pending receipt ($opShort...) was dispatched but completion could not be confirmed. Mutations are locked to prevent duplicate receipt credit. Click "Check Outcome" to reconcile with server state.',
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        color: const Color(0xFF78350F),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton.icon(
+                onPressed: _isReconciling ? null : _reconcileUnresolvedOperation,
+                icon: _isReconciling
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.sync_rounded, size: 16),
+                label: const Text('Check Outcome'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFB45309),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  textStyle: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_reconciliationMessage != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Text(
+                _reconciliationMessage!,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF92400E),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _syncControllers() {
+    for (final c in _qtyControllers.values) {
+      c.dispose();
+    }
+    _qtyControllers.clear();
+    for (int i = 0; i < _items.length; i++) {
+      _qtyControllers[i] = TextEditingController(
+        text: '${_items[i].receivedQty}',
+      );
+    }
+  }
+
   int get _totalExpected =>
       _items.fold<int>(0, (sum, i) => sum + i.expectedQty);
 
   int get _totalReceived =>
-      _items.fold<int>(0, (sum, i) => sum + i.receivedQty);
+      _items.fold<int>(0, (sum, i) => sum + (i.receivedQty >= 0 ? i.receivedQty : i.baselineReceivedQty));
 
-  int get _totalVariance => _totalReceived - _totalExpected;
+  int get _totalAdditionalCredit =>
+      _items.fold<int>(0, (sum, i) => sum + i.additionalCredit);
+
+  int get _totalAccounted =>
+      _items.fold<int>(0, (sum, i) => sum + i.accountedQty);
+
+  int get _totalOutstanding =>
+      _items.fold<int>(0, (sum, i) => sum + i.outstandingQty);
+
+  int get _totalVariance => _totalAccounted - _totalExpected;
 
   int get _verifiedCount =>
       _items.where((i) => i.isSelected || i.receivedQty > 0).length;
@@ -293,149 +821,7 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     );
   }
 
-  void _showAddItemModal() {
-    final nameCtrl = TextEditingController();
-    final skuCtrl = TextEditingController();
-    final expectedCtrl = TextEditingController(text: '100');
-    final unitCtrl = TextEditingController(text: 'Meters');
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: Text(
-          'Add Incoming Item to PO',
-          style: GoogleFonts.inter(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF111827),
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: InputDecoration(
-                labelText: 'Item Name',
-                hintText: 'e.g. Mulberry Crepe Silk',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: skuCtrl,
-              decoration: InputDecoration(
-                labelText: 'SKU',
-                hintText: 'e.g. SLK-CRP-01',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: expectedCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Expected Qty',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: unitCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Unit',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(
-              'Cancel',
-              style: GoogleFonts.inter(color: const Color(0xFF64748B)),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final exp = int.tryParse(expectedCtrl.text) ?? 100;
-              final name = nameCtrl.text.trim().isEmpty
-                  ? 'Italian Linen Blend'
-                  : nameCtrl.text.trim();
-              final sku = skuCtrl.text.trim().isEmpty
-                  ? 'SKU: LIN-IT-12'
-                  : 'SKU: ${skuCtrl.text.trim()}';
-
-              setState(() {
-                final newItem = ReceiveItemData(
-                  name: name,
-                  sku: sku,
-                  category: 'Category: Linen Textiles',
-                  unit: unitCtrl.text.trim().isEmpty
-                      ? 'Meters'
-                      : unitCtrl.text.trim(),
-                  expectedQty: exp,
-                  receivedQty: exp,
-                  conditionStatus: 'Good Condition',
-                  imageAsset: '',
-                  isSelected: true,
-                );
-                _items.add(newItem);
-                final newIdx = _items.length - 1;
-                _qtyControllers[newIdx] = TextEditingController(
-                  text: '${newItem.receivedQty}',
-                );
-              });
-              Navigator.of(ctx).pop();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF181513),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: const Text('Add Item'),
-          ),
-        ],
-      ),
-    );
-  }
 
   void _showAiSuggestionsModal() {
     showDialog<void>(
@@ -478,7 +864,7 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7).withOpacity(0.5),
+                  color: const Color(0xFFFEF3C7).withValues(alpha: 0.5),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: const Color(0xFFFDE68A)),
                 ),
@@ -605,7 +991,102 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     );
   }
 
+  String? _validateReceiptSafety({required bool isReceiveAll}) {
+    if (!_canManage) {
+      return 'Unauthorized: transfer management permission required.';
+    }
+    if (_isTerminalStatus) {
+      return 'Cannot receive transfer: transfer is already in ${_currentStatus.toUpperCase()} status.';
+    }
+    if (_items.isEmpty) {
+      return 'Cannot submit receipt with no line items present.';
+    }
+
+    for (int i = 0; i < _items.length; i++) {
+      final item = _items[i];
+      if (!isReceiveAll) {
+        final ctrl = _qtyControllers[i];
+        final visibleText = ctrl?.text.trim() ?? '';
+        if (visibleText.isEmpty) {
+          item.receivedQty = -1;
+          return "Validation error: received quantity for '${item.name}' cannot be empty.";
+        }
+        final parsed = int.tryParse(visibleText);
+        if (parsed == null) {
+          item.receivedQty = -1;
+          return "Validation error: received quantity '$visibleText' for '${item.name}' is not a valid number.";
+        }
+        if (parsed < 0) {
+          item.receivedQty = -1;
+          return "Validation error: received quantity cannot be negative for '${item.name}'.";
+        }
+        if (parsed < item.baselineReceivedQty) {
+          return "Validation error: cumulative received ($parsed) cannot decrease below previously credited baseline (${item.baselineReceivedQty}) for '${item.name}'.";
+        }
+        final maxPermissible = item.expectedQty - item.recoveredQty;
+        if (parsed > maxPermissible) {
+          return "Validation error: cumulative received ($parsed) exceeds maximum permissible quantity ($maxPermissible) for '${item.name}'.";
+        }
+        item.receivedQty = parsed;
+      }
+
+      final lid = item.lineId?.trim();
+      if (!isReceiveAll && (lid == null || lid.isEmpty || !RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(lid))) {
+        return "Submission blocked: Line item '${item.name}' (${item.sku}) is missing a valid line UUID. Cannot submit malformed receipt payload.";
+      }
+    }
+
+    final hasUnsupportedCondition = _items.any(
+      (i) =>
+          (isReceiveAll || i.receivedQty > 0) &&
+          (i.conditionStatus.toLowerCase().contains('damaged') ||
+              i.conditionStatus.toLowerCase().contains('wrong')),
+    );
+    if (hasUnsupportedCondition) {
+      if (isReceiveAll) {
+        return 'Cannot receive all remaining: items marked as damaged or wrong item cannot be credited to available stock. Resolve damaged items before completing receipt.';
+      } else {
+        return 'Cannot submit receipt: damaged or wrong items cannot be received into available stock. Please set received quantity to 0 or condition to Good Condition.';
+      }
+    }
+
+    return null;
+  }
+
   void _showCompleteReceivingModal() {
+    if (_isSubmittingReceipt || _isLoading) return;
+
+    final validationError = _validateReceiptSafety(isReceiveAll: false);
+    if (validationError != null) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(validationError),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final capturedBizId = CurrentBusinessService.instance.currentBusinessId;
+    final capturedLocationGen = CurrentBusinessService.instance.locationGeneration;
+    final capturedTransferId = widget.transferId;
+    final capturedContextGen = _contextGeneration;
+    final capturedUserId = AuthService.instance.currentUser?.id;
+
+    if (capturedBizId == null || capturedBizId.isEmpty || capturedUserId == null || capturedUserId.isEmpty) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cannot initiate receipt: Active business and authenticated user session required.'),
+          backgroundColor: Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -619,12 +1100,15 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
               size: 24,
             ),
             const SizedBox(width: 10),
-            Text(
-              'Complete Receipt for ${widget.transferId}',
-              style: GoogleFonts.inter(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF111827),
+            Expanded(
+              child: Text(
+                'Complete Receipt for ${widget.transferId}',
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF111827),
+                ),
               ),
             ),
           ],
@@ -634,7 +1118,7 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Completing this receipt will post $_totalReceived units to ${widget.destName} available inventory and generate stock intake ledger entries.',
+              'Completing this receipt will credit $_totalAdditionalCredit additional available unit(s) to $_destName inventory (Cumulative received: $_totalReceived, Outstanding: $_totalOutstanding).',
               style: GoogleFonts.inter(
                 fontSize: 13.5,
                 color: const Color(0xFF374151),
@@ -683,17 +1167,210 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
             ),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
+              if (_isSubmittingReceipt) return;
+
+              // Immediately before mutation: verify captured context identities and permissions
+              final currentBizId = CurrentBusinessService.instance.currentBusinessId;
+              final currentLocationGen = CurrentBusinessService.instance.locationGeneration;
+              final currentUserId = AuthService.instance.currentUser?.id;
+              final isContextValid = currentBizId == capturedBizId &&
+                  currentLocationGen == capturedLocationGen &&
+                  currentUserId == capturedUserId &&
+                  _contextGeneration == capturedContextGen &&
+                  widget.transferId == capturedTransferId &&
+                  _canManage &&
+                  !_hasForeignLock;
+
+              if (!isContextValid) {
+                Navigator.of(ctx).pop();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Action cancelled: business context, transfer, or permissions changed while confirmation was open.',
+                      ),
+                      backgroundColor: Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              // Immediately before mutation: re-validate safety and visible input
+              final preMutationError = _validateReceiptSafety(isReceiveAll: false);
+              if (preMutationError != null) {
+                Navigator.of(ctx).pop();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(preMutationError),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
               Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Receipt for ${widget.transferId} completed successfully.',
+
+              // Acquire handler busy lock BEFORE first await to eliminate race windows
+              setState(() {
+                _isSubmittingReceipt = true;
+              });
+
+              final receipts = _items.map((i) => {
+                'line_id': i.lineId!.trim(),
+                'received_quantity': i.receivedQty,
+              }).toList();
+
+              final opId = PendingTransferOperationStore.generateOperationId();
+              try {
+                await PendingTransferOperationStore.instance.recordInFlight(
+                  operationId: opId,
+                  businessId: capturedBizId,
+                  userId: capturedUserId,
+                  transferId: widget.transferId,
+                  operationType: 'receive',
+                  payload: {'lines': receipts},
+                  baseline: {
+                    'status': _currentStatus,
+                    'lines': _items.map((i) => {
+                      'lineId': i.lineId,
+                      'baselineReceivedQty': i.baselineReceivedQty,
+                    }).toList(),
+                  },
+                );
+              } catch (e) {
+                // FAIL CLOSED: Zero dispatch calls if persistence fails
+                if (mounted) {
+                  setState(() {
+                    _isSubmittingReceipt = false;
+                  });
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Cannot dispatch receipt: Failed to persist durable operation safely ($e).'),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              // Recheck context, actor, and permissions AFTER journal persistence and BEFORE RPC dispatch
+              final postPersistBiz = CurrentBusinessService.instance.currentBusinessId;
+              final postPersistLocGen = CurrentBusinessService.instance.locationGeneration;
+              final postPersistUid = AuthService.instance.currentUser?.id;
+              final postPersistPerm = _canManage;
+
+              if (!mounted ||
+                  postPersistBiz != capturedBizId ||
+                  postPersistLocGen != capturedLocationGen ||
+                  postPersistUid != capturedUserId ||
+                  _contextGeneration != capturedContextGen ||
+                  widget.transferId != capturedTransferId ||
+                  !postPersistPerm) {
+                await PendingTransferOperationStore.instance.markOutcomeUncertain(
+                  opId,
+                  errorDetails: 'Execution halted before dispatch: Business context, location generation, actor, or permissions shifted during journal persistence.',
+                );
+                if (mounted) {
+                  setState(() {
+                    _isSubmittingReceipt = false;
+                    _checkUnresolvedOperation();
+                  });
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Receipt dispatch halted: Security context or permissions changed.'),
+                      backgroundColor: Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              _checkUnresolvedOperation();
+
+              try {
+                final res = await _repo.receiveTransfer(
+                  widget.transferId,
+                  lineReceipts: receipts,
+                );
+
+                await PendingTransferOperationStore.instance.markConfirmed(opId);
+                _checkUnresolvedOperation();
+
+                if (!mounted) return;
+                // Guard stale success callbacks
+                if (CurrentBusinessService.instance.currentBusinessId != capturedBizId ||
+                    CurrentBusinessService.instance.locationGeneration != capturedLocationGen ||
+                    AuthService.instance.currentUser?.id != capturedUserId ||
+                    _contextGeneration != capturedContextGen ||
+                    widget.transferId != capturedTransferId) {
+                  return;
+                }
+
+                final rpcStatus = res['status']?.toString();
+                final isPartial = (rpcStatus != null && rpcStatus == 'in_transit') ||
+                    (_totalOutstanding > 0);
+                final msg = isPartial
+                    ? 'Partial receipt processed for ${widget.transferId} ($_totalAdditionalCredit additional units credited). Transfer remains in transit.'
+                    : 'Receipt for ${widget.transferId} completed successfully ($_totalAdditionalCredit additional units credited).';
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(msg),
+                    backgroundColor: const Color(0xFF181513),
+                    behavior: SnackBarBehavior.floating,
                   ),
-                  backgroundColor: const Color(0xFF181513),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
+                );
+                widget.onCompleteReceiving?.call();
+              } catch (e) {
+                final isRejection = PendingTransferOperationStore.isRecognizedDatabaseRejection(e);
+                if (isRejection) {
+                  await PendingTransferOperationStore.instance.markDefinitelyRejected(
+                    opId,
+                    errorDetails: e.toString(),
+                  );
+                } else {
+                  await PendingTransferOperationStore.instance.markOutcomeUncertain(
+                    opId,
+                    errorDetails: e.toString(),
+                  );
+                }
+                _checkUnresolvedOperation();
+
+                if (mounted &&
+                    CurrentBusinessService.instance.currentBusinessId == capturedBizId &&
+                    AuthService.instance.currentUser?.id == capturedUserId &&
+                    _contextGeneration == capturedContextGen) {
+                  final errNotice = isRejection
+                      ? 'Receipt rejected: ${e.toString().replaceAll('Exception: ', '')}'
+                      : 'Receipt outcome uncertain due to network/communication issue. The server may have processed the request. Click "Check Outcome" to reconcile safely.';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(errNotice),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              } finally {
+                if (mounted) {
+                  setState(() {
+                    _isSubmittingReceipt = false;
+                    _checkUnresolvedOperation();
+                  });
+                }
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF181513),
@@ -865,83 +1542,190 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     );
   }
 
+  bool get _hasDirtyReceiptState => _items.any((i) => i.receivedQty > 0);
+
+  Future<void> _handleNavigateBack() async {
+    if (_isSubmittingReceipt) return;
+    if (_hasDirtyReceiptState) {
+      final shouldDiscard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          title: const Text('Discard Unsaved Receiving Progress?'),
+          content: const Text(
+            'You have recorded item receipts that have not been submitted. Navigating away will lose these unsaved counts.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep Editing'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (shouldDiscard != true) return;
+    }
+    if (!mounted) return;
+    if (widget.onNavigateBack != null) {
+      widget.onNavigateBack!();
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Top Page Header: Title + Subtitle + AI Auto-Match Button
-          _buildTopHeader(),
-          const SizedBox(height: 20),
-
-          // 2. Info Cards Row (4 cards in a row)
-          _buildInfoCardsRow(),
-          const SizedBox(height: 24),
-
-          // 3. Responsive 2-column layout (Table + AI Helper on Left, Receipt Summary on Right)
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 1060;
-
-              if (isWide) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return PopScope(
+      canPop: !_isSubmittingReceipt && !_hasDirtyReceiptState,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        if (_isSubmittingReceipt) return;
+        final shouldDiscard = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            title: const Text('Discard Unsaved Receiving Progress?'),
+            content: const Text(
+              'You have recorded item receipts that have not been submitted. Navigating away will lose these unsaved counts.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Keep Editing'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        );
+        if (shouldDiscard == true && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: _isLoading
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 80),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Left Column (Wide)
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildScanAndVerifyCard(),
-                          const SizedBox(height: 20),
-                          _buildAiHelperCard(),
-                        ],
-                      ),
+                    CircularProgressIndicator(
+                      key: Key('receive_transfer_loading_indicator'),
+                      color: Color(0xFFBA8A55),
                     ),
-                    const SizedBox(width: 24),
-
-                    // Right Column (Sidebar ~350px width)
-                    SizedBox(
-                      width: 350,
-                      child: Column(
-                        children: [
-                          _buildReceiptSummaryCard(),
-                          const SizedBox(height: 16),
-                          _buildDiscrepancyNotesCard(),
-                          const SizedBox(height: 16),
-                          _buildLogReceivedByCard(),
-                          const SizedBox(height: 16),
-                          _buildActionButtons(),
-                        ],
-                      ),
+                    SizedBox(height: 16),
+                    Text(
+                      'Loading transfer manifest...',
+                      style: TextStyle(color: Color(0xFF6B7280), fontSize: 14),
                     ),
                   ],
-                );
-              }
+                ),
+              ),
+            )
+          : _errorMessage != null
+              ? _buildErrorView()
+              : _isNotFound
+                  ? _buildNotFoundView()
+                  : SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_unresolvedOp != null) ...[
+              _buildUnresolvedBanner(),
+              const SizedBox(height: 16),
+            ],
+            // 1. Top Page Header: Title + Subtitle + AI Auto-Match Button
+            _buildTopHeader(),
+            const SizedBox(height: 20),
 
-              // Stacked for narrow/mobile
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildScanAndVerifyCard(),
-                  const SizedBox(height: 20),
-                  _buildAiHelperCard(),
-                  const SizedBox(height: 24),
-                  _buildReceiptSummaryCard(),
-                  const SizedBox(height: 16),
-                  _buildDiscrepancyNotesCard(),
-                  const SizedBox(height: 16),
-                  _buildLogReceivedByCard(),
-                  const SizedBox(height: 16),
-                  _buildActionButtons(),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 32),
-        ],
+            // 2. Info Cards Row (4 cards in a row)
+            _buildInfoCardsRow(),
+            const SizedBox(height: 24),
+
+            // 3. Responsive 2-column layout (Table + AI Helper on Left, Receipt Summary on Right)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 1060;
+
+                if (isWide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Left Column (Wide)
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildScanAndVerifyCard(),
+                            const SizedBox(height: 20),
+                            _buildAiHelperCard(),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+
+                      // Right Column (Sidebar ~350px width)
+                      SizedBox(
+                        width: 350,
+                        child: Column(
+                          children: [
+                            _buildReceiptSummaryCard(),
+                            const SizedBox(height: 16),
+                            _buildDiscrepancyNotesCard(),
+                            const SizedBox(height: 16),
+                            _buildLogReceivedByCard(),
+                            const SizedBox(height: 16),
+                            _buildActionButtons(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }
+
+                // Stacked for narrow/mobile
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildScanAndVerifyCard(),
+                    const SizedBox(height: 20),
+                    _buildAiHelperCard(),
+                    const SizedBox(height: 24),
+                    _buildReceiptSummaryCard(),
+                    const SizedBox(height: 16),
+                    _buildDiscrepancyNotesCard(),
+                    const SizedBox(height: 16),
+                    _buildLogReceivedByCard(),
+                    const SizedBox(height: 16),
+                    _buildActionButtons(),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 32),
+          ],
+        ),
       ),
     );
   }
@@ -952,6 +1736,12 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        IconButton(
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back',
+          onPressed: _handleNavigateBack,
+        ),
+        const SizedBox(width: 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1053,10 +1843,13 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
           title: widget.transferId,
           subtitle: 'Purchase Order',
         );
+        final routeText = _sourceName.isNotEmpty && _destName.isNotEmpty
+            ? '$_sourceName → $_destName'
+            : (_sourceName.isNotEmpty ? _sourceName : widget.supplier);
         final card2 = _buildInfoCardItem(
           icon: Icons.storefront_outlined,
-          title: widget.supplier,
-          subtitle: 'Supplier',
+          title: routeText,
+          subtitle: _destName.isNotEmpty ? 'Transfer Route' : 'Supplier',
         );
         final card3 = _buildInfoCardItem(
           icon: Icons.inventory_2_outlined,
@@ -1227,30 +2020,7 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
 
-                    // Add Item + Button
-                    ElevatedButton(
-                      onPressed: _showAddItemModal,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFFFBEB),
-                        foregroundColor: const Color(0xFFB45309),
-                        elevation: 0,
-                        side: const BorderSide(color: Color(0xFFFDE68A)),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        textStyle: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      child: const Text('Add Item +'),
-                    ),
                   ],
                 ),
               ],
@@ -1414,10 +2184,9 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     final isGood = item.conditionStatus == 'Good Condition';
     final hasVariance = item.variance != 0;
 
-    return Container(
-      color: item.isSelected
-          ? const Color(0xFFFFFBEB).withOpacity(0.3)
-          : Colors.white,
+    return ThreadStockHoverRow(
+      isSelected: item.isSelected,
+      defaultColor: Colors.white,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: Row(
         children: [
@@ -1490,21 +2259,29 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          Text(
-                            item.sku,
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              color: const Color(0xFF6B7280),
+                          Flexible(
+                            child: Text(
+                              item.sku,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: const Color(0xFF6B7280),
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item.category,
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              color: const Color(0xFF9CA3AF),
+                          if (item.category.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                item.category,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  color: const Color(0xFF9CA3AF),
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ],
@@ -1567,17 +2344,23 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
                   fillColor: Colors.white,
                 ),
                 onChanged: (val) {
-                  final parsed = int.tryParse(val);
-                  if (parsed != null && parsed >= 0) {
-                    setState(() {
+                  final trimmed = val.trim();
+                  final parsed = int.tryParse(trimmed);
+                  setState(() {
+                    if (parsed == null || parsed < 0) {
+                      item.receivedQty = -1;
+                    } else {
                       item.receivedQty = parsed;
-                      if (item.variance < 0) {
-                        item.conditionStatus = '${item.variance.abs()} Missing';
-                      } else {
-                        item.conditionStatus = 'Good Condition';
+                      if (item.conditionStatus.toLowerCase().contains('missing') ||
+                          item.conditionStatus == 'Good Condition') {
+                        if (item.outstandingQty > 0) {
+                          item.conditionStatus = '${item.outstandingQty} Missing';
+                        } else {
+                          item.conditionStatus = 'Good Condition';
+                        }
                       }
-                    });
-                  }
+                    }
+                  });
                 },
               ),
             ),
@@ -1781,7 +2564,7 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
       child: Container(
         height: 50,
         decoration: BoxDecoration(
-          color: const Color(0xFFFFFBEB).withOpacity(0.4),
+          color: const Color(0xFFFFFBEB).withValues(alpha: 0.4),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: const Color(0xFFFDE68A),
@@ -1799,12 +2582,15 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
               color: Color(0xFFB45309),
             ),
             const SizedBox(width: 8),
-            Text(
-              'Scan next item or click to add another item',
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF92400E),
+            Flexible(
+              child: Text(
+                'Scan next item or click to add another item',
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF92400E),
+                ),
               ),
             ),
             const SizedBox(width: 14),
@@ -1835,7 +2621,7 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB).withOpacity(0.5),
+        color: const Color(0xFFFFFBEB).withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFFDE68A)),
       ),
@@ -1918,12 +2704,14 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
           ),
         ),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: const Color(0xFF374151),
+        Flexible(
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF374151),
+            ),
           ),
         ),
       ],
@@ -1984,6 +2772,14 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
           ),
           const SizedBox(height: 12),
 
+          // Total Outstanding
+          _buildSummaryRow(
+            label: 'Total Outstanding',
+            value: '$_totalOutstanding Units',
+            valueColor: _totalOutstanding > 0 ? const Color(0xFFD97706) : const Color(0xFF16A34A),
+          ),
+          const SizedBox(height: 12),
+
           // Variance
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2037,14 +2833,17 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w400,
-            color: const Color(0xFF6B7280),
+        Expanded(
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w400,
+              color: const Color(0xFF6B7280),
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         Text(
           value,
           style: GoogleFonts.inter(
@@ -2190,12 +2989,14 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
                 color: Color(0xFF6B7280),
               ),
               const SizedBox(width: 8),
-              Text(
-                widget.logTimestamp,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF374151),
+              Flexible(
+                child: Text(
+                  widget.logTimestamp,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF374151),
+                  ),
                 ),
               ),
             ],
@@ -2207,20 +3008,67 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
 
   // 8. Action Buttons
   Widget _buildActionButtons() {
+    final canMutate = !_isLoading &&
+        _errorMessage == null &&
+        !_isNotFound &&
+        _items.isNotEmpty &&
+        !_isTerminalStatus &&
+        !_isSubmittingReceipt &&
+        _unresolvedOp == null &&
+        !_hasForeignLock;
+
     return Column(
       children: [
-        // Complete Receipt
+        if (_isTerminalStatus) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.lock_outline_rounded, size: 18, color: Color(0xFF475569)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'This transfer is ${_currentStatus.toUpperCase()}. Receipts are locked.',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF334155),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Complete Receipt - Always executes the guarded line-receipt workflow
         SizedBox(
           width: double.infinity,
           height: 44,
           child: ElevatedButton.icon(
-            onPressed:
-                widget.onCompleteReceiving ?? _showCompleteReceivingModal,
+            onPressed: canMutate ? _showCompleteReceivingModal : null,
             icon: const Icon(Icons.check_rounded, size: 18),
-            label: const Text('Complete Receipt'),
+            label: _isSubmittingReceipt
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('Complete Receipt'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF181513),
               foregroundColor: Colors.white,
+              disabledBackgroundColor: const Color(0xFFCBD5E1),
+              disabledForegroundColor: const Color(0xFF94A3B8),
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
@@ -2239,18 +3087,20 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
           width: double.infinity,
           height: 44,
           child: OutlinedButton.icon(
-            onPressed: () {
-              widget.onSaveDraft?.call();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Draft saved: Partial receiving saved to system.',
-                  ),
-                  backgroundColor: Color(0xFF181513),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
+            onPressed: _isSubmittingReceipt
+                ? null
+                : () {
+                    widget.onSaveDraft?.call();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Draft saved: Partial receiving saved to system.',
+                        ),
+                        backgroundColor: Color(0xFF181513),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
             icon: const Icon(Icons.pause_circle_outline_rounded, size: 18),
             label: const Text('Save as Partial'),
             style: OutlinedButton.styleFrom(
@@ -2273,7 +3123,9 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
           width: double.infinity,
           height: 44,
           child: OutlinedButton.icon(
-            onPressed: widget.onPrintReport ?? _showPrintReportModal,
+            onPressed: _isSubmittingReceipt
+                ? null
+                : (widget.onPrintReport ?? _showPrintReportModal),
             icon: const Icon(Icons.print_outlined, size: 18),
             label: const Text('Print Receiving Report'),
             style: OutlinedButton.styleFrom(
@@ -2289,7 +3141,365 @@ class _ReceiveTransferViewState extends State<ReceiveTransferView> {
             ),
           ),
         ),
+        const SizedBox(height: 10),
+
+        // Explicit Operator Intent: Receive All Remaining (NULL payload)
+        SizedBox(
+          width: double.infinity,
+          height: 40,
+          child: TextButton.icon(
+            onPressed: canMutate ? _showReceiveAllRemainingDialog : null,
+            icon: const Icon(Icons.done_all_rounded, size: 16),
+            label: const Text('Receive All Remaining'),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFF475569),
+              disabledForegroundColor: const Color(0xFFCBD5E1),
+              textStyle: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _buildErrorView() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 60, horizontal: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline_rounded, size: 48, color: Color(0xFFDC2626)),
+            const SizedBox(height: 16),
+            Text(
+              'Failed to load transfer manifest',
+              style: GoogleFonts.inter(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF111827),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage ?? 'An unexpected error occurred while loading transfer lines.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF6B7280)),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: _loadTransferDetails,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Retry'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF181513),
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotFoundView() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 60, horizontal: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.inbox_rounded, size: 48, color: Color(0xFF94A3B8)),
+            const SizedBox(height: 16),
+            Text(
+              'Transfer Not Found or Inaccessible',
+              style: GoogleFonts.inter(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF111827),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'The requested stock transfer could not be found or you do not have permission to view it.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF6B7280)),
+            ),
+            const SizedBox(height: 20),
+            if (widget.onNavigateBack != null)
+              ElevatedButton(
+                onPressed: widget.onNavigateBack,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF181513),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Back to Transfers'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showReceiveAllRemainingDialog() {
+    if (_isSubmittingReceipt || _isLoading) return;
+
+    final validationError = _validateReceiptSafety(isReceiveAll: true);
+    if (validationError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(validationError),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final capturedBizId = CurrentBusinessService.instance.currentBusinessId;
+    final capturedLocationGen = CurrentBusinessService.instance.locationGeneration;
+    final capturedTransferId = widget.transferId;
+    final capturedContextGen = _contextGeneration;
+    final capturedUserId = AuthService.instance.currentUser?.id;
+
+    if (capturedBizId == null || capturedBizId.isEmpty || capturedUserId == null || capturedUserId.isEmpty) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cannot initiate receive-all: Active business and authenticated user session required.'),
+          backgroundColor: Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text(
+          'Receive All Remaining Items?',
+          style: GoogleFonts.inter(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF111827),
+          ),
+        ),
+        content: Text(
+          'This explicit operator action will mark all remaining unreceived units as fully received in inventory.',
+          style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF4B5563)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('Cancel', style: GoogleFonts.inter(color: const Color(0xFF64748B))),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (_isSubmittingReceipt) return;
+
+              // Immediately before mutation: verify captured context identities and permissions
+              final currentBizId = CurrentBusinessService.instance.currentBusinessId;
+              final currentLocationGen = CurrentBusinessService.instance.locationGeneration;
+              final currentUserId = AuthService.instance.currentUser?.id;
+              final isContextValid = currentBizId == capturedBizId &&
+                  currentLocationGen == capturedLocationGen &&
+                  currentUserId == capturedUserId &&
+                  _contextGeneration == capturedContextGen &&
+                  widget.transferId == capturedTransferId &&
+                  _canManage &&
+                  !_hasForeignLock;
+
+              if (!isContextValid) {
+                Navigator.of(ctx).pop();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Action cancelled: business context, transfer, or permissions changed while confirmation was open.',
+                      ),
+                      backgroundColor: Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              // Immediately before mutation: re-validate safety
+              final preMutationError = _validateReceiptSafety(isReceiveAll: true);
+              if (preMutationError != null) {
+                Navigator.of(ctx).pop();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(preMutationError),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              Navigator.of(ctx).pop();
+
+              // Acquire handler busy lock BEFORE first await to eliminate race windows
+              setState(() {
+                _isSubmittingReceipt = true;
+              });
+
+              final opId = PendingTransferOperationStore.generateOperationId();
+              try {
+                await PendingTransferOperationStore.instance.recordInFlight(
+                  operationId: opId,
+                  businessId: capturedBizId,
+                  userId: capturedUserId,
+                  transferId: widget.transferId,
+                  operationType: 'receive_all',
+                  payload: {'receive_all': true},
+                  baseline: {
+                    'status': _currentStatus,
+                    'lines': _items.map((i) => {
+                      'lineId': i.lineId,
+                      'baselineReceivedQty': i.baselineReceivedQty,
+                    }).toList(),
+                  },
+                );
+              } catch (e) {
+                // FAIL CLOSED: Zero dispatch calls if persistence fails
+                if (mounted) {
+                  setState(() {
+                    _isSubmittingReceipt = false;
+                  });
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Cannot dispatch receipt: Failed to persist durable operation safely ($e).'),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              // Recheck context, actor, and permissions AFTER journal persistence and BEFORE RPC dispatch
+              final postPersistBiz = CurrentBusinessService.instance.currentBusinessId;
+              final postPersistLocGen = CurrentBusinessService.instance.locationGeneration;
+              final postPersistUid = AuthService.instance.currentUser?.id;
+              final postPersistPerm = _canManage;
+
+              if (!mounted ||
+                  postPersistBiz != capturedBizId ||
+                  postPersistLocGen != capturedLocationGen ||
+                  postPersistUid != capturedUserId ||
+                  _contextGeneration != capturedContextGen ||
+                  widget.transferId != capturedTransferId ||
+                  !postPersistPerm) {
+                await PendingTransferOperationStore.instance.markOutcomeUncertain(
+                  opId,
+                  errorDetails: 'Execution halted before dispatch: Business context, location generation, actor, or permissions shifted during journal persistence.',
+                );
+                if (mounted) {
+                  setState(() {
+                    _isSubmittingReceipt = false;
+                    _checkUnresolvedOperation();
+                  });
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Receive-all dispatch halted: Security context or permissions changed.'),
+                      backgroundColor: Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              _checkUnresolvedOperation();
+
+              try {
+                await _repo.receiveTransfer(
+                  widget.transferId,
+                  lineReceipts: null, // Explicit operator action: receive all remaining
+                );
+
+                await PendingTransferOperationStore.instance.markConfirmed(opId);
+                _checkUnresolvedOperation();
+
+                if (!mounted) return;
+                // Guard stale success callbacks
+                if (CurrentBusinessService.instance.currentBusinessId != capturedBizId ||
+                    CurrentBusinessService.instance.locationGeneration != capturedLocationGen ||
+                    AuthService.instance.currentUser?.id != capturedUserId ||
+                    _contextGeneration != capturedContextGen ||
+                    widget.transferId != capturedTransferId) {
+                  return;
+                }
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('All remaining units for ${widget.transferId} received successfully.'),
+                    backgroundColor: const Color(0xFF181513),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                widget.onCompleteReceiving?.call();
+              } catch (e) {
+                final isRejection = PendingTransferOperationStore.isRecognizedDatabaseRejection(e);
+                if (isRejection) {
+                  await PendingTransferOperationStore.instance.markDefinitelyRejected(
+                    opId,
+                    errorDetails: e.toString(),
+                  );
+                } else {
+                  await PendingTransferOperationStore.instance.markOutcomeUncertain(
+                    opId,
+                    errorDetails: e.toString(),
+                  );
+                }
+                _checkUnresolvedOperation();
+
+                if (mounted &&
+                    CurrentBusinessService.instance.currentBusinessId == capturedBizId &&
+                    AuthService.instance.currentUser?.id == capturedUserId &&
+                    _contextGeneration == capturedContextGen) {
+                  final errNotice = isRejection
+                      ? 'Receipt rejected: ${e.toString().replaceAll('Exception: ', '')}'
+                      : 'Receipt outcome uncertain due to network/communication issue. The server may have processed the request. Click "Check Outcome" to reconcile safely.';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(errNotice),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              } finally {
+                if (mounted) {
+                  setState(() {
+                    _isSubmittingReceipt = false;
+                    _checkUnresolvedOperation();
+                  });
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF181513),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Confirm Receive All'),
+          ),
+        ],
+      ),
     );
   }
 }

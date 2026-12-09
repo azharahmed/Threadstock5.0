@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../auth/auth_service.dart';
+import '../../app/router/app_router.dart';
 import '../../features/onboarding/data/onboarding_repository.dart';
 
 /// Central navigation coordinator and race prevention guard for ThreadStock.
@@ -16,6 +17,57 @@ import '../../features/onboarding/data/onboarding_repository.dart';
 class NavigationGuard {
   static bool _isNavigating = false;
   static String? _currentRoute;
+
+  /// Global key for root navigator
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
+  static bool _authListenerRegistered = false;
+
+  /// Subscribes to AuthService changes to enforce centralized root auth redirects.
+  static void initializeAuthRedirect() {
+    if (_authListenerRegistered) return;
+    _authListenerRegistered = true;
+    AuthService.instance.addListener(_handleAuthChange);
+  }
+
+  static void _handleAuthChange() {
+    final authService = AuthService.instance;
+    final isUnauthenticated =
+        authService.status == AuthStatus.unauthenticated ||
+        authService.status == AuthStatus.sessionInvalid;
+
+    if (isUnauthenticated) {
+      final current = _currentRoute;
+      final isAlreadyPublic =
+          current != null && AppRoutes.publicRoutes.contains(current);
+
+      if (!isAlreadyPublic) {
+        debugPrint('[Router] redirect invoked');
+        debugPrint('[Router] authState=unauthenticated');
+        debugPrint('[Router] currentRoute=${current ?? "/overview"}');
+        debugPrint('[Router] destination=${AppRoutes.login}');
+
+        _currentRoute = AppRoutes.login;
+        _isNavigating = false;
+
+        final navState = navigatorKey.currentState;
+        if (navState != null) {
+          final phase = WidgetsBinding.instance.schedulerPhase;
+          if (phase == SchedulerPhase.persistentCallbacks) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              navigatorKey.currentState?.pushNamedAndRemoveUntil(
+                AppRoutes.login,
+                (route) => false,
+              );
+            });
+          } else {
+            navState.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+          }
+        }
+      }
+    }
+  }
 
   /// Returns true if a navigation operation is currently being dispatched.
   static bool get isNavigating => _isNavigating;
@@ -39,11 +91,13 @@ class NavigationGuard {
     String? authState,
     String? onboardingStatus,
   }) {
-    final auth = authState ??
+    final auth =
+        authState ??
         (AuthService.instance.isAuthenticated
             ? 'authenticated'
             : 'unauthenticated');
-    final onboarding = onboardingStatus ??
+    final onboarding =
+        onboardingStatus ??
         (OnboardingRepository.instance.currentProgress.isOnboardingCompleted
             ? 'complete'
             : 'in_progress');
@@ -60,7 +114,8 @@ class NavigationGuard {
   }
 
   /// Safely performs pushReplacementNamed with idempotency lock and post-frame guarantee.
-  static Future<T?> safePushReplacementNamed<T extends Object?, TO extends Object?>(
+  static Future<T?>
+  safePushReplacementNamed<T extends Object?, TO extends Object?>(
     BuildContext context,
     String routeName, {
     required String source,
@@ -107,7 +162,9 @@ class NavigationGuard {
               arguments: arguments,
             );
           } catch (e) {
-            debugPrint('[NavigationGuard] Error during pushReplacementNamed: $e');
+            debugPrint(
+              '[NavigationGuard] Error during pushReplacementNamed: $e',
+            );
           } finally {
             _isNavigating = false;
           }
@@ -176,7 +233,9 @@ class NavigationGuard {
               arguments: arguments,
             );
           } catch (e) {
-            debugPrint('[NavigationGuard] Error during pushNamedAndRemoveUntil: $e');
+            debugPrint(
+              '[NavigationGuard] Error during pushNamedAndRemoveUntil: $e',
+            );
           } finally {
             _isNavigating = false;
           }
@@ -191,7 +250,9 @@ class NavigationGuard {
       }
       return null;
     } catch (e) {
-      debugPrint('[NavigationGuard] Exception in safePushNamedAndRemoveUntil: $e');
+      debugPrint(
+        '[NavigationGuard] Exception in safePushNamedAndRemoveUntil: $e',
+      );
       _isNavigating = false;
       return null;
     }
@@ -237,10 +298,7 @@ class NavigationGuard {
             return;
           }
           try {
-            Navigator.of(context).pushNamed<T>(
-              routeName,
-              arguments: arguments,
-            );
+            Navigator.of(context).pushNamed<T>(routeName, arguments: arguments);
           } catch (e) {
             debugPrint('[NavigationGuard] Error during pushNamed: $e');
           } finally {
@@ -248,10 +306,7 @@ class NavigationGuard {
           }
         });
       } else {
-        Navigator.of(context).pushNamed<T>(
-          routeName,
-          arguments: arguments,
-        );
+        Navigator.of(context).pushNamed<T>(routeName, arguments: arguments);
         _isNavigating = false;
       }
       return null;
@@ -281,6 +336,10 @@ class NavigationGuard {
   static void resetForTesting() {
     _isNavigating = false;
     _currentRoute = null;
+    if (_authListenerRegistered) {
+      AuthService.instance.removeListener(_handleAuthChange);
+      _authListenerRegistered = false;
+    }
   }
 }
 

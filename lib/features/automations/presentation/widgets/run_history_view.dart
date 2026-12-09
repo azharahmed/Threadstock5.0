@@ -1,16 +1,28 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+
+import '../../../../core/auth/auth_service.dart';
+import '../../../../core/business/current_business_service.dart';
+import '../../../../core/responsive/responsive_values.dart';
+import '../../data/automation_repository.dart';
+import '../../domain/models/automation_run.dart';
 
 class RunHistoryView extends StatefulWidget {
   const RunHistoryView({
     super.key,
-    this.onSelectAutomation,
+    this.repository,
+    this.businessIdOverride,
+    this.userIdOverride,
     this.onSelectRun,
     this.onExportLogs,
     this.onViewInsights,
   });
 
-  final void Function(String automationName)? onSelectAutomation;
+  final AutomationRepository? repository;
+  final String? businessIdOverride;
+  final String? userIdOverride;
   final void Function(String runId)? onSelectRun;
   final VoidCallback? onExportLogs;
   final VoidCallback? onViewInsights;
@@ -19,175 +31,318 @@ class RunHistoryView extends StatefulWidget {
   State<RunHistoryView> createState() => _RunHistoryViewState();
 }
 
-enum _RunStatus { all, success, failed, skipped }
+enum _RunStatusFilter { all, success, failed, skipped }
 
 class _RunLogRecord {
   const _RunLogRecord({
-    required this.runId,
+    required this.rawRunId,
+    required this.displayRunId,
     required this.automationName,
     required this.triggerTime,
     required this.duration,
-    required this.status,
-    required this.itemsAffected,
+    required this.runStatus,
+    required this.triggerInput,
     required this.action,
+    required this.rawRun,
   });
 
-  final String runId;
+  final String rawRunId;
+  final String displayRunId;
   final String automationName;
   final String triggerTime;
   final String duration;
-  final _RunStatus status;
-  final String itemsAffected;
+  final AutomationRunStatus runStatus;
+  final String triggerInput;
   final String action;
+  final AutomationRun rawRun;
 }
 
 class _RunHistoryViewState extends State<RunHistoryView> {
-  _RunStatus _selectedStatus = _RunStatus.all;
+  _RunStatusFilter _selectedStatus = _RunStatusFilter.all;
   String _selectedAutomation = 'All Automations';
   String _selectedDateRange = 'Last 30 Days';
-  String _selectedLocation = 'All Locations';
   int _currentPage = 1;
+  static const int _pageSize = 10;
 
-  final List<_RunLogRecord> _allRuns = const [
-    _RunLogRecord(
-      runId: 'RUN-1848',
-      automationName: 'Low Stock Auto-Reorder',
-      triggerTime: 'Sep 15, 09:30 AM',
-      duration: '2.1s',
-      status: _RunStatus.success,
-      itemsAffected: '3 SKUs',
-      action: 'PO-2891 Created',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1847',
-      automationName: 'Low Stock Auto-Reorder',
-      triggerTime: 'Sep 15, 08:12 AM',
-      duration: '0.4s',
-      status: _RunStatus.failed,
-      itemsAffected: '18 SKUs',
-      action: 'None — API Timeout',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1846',
-      automationName: 'Holiday Pricing Markdown',
-      triggerTime: 'Sep 14, 11:45 PM',
-      duration: '1.2s',
-      status: _RunStatus.success,
-      itemsAffected: '42 SKUs',
-      action: 'Markdown Approved',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1845',
-      automationName: 'Supplier Sync',
-      triggerTime: 'Sep 14, 06:00 AM',
-      duration: '4.2s',
-      status: _RunStatus.success,
-      itemsAffected: '150 SKUs',
-      action: 'Inventory Pulled',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1844',
-      automationName: 'Low Stock Auto-Reorder',
-      triggerTime: 'Sep 14, 05:15 AM',
-      duration: '1.8s',
-      status: _RunStatus.success,
-      itemsAffected: '1 SKU',
-      action: 'PO-2884 Created',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1843',
-      automationName: 'Auto Stock Adjustment',
-      triggerTime: 'Sep 13, 02:30 PM',
-      duration: '0.1s',
-      status: _RunStatus.skipped,
-      itemsAffected: '0 SKUs',
-      action: 'No threshold hit',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1842',
-      automationName: 'Weekly Report Builder',
-      triggerTime: 'Sep 13, 08:00 AM',
-      duration: '3.5s',
-      status: _RunStatus.success,
-      itemsAffected: '1 Report',
-      action: 'Email Dispatched',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1841',
-      automationName: 'Supplier Sync',
-      triggerTime: 'Sep 12, 11:20 PM',
-      duration: '4.0s',
-      status: _RunStatus.success,
-      itemsAffected: '132 SKUs',
-      action: 'Inventory Pulled',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1840',
-      automationName: 'Dead Stock Analysis',
-      triggerTime: 'Sep 12, 06:15 PM',
-      duration: '2.3s',
-      status: _RunStatus.success,
-      itemsAffected: '28 SKUs',
-      action: 'Report Generated',
-    ),
-    _RunLogRecord(
-      runId: 'RUN-1839',
-      automationName: 'Low Stock Auto-Reorder',
-      triggerTime: 'Sep 12, 05:00 AM',
-      duration: '1.6s',
-      status: _RunStatus.success,
-      itemsAffected: '6 SKUs',
-      action: 'PO-2879 Created',
-    ),
-  ];
+  bool _isLoading = true;
+  AutomationRepositoryException? _loadError;
+  bool _missingAuthOrBusinessContext = false;
+  List<AutomationRun> _runs = [];
+  int _loadGeneration = 0;
+  String? _lastObservedBusinessId;
+  String? _lastObservedUserId;
+
+  AutomationRepository get _repo =>
+      widget.repository ?? AutomationRepository.instance;
+
+  String? get _effectiveBusinessId =>
+      widget.businessIdOverride ??
+      CurrentBusinessService.instance.currentBusinessId;
+
+  String? get _effectiveUserId =>
+      widget.userIdOverride ?? AuthService.instance.currentUser?.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastObservedBusinessId = _effectiveBusinessId;
+    _lastObservedUserId = _effectiveUserId;
+    CurrentBusinessService.instance.addListener(_handleTenantOrAuthChanged);
+    AuthService.instance.addListener(_handleTenantOrAuthChanged);
+    _loadRuns();
+  }
+
+  @override
+  void didUpdateWidget(covariant RunHistoryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.businessIdOverride != widget.businessIdOverride ||
+        oldWidget.userIdOverride != widget.userIdOverride ||
+        oldWidget.repository != widget.repository) {
+      _lastObservedBusinessId = _effectiveBusinessId;
+      _lastObservedUserId = _effectiveUserId;
+      _clearAndReload();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loadGeneration++;
+    CurrentBusinessService.instance.removeListener(_handleTenantOrAuthChanged);
+    AuthService.instance.removeListener(_handleTenantOrAuthChanged);
+    super.dispose();
+  }
+
+  void _handleTenantOrAuthChanged() {
+    final nextBiz = _effectiveBusinessId;
+    final nextUser = _effectiveUserId;
+    if (nextBiz == _lastObservedBusinessId && nextUser == _lastObservedUserId) {
+      return;
+    }
+    _lastObservedBusinessId = nextBiz;
+    _lastObservedUserId = nextUser;
+    _clearAndReload();
+  }
+
+  void _clearAndReload() {
+    _loadGeneration++;
+    if (!mounted) return;
+    setState(() {
+      _runs = [];
+      _loadError = null;
+      _currentPage = 1;
+      _selectedAutomation = 'All Automations';
+    });
+    _loadRuns();
+  }
+
+  Future<void> _loadRuns() async {
+    final generation = ++_loadGeneration;
+    final businessId = _effectiveBusinessId;
+    final userId = _effectiveUserId;
+
+    if (businessId == null ||
+        !CurrentBusinessService.isValidUuid(businessId) ||
+        userId == null ||
+        !CurrentBusinessService.isValidUuid(userId)) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _runs = [];
+        _isLoading = false;
+        _loadError = null;
+        _missingAuthOrBusinessContext = true;
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+      _missingAuthOrBusinessContext = false;
+    });
+
+    try {
+      final runs = await _repo.listRunsForBusiness(businessId, limit: 100);
+
+      if (!mounted ||
+          generation != _loadGeneration ||
+          _effectiveBusinessId != businessId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+      setState(() {
+        _runs = runs.where((r) => r.businessId == businessId).toList();
+        _isLoading = false;
+        _missingAuthOrBusinessContext = false;
+      });
+    } catch (e) {
+      if (!mounted ||
+          generation != _loadGeneration ||
+          _effectiveBusinessId != businessId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+      setState(() {
+        _runs = [];
+        _isLoading = false;
+        _missingAuthOrBusinessContext = false;
+        _loadError = e is AutomationRepositoryException
+            ? e
+            : AutomationRepositoryException(
+                kind: AutomationErrorKind.unknown,
+                message: 'Failed to load automation run history: $e',
+              );
+      });
+    }
+  }
+
+  _RunLogRecord _mapRunToRecord(AutomationRun run) {
+    final displayId = run.id.length > 8
+        ? 'RUN-${run.id.substring(0, 8).toUpperCase()}'
+        : 'RUN-${run.id.toUpperCase()}';
+
+    final name = run.ruleName != null && run.ruleName!.trim().isNotEmpty
+        ? run.ruleName!
+        : (run.automationRuleId.length > 8
+              ? 'Rule-${run.automationRuleId.substring(0, 8)}'
+              : run.automationRuleId);
+
+    final timeStr = DateFormat(
+      'MMM d, hh:mm a',
+    ).format(run.startedAt.toLocal());
+
+    final String durStr;
+    if (run.duration != null) {
+      durStr = '${(run.duration!.inMilliseconds / 1000).toStringAsFixed(1)}s';
+    } else if (run.status == AutomationRunStatus.running) {
+      durStr = 'Running';
+    } else if (run.status == AutomationRunStatus.queued) {
+      durStr = 'Queued';
+    } else {
+      durStr = '—';
+    }
+
+    final String triggerInput;
+    if (run.triggerContext['available_qty'] case final num quantity) {
+      triggerInput = 'Available: $quantity units';
+    } else if (run.triggerContext['items_count'] case final int count) {
+      triggerInput = '$count SKUs';
+    } else if (run.triggerContext['sku'] case final String sku) {
+      triggerInput = sku;
+    } else {
+      triggerInput = '—';
+    }
+
+    final String actionSummary;
+    if (run.status == AutomationRunStatus.queued) {
+      actionSummary = 'Queued (Awaiting Execution)';
+    } else if (run.status == AutomationRunStatus.running) {
+      actionSummary = 'Execution In Progress';
+    } else if (run.status == AutomationRunStatus.failed) {
+      actionSummary = run.errorMessage != null && run.errorMessage!.isNotEmpty
+          ? run.errorMessage!
+          : 'Execution Failed';
+    } else if (run.status == AutomationRunStatus.skipped) {
+      actionSummary = run.errorMessage != null && run.errorMessage!.isNotEmpty
+          ? run.errorMessage!
+          : 'Conditions Not Met';
+    } else {
+      actionSummary = 'Run Succeeded';
+    }
+
+    return _RunLogRecord(
+      rawRunId: run.id,
+      displayRunId: displayId,
+      automationName: name,
+      triggerTime: timeStr,
+      duration: durStr,
+      runStatus: run.status,
+      triggerInput: triggerInput,
+      action: actionSummary,
+      rawRun: run,
+    );
+  }
+
+  List<String> get _automationFilterOptions {
+    final names = <String>{'All Automations'};
+    for (final run in _runs) {
+      final n =
+          run.ruleName ??
+          (run.automationRuleId.length > 8
+              ? 'Rule-${run.automationRuleId.substring(0, 8)}'
+              : run.automationRuleId);
+      if (n.isNotEmpty) names.add(n);
+    }
+    return names.toList();
+  }
 
   List<_RunLogRecord> get _filteredRuns {
-    return _allRuns.where((run) {
-      if (_selectedStatus != _RunStatus.all && run.status != _selectedStatus) {
+    final records = _runs.map(_mapRunToRecord).toList();
+    final now = DateTime.now();
+
+    return records.where((record) {
+      if (_selectedStatus == _RunStatusFilter.success &&
+          record.runStatus != AutomationRunStatus.succeeded) {
+        return false;
+      }
+      if (_selectedStatus == _RunStatusFilter.failed &&
+          record.runStatus != AutomationRunStatus.failed) {
+        return false;
+      }
+      if (_selectedStatus == _RunStatusFilter.skipped &&
+          record.runStatus != AutomationRunStatus.skipped) {
         return false;
       }
       if (_selectedAutomation != 'All Automations' &&
-          run.automationName != _selectedAutomation) {
+          record.automationName != _selectedAutomation) {
         return false;
       }
+
+      final started = record.rawRun.startedAt;
+      if (_selectedDateRange == 'Last 7 Days' &&
+          started.isBefore(now.subtract(const Duration(days: 7)))) {
+        return false;
+      }
+      if (_selectedDateRange == 'Last 30 Days' &&
+          started.isBefore(now.subtract(const Duration(days: 30)))) {
+        return false;
+      }
+      if (_selectedDateRange == 'Last 90 Days' &&
+          started.isBefore(now.subtract(const Duration(days: 90)))) {
+        return false;
+      }
+
       return true;
     }).toList();
   }
 
-  void _showToast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
-        ),
-        backgroundColor: const Color(0xFF1E1C1A),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
+  bool get _hasLoadedHistory =>
+      !_isLoading && !_missingAuthOrBusinessContext && _loadError == null;
 
   @override
   Widget build(BuildContext context) {
+    final statusCounts = <AutomationRunStatus, int>{};
+    for (final run in _runs) {
+      statusCounts.update(run.status, (count) => count + 1, ifAbsent: () => 1);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 1. Top Controls Bar (Segmented Status Pills + Dropdowns)
-        _buildTopFilterBar(),
-        const SizedBox(height: 18),
+        _buildTopFilterBar(statusCounts),
+        const SizedBox(height: ThreadStockLayout.sectionGap),
 
-        // 2. 4 KPI Metrics Cards
-        _buildKpiCardsRow(),
-        const SizedBox(height: 18),
+        if (_hasLoadedHistory) ...[
+          _buildKpiCardsRow(statusCounts),
+          const SizedBox(height: ThreadStockLayout.sectionGap),
+        ],
 
         // 3. Main Run History Data Table Card
         _buildRunHistoryTableCard(),
-        const SizedBox(height: 18),
-
-        // 4. Bottom Automation Insight Banner
-        _buildAutomationInsightBanner(),
+        if (_hasLoadedHistory) ...[
+          const SizedBox(height: ThreadStockLayout.sectionGap),
+          _buildLoadedHistorySummary(statusCounts),
+        ],
       ],
     );
   }
@@ -195,126 +350,109 @@ class _RunHistoryViewState extends State<RunHistoryView> {
   // ========================================================
   // 1. TOP FILTER BAR
   // ========================================================
-  Widget _buildTopFilterBar() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 860;
+  Widget _buildTopFilterBar(Map<AutomationRunStatus, int> statusCounts) {
+    final total = _runs.length;
+    final success = statusCounts[AutomationRunStatus.succeeded] ?? 0;
+    final failed = statusCounts[AutomationRunStatus.failed] ?? 0;
+    final skipped = statusCounts[AutomationRunStatus.skipped] ?? 0;
 
-        final segmentedTabs = Row(
-          mainAxisSize: MainAxisSize.min,
+    final ruleOptions = _automationFilterOptions;
+    final currentRuleSelection = ruleOptions.contains(_selectedAutomation)
+        ? _selectedAutomation
+        : 'All Automations';
+
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: ThreadStockLayout.sectionGap,
+      runSpacing: ThreadStockLayout.controlGap,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Wrap(
+          spacing: ThreadStockLayout.controlGap,
+          runSpacing: ThreadStockLayout.controlGap,
           children: [
-            _buildStatusTab(label: 'All', count: '234', status: _RunStatus.all),
-            const SizedBox(width: 8),
+            _buildStatusTab(
+              label: 'All',
+              count: '$total',
+              status: _RunStatusFilter.all,
+            ),
             _buildStatusTab(
               label: 'Success',
-              count: '228',
-              status: _RunStatus.success,
+              count: '$success',
+              status: _RunStatusFilter.success,
             ),
-            const SizedBox(width: 8),
             _buildStatusTab(
               label: 'Failed',
-              count: '4',
-              status: _RunStatus.failed,
+              count: '$failed',
+              status: _RunStatusFilter.failed,
             ),
-            const SizedBox(width: 8),
             _buildStatusTab(
               label: 'Skipped',
-              count: '2',
-              status: _RunStatus.skipped,
+              count: '$skipped',
+              status: _RunStatusFilter.skipped,
             ),
           ],
-        );
-
-        final dropdowns = Row(
-          mainAxisSize: MainAxisSize.min,
+        ),
+        Wrap(
+          spacing: ThreadStockLayout.controlGap,
+          runSpacing: ThreadStockLayout.controlGap,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            // All Automations
-            _buildDropdown(
-              value: _selectedAutomation,
-              items: const [
-                'All Automations',
-                'Low Stock Auto-Reorder',
-                'Holiday Pricing Markdown',
-                'Supplier Sync',
-                'Auto Stock Adjustment',
-                'Weekly Report Builder',
-                'Dead Stock Analysis',
-              ],
-              onChanged: (val) {
-                if (val != null) {
-                  setState(() => _selectedAutomation = val);
-                }
-              },
+            SizedBox(
+              width: 220,
+              child: _buildDropdown(
+                value: currentRuleSelection,
+                items: ruleOptions,
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() {
+                      _selectedAutomation = val;
+                      _currentPage = 1;
+                    });
+                  }
+                },
+              ),
             ),
-            const SizedBox(width: 10),
-
-            // Date Range
-            _buildDropdown(
-              icon: Icons.calendar_today_outlined,
-              value: _selectedDateRange,
-              items: const [
-                'Last 7 Days',
-                'Last 30 Days',
-                'Last 90 Days',
-                'This Quarter',
-                'All Time',
-              ],
-              onChanged: (val) {
-                if (val != null) {
-                  setState(() => _selectedDateRange = val);
-                }
-              },
+            SizedBox(
+              width: 164,
+              child: _buildDropdown(
+                icon: Icons.calendar_today_outlined,
+                value: _selectedDateRange,
+                items: const [
+                  'Last 7 Days',
+                  'Last 30 Days',
+                  'Last 90 Days',
+                  'All Time',
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() {
+                      _selectedDateRange = val;
+                      _currentPage = 1;
+                    });
+                  }
+                },
+              ),
             ),
-            const SizedBox(width: 10),
-
-            // All Locations
-            _buildDropdown(
-              icon: Icons.location_on_outlined,
-              value: _selectedLocation,
-              items: const [
-                'All Locations',
-                'Primary Facility',
-                'Regional Store',
-                'Distribution Depot',
-              ],
-              onChanged: (val) {
-                if (val != null) {
-                  setState(() => _selectedLocation = val);
-                }
-              },
+            IconButton(
+              tooltip: 'Refresh History',
+              icon: const Icon(
+                Icons.refresh_rounded,
+                size: 18,
+                color: Color(0xFF6E675F),
+              ),
+              onPressed: _loadRuns,
             ),
           ],
-        );
-
-        if (isCompact) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: segmentedTabs,
-              ),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: dropdowns,
-              ),
-            ],
-          );
-        }
-
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [segmentedTabs, dropdowns],
-        );
-      },
+        ),
+      ],
     );
   }
 
   Widget _buildStatusTab({
     required String label,
     required String count,
-    required _RunStatus status,
+    required _RunStatusFilter status,
   }) {
     final isSelected = _selectedStatus == status;
 
@@ -322,6 +460,7 @@ class _RunHistoryViewState extends State<RunHistoryView> {
       onTap: () {
         setState(() {
           _selectedStatus = status;
+          _currentPage = 1;
         });
       },
       borderRadius: BorderRadius.circular(6),
@@ -347,24 +486,29 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                 color: isSelected ? Colors.white : const Color(0xFF181513),
               ),
             ),
-            const SizedBox(width: 7),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? const Color(0xFF2C2825)
-                    : const Color(0xFFF3EFE9),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                count,
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: isSelected ? Colors.white : const Color(0xFF6E675F),
+            if (_hasLoadedHistory) ...[
+              const SizedBox(width: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 1.5,
+                ),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? const Color(0xFF2C2825)
+                      : const Color(0xFFF3EFE9),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  count,
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? Colors.white : const Color(0xFF6E675F),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -378,7 +522,10 @@ class _RunHistoryViewState extends State<RunHistoryView> {
     required ValueChanged<String?> onChanged,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      constraints: const BoxConstraints(
+        minHeight: ThreadStockLayout.buttonHeight,
+      ),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(6),
@@ -386,8 +533,9 @@ class _RunHistoryViewState extends State<RunHistoryView> {
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
-          value: value,
+          value: items.contains(value) ? value : items.first,
           isDense: true,
+          isExpanded: true,
           icon: const Padding(
             padding: EdgeInsets.only(left: 6),
             child: Icon(
@@ -406,12 +554,18 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                     Icon(icon, size: 14, color: const Color(0xFF6E675F)),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    item,
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF181513),
+                  Expanded(
+                    child: Tooltip(
+                      message: item,
+                      child: Text(
+                        item,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF181513),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -427,99 +581,88 @@ class _RunHistoryViewState extends State<RunHistoryView> {
   // ========================================================
   // 2. 4 KPI METRICS CARDS ROW
   // ========================================================
-  Widget _buildKpiCardsRow() {
+  Widget _buildKpiCardsRow(Map<AutomationRunStatus, int> statusCounts) {
+    final total = _runs.length;
+    final success = statusCounts[AutomationRunStatus.succeeded] ?? 0;
+    final failed = statusCounts[AutomationRunStatus.failed] ?? 0;
+    final skipped = statusCounts[AutomationRunStatus.skipped] ?? 0;
+
+    String? loadedShare(int count) =>
+        total == 0 ? null : '${(count / total * 100).toStringAsFixed(1)}%';
+
+    final cards = [
+      _buildKpiCard(
+        iconWidget: const Icon(
+          Icons.play_arrow_outlined,
+          size: 20,
+          color: Color(0xFFBA8A55),
+        ),
+        iconBg: const Color(0xFFFAF4EC),
+        iconBorder: const Color(0xFFF0E5D8),
+        label: 'Loaded Runs',
+        value: '$total',
+        badgeText: null,
+        badgeBg: null,
+        badgeTextColor: null,
+      ),
+      _buildKpiCard(
+        iconWidget: const Icon(
+          Icons.check_circle_outline_rounded,
+          size: 19,
+          color: Color(0xFF1E7E45),
+        ),
+        iconBg: const Color(0xFFEAF7EE),
+        iconBorder: const Color(0xFFCEEBD6),
+        label: 'Success',
+        value: '$success',
+        badgeText: loadedShare(success),
+        badgeBg: const Color(0xFFEAF7EE),
+        badgeTextColor: const Color(0xFF1E7E45),
+      ),
+      _buildKpiCard(
+        iconWidget: const Icon(
+          Icons.close_rounded,
+          size: 19,
+          color: Color(0xFFDC2626),
+        ),
+        iconBg: const Color(0xFFFDE8E8),
+        iconBorder: const Color(0xFFFBCACA),
+        label: 'Failed',
+        value: '$failed',
+        badgeText: loadedShare(failed),
+        badgeBg: const Color(0xFFFDE8E8),
+        badgeTextColor: const Color(0xFFDC2626),
+      ),
+      _buildKpiCard(
+        iconWidget: const Icon(
+          Icons.remove_circle_outline_rounded,
+          size: 19,
+          color: Color(0xFF64748B),
+        ),
+        iconBg: const Color(0xFFF1F5F9),
+        iconBorder: const Color(0xFFE2E8F0),
+        label: 'Skipped',
+        value: '$skipped',
+        badgeText: loadedShare(skipped),
+        badgeBg: const Color(0xFFF1F5F9),
+        badgeTextColor: const Color(0xFF64748B),
+      ),
+    ];
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cardWidth = (constraints.maxWidth - (3 * 14)) / 4;
-
-        return Row(
+        const gap = ThreadStockLayout.sectionGap;
+        final columns = switch (constraints.maxWidth) {
+          >= 720 => 4,
+          >= 340 => 2,
+          _ => 1,
+        };
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
           children: [
-            // Card 1: Total Runs
-            SizedBox(
-              width: cardWidth,
-              child: _buildKpiCard(
-                iconWidget: const Icon(
-                  Icons.play_arrow_outlined,
-                  size: 20,
-                  color: Color(0xFFBA8A55),
-                ),
-                iconBg: const Color(0xFFFAF4EC),
-                iconBorder: const Color(0xFFF0E5D8),
-                label: 'Total Runs',
-                value: '234',
-                badgeText: null,
-                badgeBg: null,
-                badgeTextColor: null,
-                sparklineColor: const Color(0xFFB0BEC5),
-                sparklineHeights: const [0.4, 0.65, 0.45, 0.85, 1.0],
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Card 2: Success
-            SizedBox(
-              width: cardWidth,
-              child: _buildKpiCard(
-                iconWidget: const Icon(
-                  Icons.check_circle_outline_rounded,
-                  size: 19,
-                  color: Color(0xFF1E7E45),
-                ),
-                iconBg: const Color(0xFFEAF7EE),
-                iconBorder: const Color(0xFFCEEBD6),
-                label: 'Success',
-                value: '228',
-                badgeText: '97.4%',
-                badgeBg: const Color(0xFFEAF7EE),
-                badgeTextColor: const Color(0xFF1E7E45),
-                sparklineColor: const Color(0xFF86EFAC),
-                sparklineHeights: const [0.5, 0.7, 0.6, 0.9, 1.0],
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Card 3: Failed
-            SizedBox(
-              width: cardWidth,
-              child: _buildKpiCard(
-                iconWidget: const Icon(
-                  Icons.close_rounded,
-                  size: 19,
-                  color: Color(0xFFDC2626),
-                ),
-                iconBg: const Color(0xFFFDE8E8),
-                iconBorder: const Color(0xFFFBCACA),
-                label: 'Failed',
-                value: '4',
-                badgeText: '1.7%',
-                badgeBg: const Color(0xFFFDE8E8),
-                badgeTextColor: const Color(0xFFDC2626),
-                sparklineColor: const Color(0xFFFCA5A5),
-                sparklineHeights: const [0.2, 0.6, 0.3, 0.8, 0.5],
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Card 4: Skipped
-            SizedBox(
-              width: cardWidth,
-              child: _buildKpiCard(
-                iconWidget: const Icon(
-                  Icons.remove_circle_outline_rounded,
-                  size: 19,
-                  color: Color(0xFF64748B),
-                ),
-                iconBg: const Color(0xFFF1F5F9),
-                iconBorder: const Color(0xFFE2E8F0),
-                label: 'Skipped',
-                value: '2',
-                badgeText: '0.9%',
-                badgeBg: const Color(0xFFF1F5F9),
-                badgeTextColor: const Color(0xFF64748B),
-                sparklineColor: const Color(0xFFCBD5E1),
-                sparklineHeights: const [0.3, 0.4, 0.7, 0.5, 0.6],
-              ),
-            ),
+            for (final card in cards) SizedBox(width: width, child: card),
           ],
         );
       },
@@ -535,106 +678,74 @@ class _RunHistoryViewState extends State<RunHistoryView> {
     String? badgeText,
     Color? badgeBg,
     Color? badgeTextColor,
-    required Color sparklineColor,
-    required List<double> sparklineHeights,
   }) {
+    final textStyles = Theme.of(context).textTheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.all(ThreadStockLayout.cardPadding),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(ThreadStockLayout.cardRadius),
         border: Border.all(color: const Color(0xFFEBE4DA)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Icon Box
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: iconBorder),
-            ),
-            child: Center(child: iconWidget),
-          ),
-          const SizedBox(width: 12),
-
-          // Label & Value with Badge
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(
+                    ThreadStockLayout.controlRadius,
+                  ),
+                  border: Border.all(color: iconBorder),
+                ),
+                child: Center(child: iconWidget),
+              ),
+              const SizedBox(width: ThreadStockLayout.controlGap),
+              Expanded(
+                child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
+                  style: textStyles.bodySmall?.copyWith(
                     color: const Color(0xFF6E675F),
-                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      value,
-                      style: GoogleFonts.inter(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF181513),
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    if (badgeText != null) ...[
-                      const SizedBox(width: 7),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeBg ?? const Color(0xFFEAF7EE),
-                          borderRadius: BorderRadius.circular(3.5),
-                        ),
-                        child: Text(
-                          badgeText,
-                          style: GoogleFonts.inter(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: badgeTextColor ?? const Color(0xFF1E7E45),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: ThreadStockLayout.controlGap),
+          Text(
+            value,
+            style: textStyles.headlineMedium?.copyWith(
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF181513),
             ),
           ),
-
-          // Mini Vertical Bar Chart (Sparkline)
-          SizedBox(
-            width: 34,
-            height: 24,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: sparklineHeights.map((h) {
-                return Container(
-                  width: 4,
-                  height: 24 * h,
-                  decoration: BoxDecoration(
-                    color: sparklineColor,
-                    borderRadius: BorderRadius.circular(1.5),
-                  ),
-                );
-              }).toList(),
+          const SizedBox(height: 4),
+          // Keep the secondary text line aligned even for the unqualified total.
+          Visibility(
+            visible: badgeText != null,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Text(
+                  badgeText ?? '',
+                  maxLines: 1,
+                  style: textStyles.labelSmall?.copyWith(color: badgeTextColor),
+                ),
+              ),
             ),
           ),
         ],
@@ -646,23 +757,31 @@ class _RunHistoryViewState extends State<RunHistoryView> {
   // 3. MAIN RUN HISTORY TABLE CARD
   // ========================================================
   Widget _buildRunHistoryTableCard() {
-    final runs = _filteredRuns;
+    final filtered = _filteredRuns;
+    final totalPages = filtered.isEmpty
+        ? 1
+        : ((filtered.length - 1) ~/ _pageSize) + 1;
+    if (_currentPage > totalPages) {
+      _currentPage = totalPages;
+    }
+    final pageRuns = filtered
+        .skip((_currentPage - 1) * _pageSize)
+        .take(_pageSize)
+        .toList();
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(ThreadStockLayout.cardPadding),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(ThreadStockLayout.cardRadius),
         border: Border.all(color: const Color(0xFFEADBCA)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final title = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -675,7 +794,7 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Detailed log of all automation runs and their outcomes.',
+                    'Truthful execution logs and action outcomes from the backend database.',
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       color: const Color(0xFF6E675F),
@@ -683,11 +802,9 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                     ),
                   ),
                 ],
-              ),
-              InkWell(
-                onTap:
-                    widget.onExportLogs ??
-                    () => _showToast('Exporting automation run logs to CSV...'),
+              );
+              final action = InkWell(
+                onTap: widget.onExportLogs,
                 borderRadius: BorderRadius.circular(6),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -709,7 +826,9 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'Export Logs',
+                        widget.onExportLogs == null
+                            ? 'Export Unavailable'
+                            : 'Export Logs',
                         style: GoogleFonts.inter(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -719,281 +838,486 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                     ],
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Table Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFBF9F6),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Row(
-              children: [
-                _buildHeaderCell('Run ID', flex: 11),
-                _buildHeaderCell('Automation Name', flex: 20),
-                _buildHeaderCell('Trigger Time', flex: 15),
-                _buildHeaderCell('Duration', flex: 9),
-                _buildHeaderCell('Status', flex: 10),
-                _buildHeaderCell('Items Affected', flex: 12),
-                _buildHeaderCell('Action', flex: 17),
-                const SizedBox(width: 24), // Action menu column
-              ],
-            ),
-          ),
-          const SizedBox(height: 2),
-
-          // Table Rows
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: runs.length,
-            separatorBuilder: (context, index) => const Divider(
-              color: Color(0xFFF2ECE4),
-              height: 1,
-              thickness: 1,
-            ),
-            itemBuilder: (context, index) {
-              final run = runs[index];
-
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12.5,
-                ),
-                child: Row(
+              );
+              if (constraints.maxWidth < 500) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Run ID
-                    Expanded(
-                      flex: 11,
-                      child: InkWell(
-                        onTap: () {
-                          if (widget.onSelectRun != null) {
-                            widget.onSelectRun!(run.runId);
-                          } else {
-                            _showToast(
-                              'Viewing execution profile for ${run.runId}',
-                            );
-                          }
-                        },
-                        child: Text(
-                          run.runId,
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF181513),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Automation Name (Clickable link)
-                    Expanded(
-                      flex: 20,
-                      child: InkWell(
-                        onTap: () {
-                          if (widget.onSelectAutomation != null) {
-                            widget.onSelectAutomation!(run.automationName);
-                          } else {
-                            _showToast(
-                              'Viewing details for ${run.automationName}',
-                            );
-                          }
-                        },
-                        child: Text(
-                          run.automationName,
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: const Color(0xFF181513),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Trigger Time
-                    Expanded(
-                      flex: 15,
-                      child: Text(
-                        run.triggerTime,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF6E675F),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-
-                    // Duration
-                    Expanded(
-                      flex: 9,
-                      child: Text(
-                        run.duration,
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF6E675F),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-
-                    // Status Badge
-                    Expanded(
-                      flex: 10,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _buildStatusBadge(run.status),
-                      ),
-                    ),
-
-                    // Items Affected
-                    Expanded(
-                      flex: 12,
-                      child: Text(
-                        run.itemsAffected,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF475569),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-
-                    // Action
-                    Expanded(
-                      flex: 17,
-                      child: Text(
-                        run.action,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF181513),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-
-                    // Three dots menu
-                    InkWell(
-                      onTap: () => _showToast('Options for ${run.runId}'),
-                      borderRadius: BorderRadius.circular(4),
-                      child: const Padding(
-                        padding: EdgeInsets.all(3),
-                        child: Icon(
-                          Icons.more_vert_rounded,
-                          size: 16,
-                          color: Color(0xFF9E958A),
-                        ),
-                      ),
-                    ),
+                    title,
+                    const SizedBox(height: ThreadStockLayout.controlGap),
+                    action,
                   ],
-                ),
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: title),
+                  const SizedBox(width: ThreadStockLayout.sectionGap),
+                  action,
+                ],
               );
             },
           ),
           const SizedBox(height: 16),
 
-          // Pagination Bar
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Showing 1-10 of 234 runs',
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  color: const Color(0xFF6E675F),
-                  fontWeight: FontWeight.w400,
-                ),
+          if (_isLoading)
+            _buildLoadingState()
+          else if (_missingAuthOrBusinessContext)
+            Container(
+              key: const Key('run_history_auth_context_required_state'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFDE68A)),
               ),
-              Row(
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Prev
-                  _buildPageNavButton(
-                    icon: Icons.chevron_left_rounded,
-                    onTap: () {
-                      if (_currentPage > 1) {
-                        setState(() => _currentPage--);
-                      }
-                    },
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 26,
+                    color: Color(0xFFD97706),
                   ),
-                  const SizedBox(width: 4),
-
-                  // Page Numbers
-                  _buildPageNumberButton(1),
-                  _buildPageNumberButton(2),
-                  _buildPageNumberButton(3),
-                  _buildPageNumberButton(4),
-                  _buildPageNumberButton(5),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 5),
-                    child: Text(
-                      '...',
-                      style: TextStyle(color: Color(0xFF8C8276)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Sign-In & Business Context Required',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF181513),
                     ),
                   ),
-                  _buildPageNumberButton(24),
-                  const SizedBox(width: 4),
-
-                  // Next
-                  _buildPageNavButton(
-                    icon: Icons.chevron_right_rounded,
-                    onTap: () {
-                      if (_currentPage < 24) {
-                        setState(() => _currentPage++);
-                      }
-                    },
+                  const SizedBox(height: 4),
+                  Text(
+                    'Sign in with a valid account and select an active business to view automation run history.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF6E675F),
+                    ),
                   ),
                 ],
               ),
-            ],
+            )
+          else if (_loadError case final error?)
+            _buildErrorState(error)
+          else if (filtered.isEmpty)
+            _buildEmptyState()
+          else ...[
+            _buildRunsTable(pageRuns),
+            const SizedBox(height: 16),
+
+            // Pagination Bar
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: ThreadStockLayout.sectionGap,
+              runSpacing: ThreadStockLayout.controlGap,
+              children: [
+                Text(
+                  'Showing ${(_currentPage - 1) * _pageSize + 1}-${math.min(_currentPage * _pageSize, filtered.length)} of ${filtered.length} runs',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    color: const Color(0xFF6E675F),
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _buildPageNavButton(
+                      icon: Icons.chevron_left_rounded,
+                      onTap: () {
+                        if (_currentPage > 1) {
+                          setState(() => _currentPage--);
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 4),
+                    for (int p = 1; p <= math.min(5, totalPages); p++)
+                      _buildPageNumberButton(p),
+                    if (totalPages > 5) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 5),
+                        child: Text(
+                          '...',
+                          style: TextStyle(color: Color(0xFF8C8276)),
+                        ),
+                      ),
+                      _buildPageNumberButton(totalPages),
+                    ],
+                    const SizedBox(width: 4),
+                    _buildPageNavButton(
+                      icon: Icons.chevron_right_rounded,
+                      onTap: () {
+                        if (_currentPage < totalPages) {
+                          setState(() => _currentPage++);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRunsTable(List<_RunLogRecord> runs) {
+    const headings = [
+      'Run ID',
+      'Automation Name',
+      'Trigger Time',
+      'Duration',
+      'Status',
+      'Trigger Input',
+      'Action',
+      '',
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: math.max(constraints.maxWidth, 680),
+            child: Table(
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              columnWidths: const {
+                0: FixedColumnWidth(112),
+                1: FlexColumnWidth(20),
+                2: FixedColumnWidth(106),
+                3: FixedColumnWidth(70),
+                4: FixedColumnWidth(82),
+                5: FlexColumnWidth(14),
+                6: FlexColumnWidth(19),
+                7: FixedColumnWidth(40),
+              },
+              border: const TableBorder(
+                horizontalInside: BorderSide(color: Color(0xFFF2ECE4)),
+              ),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFBF9F6),
+                    borderRadius: BorderRadius.circular(
+                      ThreadStockLayout.controlRadius,
+                    ),
+                  ),
+                  children: [
+                    for (final (index, heading) in headings.indexed)
+                      _tableCell(
+                        heading,
+                        isHeader: true,
+                        isNumeric: index == 3,
+                      ),
+                  ],
+                ),
+                for (final run in runs) _runRow(run),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  TableRow _runRow(_RunLogRecord run) {
+    final onSelect = widget.onSelectRun;
+    void openRun() => onSelect?.call(run.rawRunId);
+    return TableRow(
+      children: [
+        InkWell(
+          onTap: onSelect == null ? null : openRun,
+          child: _tableCell(run.displayRunId),
+        ),
+        _tableCell(run.automationName, showFullText: true),
+        _tableCell(run.triggerTime),
+        _tableCell(run.duration, isNumeric: true),
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ThreadStockLayout.controlGap,
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _buildStatusBadge(run.runStatus),
+          ),
+        ),
+        _tableCell(run.triggerInput, showFullText: true),
+        _tableCell(run.action, showFullText: true),
+        if (onSelect == null)
+          const SizedBox.shrink()
+        else
+          IconButton(
+            tooltip: 'Open run details',
+            onPressed: openRun,
+            icon: const Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: Color(0xFF9E958A),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _tableCell(
+    String text, {
+    bool isHeader = false,
+    bool isNumeric = false,
+    bool showFullText = false,
+  }) {
+    final content = Text(
+      text,
+      textAlign: isNumeric ? TextAlign.end : TextAlign.start,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: GoogleFonts.inter(
+        fontSize: isHeader ? 12 : 13,
+        fontWeight: isHeader ? FontWeight.w600 : FontWeight.w400,
+        color: isHeader ? const Color(0xFF6E675F) : const Color(0xFF181513),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ThreadStockLayout.controlGap,
+        vertical: 11,
+      ),
+      child: showFullText ? Tooltip(message: text, child: content) : content,
+    );
+  }
+
+  Widget _buildLoadingState() {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 48),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: Color(0xFFBA8A55),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Loading automation execution history from database...',
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: const Color(0xFF6E675F),
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildHeaderCell(String text, {required int flex}) {
-    return Expanded(
-      flex: flex,
-      child: Text(
-        text,
-        style: GoogleFonts.inter(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: const Color(0xFF6E675F),
-        ),
+  Widget _buildErrorState(AutomationRepositoryException error) {
+    final (title, message) = switch (error.kind) {
+      AutomationErrorKind.authentication => (
+        'Sign In Again',
+        'Sign in again to view automation run history.',
+      ),
+      AutomationErrorKind.authorization => (
+        'Access Denied',
+        'You don’t have permission to view automation run history.',
+      ),
+      AutomationErrorKind.configuration => (
+        'Automation Backend Not Configured',
+        error.message,
+      ),
+      AutomationErrorKind.transport => (
+        'Connection Interrupted',
+        'Check your connection, then refresh the run history.',
+      ),
+      _ => ('Failed to load execution runs', error.message),
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(ThreadStockLayout.cardPadding),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF5F5),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            color: Color(0xFFDC2626),
+            size: 22,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.inter(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF991B1B),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  message,
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: const Color(0xFFDC2626),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!error.isAuthenticationError) ...[
+            const SizedBox(width: 12),
+            ElevatedButton(
+              onPressed: _loadRuns,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+              child: Text(
+                'Retry',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _buildStatusBadge(_RunStatus status) {
+  Widget _buildEmptyState() {
+    final hasActiveFilter =
+        _runs.isNotEmpty ||
+        _selectedStatus != _RunStatusFilter.all ||
+        _selectedAutomation != 'All Automations' ||
+        _selectedDateRange != 'Last 30 Days';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: const BoxDecoration(
+              color: Color(0xFFFAF4EC),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.history_toggle_off_rounded,
+              color: Color(0xFFBA8A55),
+              size: 24,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            hasActiveFilter
+                ? 'No Matching Automation Runs'
+                : 'No Automation Runs Recorded Yet',
+            style: GoogleFonts.inter(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF181513),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            hasActiveFilter
+                ? 'Try adjusting your status or automation filter to view other execution logs.'
+                : 'Recorded runs appear here after a confirmed execution.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: const Color(0xFF6E675F),
+            ),
+          ),
+          if (hasActiveFilter) ...[
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: () {
+                setState(() {
+                  _selectedStatus = _RunStatusFilter.all;
+                  _selectedAutomation = 'All Automations';
+                  _selectedDateRange = 'Last 30 Days';
+                  _currentPage = 1;
+                });
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFBA8A55),
+                side: const BorderSide(color: Color(0xFFBA8A55)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+              child: Text(
+                'Reset Filters',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusBadge(AutomationRunStatus status) {
     Color bg;
     Color text;
     String label;
 
     switch (status) {
-      case _RunStatus.success:
+      case AutomationRunStatus.succeeded:
         bg = const Color(0xFFEAF7EE);
         text = const Color(0xFF1E7E45);
         label = 'Success';
         break;
-      case _RunStatus.failed:
+      case AutomationRunStatus.failed:
         bg = const Color(0xFFFDE8E8);
         text = const Color(0xFFDC2626);
         label = 'Failed';
         break;
-      case _RunStatus.skipped:
+      case AutomationRunStatus.skipped:
         bg = const Color(0xFFF1F5F9);
         text = const Color(0xFF64748B);
         label = 'Skipped';
         break;
-      case _RunStatus.all:
-        bg = const Color(0xFFF1F5F9);
-        text = const Color(0xFF64748B);
-        label = 'All';
+      case AutomationRunStatus.running:
+        bg = const Color(0xFFEFF6FF);
+        text = const Color(0xFF1D4ED8);
+        label = 'Running';
+        break;
+      case AutomationRunStatus.queued:
+        bg = const Color(0xFFFEF3C7);
+        text = const Color(0xFFB45309);
+        label = 'Queued';
         break;
     }
 
@@ -1072,14 +1396,23 @@ class _RunHistoryViewState extends State<RunHistoryView> {
   }
 
   // ========================================================
-  // 4. BOTTOM AUTOMATION INSIGHT BANNER
+  // 4. LOADED HISTORY SUMMARY
   // ========================================================
-  Widget _buildAutomationInsightBanner() {
+  Widget _buildLoadedHistorySummary(
+    Map<AutomationRunStatus, int> statusCounts,
+  ) {
+    final total = _runs.length;
+    final inProgress =
+        (statusCounts[AutomationRunStatus.queued] ?? 0) +
+        (statusCounts[AutomationRunStatus.running] ?? 0);
+    final loadedSummary =
+        '$total loaded runs · ${total - inProgress} finished · $inProgress queued or running';
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
         color: const Color(0xFFFFFDF8),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(ThreadStockLayout.cardRadius),
         border: Border.all(color: const Color(0xFFF2DCBE)),
       ),
       child: Row(
@@ -1097,7 +1430,7 @@ class _RunHistoryViewState extends State<RunHistoryView> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Automation Insight',
+                  'Loaded Run Summary',
                   style: GoogleFonts.inter(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -1106,7 +1439,7 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Your Low Stock Auto-Reorder automation has maintained a 98% success rate over the last 30 days, preventing an estimated 12 stockouts.',
+                  loadedSummary,
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     color: const Color(0xFF6E675F),
@@ -1118,9 +1451,7 @@ class _RunHistoryViewState extends State<RunHistoryView> {
           ),
           const SizedBox(width: 16),
           InkWell(
-            onTap:
-                widget.onViewInsights ??
-                () => _showToast('Opening 30-day performance report...'),
+            onTap: widget.onViewInsights,
             borderRadius: BorderRadius.circular(8),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -1133,7 +1464,9 @@ class _RunHistoryViewState extends State<RunHistoryView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'View Insights',
+                    widget.onViewInsights == null
+                        ? 'Insights Unavailable'
+                        : 'View Insights',
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,

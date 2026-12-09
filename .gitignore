@@ -46,6 +46,7 @@ app.*.map.json
 
 # Local Supabase configuration values
 config/supabase.local.json
+config/supabase.service.json
 
 # Local server-only secrets for Supabase Edge Functions
 supabase/functions/.env
@@ -56,9 +57,17 @@ supabase/backups/
 supabase/.temp/
 
 # Runtime local config and user cache
+config/onboarding_progress.json
 config/onboarding_progress_*.json
 config/locations_cache.json
+config/*_cache.json
 config/user_preferences.json
 scratch/
 .cursor/
 
+
+# Automated UI test outputs / secrets
+test_reports/
+test/scratch/
+test/tmp/
+integration_test/test_settings.json

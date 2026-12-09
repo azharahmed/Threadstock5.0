@@ -7,6 +7,8 @@ import '../widgets/ai_history_view.dart';
 import '../widgets/demand_forecast_view.dart';
 import '../widgets/product_demand_forecast_view.dart';
 import '../widgets/proposal_detail_view.dart';
+import '../../data/demand_forecast_repository.dart';
+import '../../../../core/auth/authorization_service.dart';
 import '../../../../core/responsive/desktop_layout.dart';
 
 enum AiStudioViewMode {
@@ -25,12 +27,18 @@ class AiStudioPage extends StatefulWidget {
     this.locationId,
     this.onTitleChanged,
     this.onNavigateToIndex,
+    this.initialForecastSummary,
+    this.initialProposalProducts,
+    this.initialHistoryEvents,
   });
 
   final AiStudioViewMode initialMode;
   final String? locationId;
   final ValueChanged<String>? onTitleChanged;
   final ValueChanged<int>? onNavigateToIndex;
+  final DemandForecastSummary? initialForecastSummary;
+  final List<ProposalProductItem>? initialProposalProducts;
+  final List<HistoryEventItem>? initialHistoryEvents;
 
   @override
   State<AiStudioPage> createState() => _AiStudioPageState();
@@ -46,20 +54,23 @@ class _AiStudioPageState extends State<AiStudioPage> {
     _viewMode = widget.initialMode;
   }
 
-  void _showFeedback(String message) {
+  void _showFeedback(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(
-              Icons.check_circle_rounded,
-              color: Color(0xFFBA8A55),
+            Icon(
+              isError ? Icons.error_outline_rounded : Icons.info_outline_rounded,
+              color: isError ? const Color(0xFFDC2626) : const Color(0xFFBA8A55),
               size: 18,
             ),
             const SizedBox(width: 10),
-            Text(
-              message,
-              style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+            Expanded(
+              child: Text(
+                message,
+                style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -82,25 +93,48 @@ class _AiStudioPageState extends State<AiStudioPage> {
     if (_viewMode == AiStudioViewMode.demandForecast) {
       return DemandForecastView(
         locationId: widget.locationId,
+        initialSummary: widget.initialForecastSummary,
         onPreparePo: (sku) {
-          _showFeedback('PO drafted for $sku.');
+          _showFeedback(
+            'Automated PO drafting is not supported from this overview. Please use the Purchasing module to create purchase orders.',
+            isError: true,
+          );
         },
         onViewFullForecast: () {
-          _showFeedback('Full forecast detail opened.');
+          setState(() {
+            _viewMode = AiStudioViewMode.forecastDetail;
+            widget.onTitleChanged?.call('Forecast Detail');
+          });
         },
         onCreatePoForRow: (row) {
-          _showFeedback('PO created for ${row.name}.');
+          _showFeedback(
+            'Automated PO drafting is not supported from this overview. Please use the Purchasing module to create purchase orders.',
+            isError: true,
+          );
         },
         onViewAllProducts: () {
-          _showFeedback('Viewing all products requiring attention.');
+          _showFeedback(
+            'All evaluated products requiring attention are currently displayed in this table.',
+          );
         },
       );
     }
 
     if (_viewMode == AiStudioViewMode.aiHistory) {
       return AiHistoryView(
+        initialEvents: widget.initialHistoryEvents,
         onExportHistory: () {
-          _showFeedback('AI History audit log exported to CSV.');
+          if (!AuthorizationService.instance.can('insights.export')) {
+            _showFeedback(
+              'Permission denied: "insights.export" required.',
+              isError: true,
+            );
+            return;
+          }
+          _showFeedback(
+            'Export unavailable: AI History CSV export is not yet supported.',
+            isError: true,
+          );
         },
         onViewRelatedActions: () {
           setState(() {
@@ -109,13 +143,17 @@ class _AiStudioPageState extends State<AiStudioPage> {
           });
         },
         onReRunDiagnostic: () {
-          _showFeedback('Diagnostic query re-run initiated for Zone A.');
+          _showFeedback(
+            'Diagnostic query re-run is not configured in this environment.',
+            isError: true,
+          );
         },
       );
     }
 
     if (_viewMode == AiStudioViewMode.proposalDetail) {
       return ProposalDetailView(
+        initialProducts: widget.initialProposalProducts,
         onBackToActions: () {
           setState(() {
             _viewMode = AiStudioViewMode.aiActions;
@@ -124,17 +162,22 @@ class _AiStudioPageState extends State<AiStudioPage> {
         },
         onApprovePo: () {
           _showFeedback(
-            'Replenishment Proposal approved. PO generated for Vrindavan Express route.',
+            'Automated purchase order generation from replenishment proposals is not supported in this release. Please create purchase orders directly via the Purchasing module.',
+            isError: true,
           );
         },
         onRejectPlan: () {
-          _showFeedback('Replenishment plan rejected.');
+          _showFeedback(
+            'Proposal rejection is not supported: status mutations are not configured in this release.',
+            isError: true,
+          );
         },
-        onEditQuantities: () {
-          _showFeedback('Quantity modification mode toggled.');
-        },
+        onEditQuantities: () {},
         onViewFullAnalysis: () {
-          _showFeedback('Opening full replenishment analysis report.');
+          _showFeedback(
+            'Replenishment analysis report is unavailable: external report view is not configured.',
+            isError: true,
+          );
         },
       );
     }
@@ -142,7 +185,10 @@ class _AiStudioPageState extends State<AiStudioPage> {
     if (_viewMode == AiStudioViewMode.aiActions) {
       return AiActionsView(
         onAskThreadStockAi: () {
-          _showFeedback('ThreadStock AI assistant activated.');
+          _showFeedback(
+            'ThreadStock AI assistant is not connected to a live model service in this release.',
+            isError: true,
+          );
         },
         onReviewAction: (actionId) {
           setState(() {
@@ -690,7 +736,7 @@ class _AiStudioPageState extends State<AiStudioPage> {
           const SizedBox(height: 4),
           Text(
             'No Active Plan',
-            style: GoogleFonts.cormorantGaramond(
+            style: GoogleFonts.inter(
               fontSize: 24,
               fontWeight: FontWeight.w600,
               color: const Color(0xFF181513),

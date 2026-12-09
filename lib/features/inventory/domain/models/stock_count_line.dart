@@ -9,7 +9,8 @@ class StockCountLine {
   final int? reconciledQty;
   final int? discrepancy;
   final String? reason;
-  final String status; // 'pending', 'counted', 'verified', 'discrepancy', 'approved', 'rejected', 'requires_recount'
+  final String
+  status; // 'pending', 'counted', 'verified', 'discrepancy', 'approved', 'rejected', 'requires_recount'
   final String? countedBy;
   final DateTime? countedAt;
   final DateTime createdAt;
@@ -86,6 +87,7 @@ class StockCountLine {
   }
 
   int get variance => (countedQty ?? expectedQty) - expectedQty;
-  bool get hasDiscrepancy => (countedQty != null) && (countedQty != expectedQty);
+  bool get hasDiscrepancy =>
+      (countedQty != null) && (countedQty != expectedQty);
   String? get variantSku => sku;
 }

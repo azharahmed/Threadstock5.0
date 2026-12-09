@@ -36,6 +36,8 @@ class ReturnToSupplierView extends StatefulWidget {
     this.poDate = '-',
     this.receivedDate = '-',
     this.onViewOriginalPo,
+    this.onBack,
+    this.onCancel,
     this.onCreatePurchaseReturn,
     this.onSaveDraft,
   });
@@ -45,6 +47,8 @@ class ReturnToSupplierView extends StatefulWidget {
   final String poDate;
   final String receivedDate;
   final VoidCallback? onViewOriginalPo;
+  final VoidCallback? onBack;
+  final VoidCallback? onCancel;
   final VoidCallback? onCreatePurchaseReturn;
   final VoidCallback? onSaveDraft;
 
@@ -204,6 +208,8 @@ class _ReturnToSupplierViewState extends State<ReturnToSupplierView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _buildHeader(),
+                      const SizedBox(height: 16),
+                      _buildPreviewNotice(),
                       const SizedBox(height: 18),
                       _buildPoInfoCards(),
                       const SizedBox(height: 24),
@@ -235,6 +241,8 @@ class _ReturnToSupplierViewState extends State<ReturnToSupplierView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHeader(),
+              const SizedBox(height: 16),
+              _buildPreviewNotice(),
               const SizedBox(height: 18),
               _buildPoInfoCards(),
               const SizedBox(height: 24),
@@ -314,6 +322,54 @@ class _ReturnToSupplierViewState extends State<ReturnToSupplierView> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildPreviewNotice() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFBF4E6),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEED8B5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 20,
+            color: Color(0xFF9A6B2F),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Feature Preview — Supplier Returns In Development',
+                  style: GoogleFonts.inter(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF9A6B2F),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Supplier return posting, credit note tracking, and debit ledger transactions are in development. Submissions are disabled in this release to prevent unverified inventory deductions.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w400,
+                    color: const Color(0xFF6B6358),
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1050,89 +1106,71 @@ class _ReturnToSupplierViewState extends State<ReturnToSupplierView> {
           ),
           const SizedBox(height: 16),
 
-          // Primary: Create Purchase Return (Solid Black with plane icon)
+          // Primary: Create Purchase Return (Disabled in Preview)
           Container(
             width: double.infinity,
             height: 42,
             decoration: BoxDecoration(
-              color: (widget.poNumber.isEmpty || _items.isEmpty)
-                  ? const Color(0xFFE2E8F0)
-                  : const Color(0xFF181513),
+              color: const Color(0xFFE2E8F0),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: InkWell(
-              onTap: (widget.poNumber.isEmpty || _items.isEmpty)
-                  ? null
-                  : widget.onCreatePurchaseReturn,
-              borderRadius: BorderRadius.circular(8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.near_me_outlined,
-                    size: 16,
-                    color: (widget.poNumber.isEmpty || _items.isEmpty)
-                        ? const Color(0xFF94A3B8)
-                        : Colors.white,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.near_me_outlined,
+                  size: 16,
+                  color: Color(0xFF94A3B8),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
                     'Create Purchase Return',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: (widget.poNumber.isEmpty || _items.isEmpty)
-                          ? const Color(0xFF94A3B8)
-                          : Colors.white,
+                      color: const Color(0xFF94A3B8),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 10),
 
-          // Secondary: Save Draft (Outline Button with document icon)
-          InkWell(
-            onTap: (widget.poNumber.isEmpty || _items.isEmpty)
-                ? null
-                : widget.onSaveDraft,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              height: 38,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: (widget.poNumber.isEmpty || _items.isEmpty)
-                      ? const Color(0xFFE2E8F0)
-                      : const Color(0xFFCBD5E1),
+          // Secondary: Save Draft (Disabled in Preview)
+          Container(
+            width: double.infinity,
+            height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.article_outlined,
+                  size: 15,
+                  color: Color(0xFF94A3B8),
                 ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.article_outlined,
-                    size: 15,
-                    color: (widget.poNumber.isEmpty || _items.isEmpty)
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFF181513),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
                     'Save Draft',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: (widget.poNumber.isEmpty || _items.isEmpty)
-                          ? const Color(0xFF94A3B8)
-                          : const Color(0xFF181513),
+                      color: const Color(0xFF94A3B8),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1186,31 +1224,34 @@ class _ReturnToSupplierViewState extends State<ReturnToSupplierView> {
                 ),
               ),
               const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.supplier.isEmpty
-                        ? 'No Supplier Selected'
-                        : widget.supplier,
-                    style: GoogleFonts.inter(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF181513),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.supplier.isEmpty
+                          ? 'No Supplier Selected'
+                          : widget.supplier,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF181513),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    widget.supplier.isEmpty
-                        ? 'Linked to purchase order'
-                        : 'Supplier Partner',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w400,
-                      color: const Color(0xFF64748B),
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.supplier.isEmpty
+                          ? 'Linked to purchase order'
+                          : 'Supplier Partner',
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w400,
+                        color: const Color(0xFF64748B),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -1249,20 +1290,27 @@ class _ReturnToSupplierViewState extends State<ReturnToSupplierView> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w400,
-            color: const Color(0xFF64748B),
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w400,
+              color: const Color(0xFF64748B),
+            ),
           ),
         ),
-        Text(
-          value,
-          style: GoogleFonts.inter(
-            fontSize: 12.5,
-            fontWeight: isBold ? FontWeight.w700 : FontWeight.w600,
-            color: valueColor ?? const Color(0xFF181513),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w600,
+              color: valueColor ?? const Color(0xFF181513),
+            ),
           ),
         ),
       ],

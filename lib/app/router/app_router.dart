@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/auth/auth_service.dart';
+import '../../core/auth/authorization_service.dart';
 import '../../core/business/current_business_service.dart';
 import '../../core/config/app_preferences_service.dart';
 import '../../features/ai_studio/presentation/pages/ai_studio_page.dart';
@@ -17,13 +17,13 @@ import '../../features/onboarding/data/onboarding_repository.dart';
 import '../../features/onboarding/domain/models/onboarding_progress.dart';
 import '../../features/onboarding/presentation/pages/onboarding_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
-import '../../features/purchasing/presentation/pages/purchasing_page.dart';
 import '../../features/sales/presentation/pages/sales_page.dart';
 import '../../features/settings/presentation/pages/settings_page.dart';
 import '../../features/transfers/presentation/pages/transfers_page.dart';
 import '../../core/business/app_bootstrap_service.dart';
 import '../shell/app_loading_shell.dart';
 import '../shell/app_shell.dart';
+import '../shell/connection_error_page.dart';
 
 class AppRoutes {
   // Public Authentication Routes
@@ -32,6 +32,7 @@ class AppRoutes {
   static const forgotPassword = '/forgot-password';
   static const checkEmail = '/auth/check-email';
   static const acceptInvite = '/invite/accept';
+  static const connectionError = '/connection-error';
 
   // Onboarding Routes
   static const onboarding = '/onboarding';
@@ -46,13 +47,17 @@ class AppRoutes {
   // Protected Dashboard & Core Feature Routes
   static const overview = '/overview';
   static const inventory = '/inventory';
+  static const damagedStock = '/inventory/damaged-stock';
+  static const ageing = '/inventory/ageing';
   static const sales = '/sales';
+  static const customers = '/customers';
   static const purchasing = '/purchasing';
   static const transfers = '/transfers';
   static const aiStudio = '/ai';
   static const automations = '/automations';
   static const insights = '/insights';
   static const settings = '/settings';
+  static const team = '/team';
   static const profile = '/profile';
 
   static const List<String> publicRoutes = [
@@ -61,6 +66,7 @@ class AppRoutes {
     forgotPassword,
     checkEmail,
     acceptInvite,
+    connectionError,
   ];
 }
 
@@ -78,27 +84,61 @@ class AppRouter {
     _testAuthOverride = isAuthed;
   }
 
+  static bool? get authOverrideForTesting => _testAuthOverride;
+
   static OnboardingRepository get _activeRepository =>
       _testRepository ?? OnboardingRepository.instance;
 
   static bool get _isUserAuthenticated {
     if (_testAuthOverride != null) return _testAuthOverride!;
-    if (AuthService.instance.isAuthenticated) return true;
-
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      return user != null;
-    } catch (_) {
-      // If client not initialized and test repo was provided in unit tests, allow
-      if (_testRepository != null) return true;
+    if (AuthService.instance.status == AuthStatus.unauthenticated ||
+        AuthService.instance.status == AuthStatus.sessionInvalid) {
       return false;
     }
+
+    // Authoritative shared session-access check:
+    // Requires non-null unexpired session matching the authenticated user.
+    // Under networkUnavailable, preserves access ONLY if previously validated.
+    if (AuthService.instance.hasValidSessionAccess) {
+      return true;
+    }
+
+    // Do NOT grant access merely because a cached user exists in localStorage
+    // while session is unauthenticated, expired, or pending validation.
+    if (_testRepository != null) return true;
+    return false;
   }
+
+  @visibleForTesting
+  static bool get isUserAuthenticated => _isUserAuthenticated;
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final repository = _activeRepository;
     final isAuthed = _isUserAuthenticated;
     final routeName = settings.name ?? AppRoutes.login;
+
+    if (routeName == AppRoutes.connectionError) {
+      return MaterialPageRoute(
+        settings: settings,
+        builder: (_) => const ConnectionErrorPage(),
+      );
+    }
+
+    final parsedUri = Uri.tryParse(routeName);
+    if (routeName == AppRoutes.acceptInvite ||
+        parsedUri?.path == AppRoutes.acceptInvite) {
+      final argToken = settings.arguments is String
+          ? settings.arguments as String
+          : null;
+      final queryToken = parsedUri?.queryParameters['token'];
+      final token = (argToken != null && argToken.isNotEmpty)
+          ? argToken
+          : (queryToken != null && queryToken.isNotEmpty ? queryToken : null);
+      return MaterialPageRoute(
+        settings: settings,
+        builder: (_) => AcceptInvitationPage(initialToken: token),
+      );
+    }
 
     // 1. PUBLIC ROUTES (for unauthenticated users)
     if (!isAuthed) {
@@ -131,15 +171,6 @@ class AppRouter {
         );
       }
 
-      if (routeName == AppRoutes.acceptInvite) {
-        final token =
-            settings.arguments is String ? settings.arguments as String : null;
-        return MaterialPageRoute(
-          settings: settings,
-          builder: (_) => AcceptInvitationPage(initialToken: token),
-        );
-      }
-
       // Any other route requires an active authenticated session
       return MaterialPageRoute(
         settings: const RouteSettings(name: AppRoutes.login),
@@ -154,16 +185,18 @@ class AppRouter {
         (!AppBootstrapService.isBootstrapped ||
             AppBootstrapService.isBootstrapping)) {
       return MaterialPageRoute(
-        settings: settings,
+        settings: RouteSettings(name: '/loading', arguments: settings.arguments),
         builder: (_) => AppLoadingShell(targetRoute: routeName),
       );
     }
 
     // 3. AUTHORITATIVE COMPLETION RESOLUTION
     final rawProgress = repository.currentProgress;
-    final activeBizId = CurrentBusinessService.instance.currentBusinessId ??
+    final activeBizId =
+        CurrentBusinessService.instance.currentBusinessId ??
         AppPreferencesService.instance.currentBusinessId;
-    final progressIsForActiveBusiness = activeBizId == null ||
+    final progressIsForActiveBusiness =
+        activeBizId == null ||
         activeBizId.isEmpty ||
         rawProgress.businessId == null ||
         rawProgress.businessId!.isEmpty ||
@@ -187,13 +220,15 @@ class AppRouter {
     // missing location MUST NOT enter the dashboard.
     final bool isLocationMissing =
         progress.isBusinessCompleted && !progress.isLocationCompleted;
-    final isBusinessComplete = !isLocationMissing &&
+    final isBusinessComplete =
+        !isLocationMissing &&
         (progress.isOnboardingCompleted ||
             (_testRepository == null &&
                 activeBizId != null &&
                 activeBizId.isNotEmpty &&
                 repository.isBusinessComplete(activeBizId)) ||
             (AppBootstrapService.lastResult != null &&
+                AppBootstrapService.lastResult!.businessId == activeBizId &&
                 AppBootstrapService.lastResult!.isOnboardingComplete));
 
     if (isBusinessComplete && !progress.isOnboardingCompleted) {
@@ -210,7 +245,8 @@ class AppRouter {
     // 4. ROUTER GUARD FOR ALL ONBOARDING ROUTES
     // Requirement 4: If user directly reaches ANY onboarding route and current business
     // status is complete, redirect/replace to /overview BEFORE rendering onboarding page.
-    final isOnboardingRoute = routeName == AppRoutes.onboarding ||
+    final isOnboardingRoute =
+        routeName == AppRoutes.onboarding ||
         routeName == AppRoutes.onboardingWelcome ||
         routeName == AppRoutes.onboardingBusiness ||
         routeName == AppRoutes.onboardingLocation ||
@@ -303,8 +339,10 @@ class AppRouter {
         if (resumeStep > 2) {
           return MaterialPageRoute(
             settings: RouteSettings(name: _routeForStep(resumeStep)),
-            builder: (_) =>
-                OnboardingPage(initialStep: _milestoneToViewStep(resumeStep), repository: repository),
+            builder: (_) => OnboardingPage(
+              initialStep: _milestoneToViewStep(resumeStep),
+              repository: repository,
+            ),
           );
         }
         return MaterialPageRoute(
@@ -336,11 +374,13 @@ class AppRouter {
       case '/':
       case AppRoutes.inventory:
       case AppRoutes.sales:
+      case AppRoutes.customers:
       case AppRoutes.purchasing:
       case AppRoutes.transfers:
       case AppRoutes.aiStudio:
       case AppRoutes.automations:
       case AppRoutes.insights:
+      case AppRoutes.team:
       case AppRoutes.settings:
       case AppRoutes.profile:
       default:
@@ -349,7 +389,10 @@ class AppRouter {
           // Requirement 7: Never default to onboarding with unknown/loading state
           if (activeBizId == null && _testRepository == null) {
             return MaterialPageRoute(
-              settings: settings,
+              settings: RouteSettings(
+                name: '/loading',
+                arguments: settings.arguments,
+              ),
               builder: (_) => AppLoadingShell(targetRoute: routeName),
             );
           }
@@ -363,49 +406,175 @@ class AppRouter {
           );
         }
 
+        final auth = AuthorizationService.instance;
+
+        if (routeName == AppRoutes.damagedStock ||
+            routeName.startsWith('${AppRoutes.damagedStock}/')) {
+          if (!auth.can('inventory.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) => const AppShell(
+              initialIndex: 1,
+              currentRoute: AppRoutes.damagedStock,
+            ),
+          );
+        }
+        if (routeName == AppRoutes.ageing ||
+            routeName.startsWith('${AppRoutes.ageing}/')) {
+          if (!auth.can('inventory.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) =>
+                const AppShell(initialIndex: 1, currentRoute: AppRoutes.ageing),
+          );
+        }
         if (routeName == AppRoutes.inventory) {
+          if (!auth.can('inventory.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
             builder: (_) => const InventoryPage(),
           );
         }
         if (routeName == AppRoutes.sales) {
+          if (!auth.can('sales.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
             builder: (_) => const SalesPage(),
           );
         }
-        if (routeName == AppRoutes.purchasing) {
+        if (routeName.startsWith('/sale/') || routeName.startsWith('/sales/')) {
+          final saleId = routeName
+              .replaceFirst(RegExp(r'^/sales?/'), '')
+              .trim();
+          if (saleId.isNotEmpty) {
+            if (!auth.can('sales.view')) {
+              return MaterialPageRoute(
+                settings: const RouteSettings(name: AppRoutes.overview),
+                builder: (_) => const AppShell(initialIndex: 0),
+              );
+            }
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => SalesPage(
+                initialMode: SalesPageMode.saleDetail,
+                initialSaleId: saleId,
+              ),
+            );
+          }
+        }
+        if (routeName == AppRoutes.customers) {
+          if (!auth.can('customers.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
-            builder: (_) => const PurchasingPage(),
+            builder: (_) => const AppShell(initialIndex: 15),
+          );
+        }
+        if (routeName == AppRoutes.purchasing ||
+            routeName.startsWith('${AppRoutes.purchasing}/') ||
+            routeName.startsWith('${AppRoutes.purchasing}?')) {
+          if (!auth.can('purchasing.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) => AppShell(initialIndex: 3, currentRoute: routeName),
           );
         }
         if (routeName == AppRoutes.transfers) {
+          if (!auth.can('transfers.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
             builder: (_) => const TransfersPage(),
           );
         }
         if (routeName == AppRoutes.aiStudio) {
+          if (!auth.can('insights.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
             builder: (_) => const AiStudioPage(),
           );
         }
         if (routeName == AppRoutes.automations) {
+          if (!auth.can('settings.manage')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
             builder: (_) => const AutomationsPage(),
           );
         }
         if (routeName == AppRoutes.insights) {
+          if (!auth.can('insights.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
             builder: (_) => const InsightsPage(),
           );
         }
+        if (routeName == AppRoutes.team) {
+          if (!auth.can('team.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) => const AppShell(initialIndex: 16),
+          );
+        }
         if (routeName == AppRoutes.settings) {
+          if (!auth.can('settings.view')) {
+            return MaterialPageRoute(
+              settings: const RouteSettings(name: AppRoutes.overview),
+              builder: (_) => const AppShell(initialIndex: 0),
+            );
+          }
           return MaterialPageRoute(
             settings: settings,
             builder: (_) => const SettingsPage(),

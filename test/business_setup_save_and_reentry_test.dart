@@ -62,7 +62,9 @@ void main() {
     AppPreferencesService.instance.reset();
     CurrentBusinessService.instance.resetForTesting();
     OnboardingRepository.instance.reset();
-    await AppPreferencesService.instance.setCurrentBusinessId(businessLaunchGridId);
+    await AppPreferencesService.instance.setCurrentBusinessId(
+      businessLaunchGridId,
+    );
   });
 
   tearDown(() {
@@ -105,77 +107,82 @@ void main() {
       expect(route.settings.name, AppRoutes.overview);
     });
 
-    testWidgets('2. Completed LaunchGrid -> onboarding route manually requested -> redirect to Overview', (tester) async {
-      CurrentBusinessService.instance.setCurrentBusiness(launchGrid);
+    testWidgets(
+      '2. Completed LaunchGrid -> onboarding route manually requested -> redirect to Overview',
+      (tester) async {
+        CurrentBusinessService.instance.setCurrentBusiness(launchGrid);
 
-      final repo = OnboardingRepository();
-      repo.saveProgress(
-        const OnboardingProgress(
-          businessId: businessLaunchGridId,
-          businessName: 'LaunchGrid',
-          businessType: 'Boutique & Designer Wear',
-          countryCode: 'IN',
-          currencyCode: 'INR',
-          locationRange: '2-5',
-          isBusinessCompleted: true,
-          isLocationCompleted: true,
-          isCommerceCompleted: true,
-          isInventoryCompleted: true,
-          isTeamCompleted: true,
-          isOnboardingCompleted: true,
-        ),
-      );
-      AppRouter.setRepositoryForTesting(repo);
-
-      // Router level check: direct request to /onboarding/business immediately routes to overview
-      final route = AppRouter.onGenerateRoute(
-        const RouteSettings(name: AppRoutes.onboardingBusiness),
-      );
-      expect(route, isA<MaterialPageRoute>());
-      expect(route.settings.name, AppRoutes.overview);
-
-      // Widget level check: if OnboardingPage is mounted directly with completed progress,
-      // it must NEVER render Step 1 (not even on first frame), but redirect to Overview.
-      await tester.pumpWidget(
-        MaterialApp(
-          routes: {
-            AppRoutes.overview: (ctx) => const Scaffold(body: Text('OVERVIEW_DASHBOARD')),
-          },
-          home: OnboardingPage(
-            initialStep: 1,
-            repository: repo,
+        final repo = OnboardingRepository();
+        repo.saveProgress(
+          const OnboardingProgress(
+            businessId: businessLaunchGridId,
+            businessName: 'LaunchGrid',
+            businessType: 'Boutique & Designer Wear',
+            countryCode: 'IN',
+            currencyCode: 'INR',
+            locationRange: '2-5',
+            isBusinessCompleted: true,
+            isLocationCompleted: true,
+            isCommerceCompleted: true,
+            isInventoryCompleted: true,
+            isTeamCompleted: true,
+            isOnboardingCompleted: true,
           ),
-        ),
-      );
+        );
+        AppRouter.setRepositoryForTesting(repo);
 
-      // Must NOT render Step 1 on first frame
-      expect(find.text('STEP 1 OF 5 — PROFILE'), findsNothing);
-      expect(find.text('Continue to Locations'), findsNothing);
+        // Router level check: direct request to /onboarding/business immediately routes to overview
+        final route = AppRouter.onGenerateRoute(
+          const RouteSettings(name: AppRoutes.onboardingBusiness),
+        );
+        expect(route, isA<MaterialPageRoute>());
+        expect(route.settings.name, AppRoutes.overview);
 
-      await tester.pumpAndSettle();
+        // Widget level check: if OnboardingPage is mounted directly with completed progress,
+        // it must NEVER render Step 1 (not even on first frame), but redirect to Overview.
+        await tester.pumpWidget(
+          MaterialApp(
+            routes: {
+              AppRoutes.overview: (ctx) =>
+                  const Scaffold(body: Text('OVERVIEW_DASHBOARD')),
+            },
+            home: OnboardingPage(initialStep: 1, repository: repo),
+          ),
+        );
 
-      // Successfully replaced to Overview
-      expect(find.text('OVERVIEW_DASHBOARD'), findsOneWidget);
-      expect(find.text('STEP 1 OF 5 — PROFILE'), findsNothing);
-    });
+        // Must NOT render Step 1 on first frame
+        expect(find.text('STEP 1 OF 5 — PROFILE'), findsNothing);
+        expect(find.text('Continue to Locations'), findsNothing);
+
+        await tester.pumpAndSettle();
+
+        // Successfully replaced to Overview
+        expect(find.text('OVERVIEW_DASHBOARD'), findsOneWidget);
+        expect(find.text('STEP 1 OF 5 — PROFILE'), findsNothing);
+      },
+    );
 
     test('3. Existing business edit -> UPDATE, not INSERT', () async {
       CurrentBusinessService.instance.setCurrentBusiness(launchGrid);
 
       // When saving an existing business, it must update the existing record
-      final updatedBiz = await CurrentBusinessService.instance.createOrUpdateBusinessForOwner(
-        legalName: 'LaunchGrid Haute Couture',
-        businessType: 'Boutique & Designer Wear',
-        countryCode: 'IN',
-        currencyCode: 'INR',
-        locationRange: '2-5',
-        existingBusinessId: businessLaunchGridId,
-      );
+      final updatedBiz = await CurrentBusinessService.instance
+          .createOrUpdateBusinessForOwner(
+            legalName: 'LaunchGrid Haute Couture',
+            businessType: 'Boutique & Designer Wear',
+            countryCode: 'IN',
+            currencyCode: 'INR',
+            locationRange: '2-5',
+            existingBusinessId: businessLaunchGridId,
+          );
 
       // Must reuse existing ID, NOT generate or insert a new one
       expect(updatedBiz.id, businessLaunchGridId);
       expect(updatedBiz.legalName, 'LaunchGrid Haute Couture');
-      expect(CurrentBusinessService.instance.currentBusinessId, businessLaunchGridId);
+      expect(
+        CurrentBusinessService.instance.currentBusinessId,
+        businessLaunchGridId,
+      );
     });
 
     test('4. Business save succeeds -> state refreshes', () async {
@@ -209,11 +216,19 @@ void main() {
       expect(updatedProgress.businessId, businessLaunchGridId);
 
       // Authoritative CurrentBusinessService refreshed
-      expect(CurrentBusinessService.instance.currentBusiness?.legalName, 'LaunchGrid Global');
-      expect(CurrentBusinessService.instance.currentBusinessId, businessLaunchGridId);
+      expect(
+        CurrentBusinessService.instance.currentBusiness?.legalName,
+        'LaunchGrid Global',
+      );
+      expect(
+        CurrentBusinessService.instance.currentBusinessId,
+        businessLaunchGridId,
+      );
     });
 
-    testWidgets('5. Onboarding update failure -> no route advance', (tester) async {
+    testWidgets('5. Onboarding update failure -> no route advance', (
+      tester,
+    ) async {
       tester.binding.window.physicalSizeTestValue = const Size(1400, 1000);
       tester.binding.window.devicePixelRatioTestValue = 1.0;
       addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
@@ -253,7 +268,10 @@ void main() {
       await tester.tap(locTile);
       await tester.pumpAndSettle();
 
-      final continueBtn = find.widgetWithText(ElevatedButton, 'Continue to Locations');
+      final continueBtn = find.widgetWithText(
+        ElevatedButton,
+        'Continue to Locations',
+      );
       expect(continueBtn, findsOneWidget);
 
       await tester.tap(continueBtn);
@@ -267,7 +285,7 @@ void main() {
 
       // Step must NOT advance: still on Step 1, continue button remains
       expect(continueBtn, findsOneWidget);
-      expect(find.text('STEP 1 OF 5 — PROFILE'), findsOneWidget);
+      expect(find.byKey(const ValueKey('step_1_business')), findsOneWidget);
       expect(find.text('Location Nodes'), findsNothing);
     });
 
@@ -296,57 +314,69 @@ void main() {
       );
 
       // Authoritative state remains LaunchGrid
-      expect(CurrentBusinessService.instance.currentBusinessId, businessLaunchGridId);
+      expect(
+        CurrentBusinessService.instance.currentBusinessId,
+        businessLaunchGridId,
+      );
     });
 
-    test('7. Another incomplete business exists -> does not hijack LaunchGrid', () async {
-      CurrentBusinessService.instance.setCurrentBusiness(launchGrid);
+    test(
+      '7. Another incomplete business exists -> does not hijack LaunchGrid',
+      () async {
+        CurrentBusinessService.instance.setCurrentBusiness(launchGrid);
 
-      // Incomplete session for a different business
-      final otherRepo = OnboardingRepository();
-      otherRepo.saveProgress(
-        const OnboardingProgress(
-          businessId: businessOtherIncompleteId,
-          businessName: 'Incomplete Other Business',
-          isBusinessCompleted: false,
-          isOnboardingCompleted: false,
-        ),
-      );
+        // Incomplete session for a different business
+        final otherRepo = OnboardingRepository();
+        otherRepo.saveProgress(
+          const OnboardingProgress(
+            businessId: businessOtherIncompleteId,
+            businessName: 'Incomplete Other Business',
+            isBusinessCompleted: false,
+            isOnboardingCompleted: false,
+          ),
+        );
 
-      AppRouter.setRepositoryForTesting(otherRepo);
+        AppRouter.setRepositoryForTesting(otherRepo);
 
-      // When LaunchGrid is the active business, otherRepo's incomplete progress is rejected
-      // and cannot hijack routing into onboarding step 1
-      final route = AppRouter.onGenerateRoute(
-        const RouteSettings(name: AppRoutes.login),
-      );
+        // When LaunchGrid is the active business, otherRepo's incomplete progress is rejected
+        // and cannot hijack routing into onboarding step 1
+        final route = AppRouter.onGenerateRoute(
+          const RouteSettings(name: AppRoutes.login),
+        );
 
-      expect(route, isA<MaterialPageRoute>());
-      // Does not use other business's incomplete state to redirect active business to onboarding
-      expect(CurrentBusinessService.instance.currentBusinessId, businessLaunchGridId);
-    });
+        expect(route, isA<MaterialPageRoute>());
+        // Does not use other business's incomplete state to redirect active business to onboarding
+        expect(
+          CurrentBusinessService.instance.currentBusinessId,
+          businessLaunchGridId,
+        );
+      },
+    );
 
-    test('8. Completed onboarding reset protection: saveProgress refuses to reset complete to in_progress', () async {
-      final repo = OnboardingRepository();
-      repo.saveProgress(
-        const OnboardingProgress(
-          businessId: businessLaunchGridId,
-          businessName: 'LaunchGrid',
-          isOnboardingCompleted: true,
-          isBusinessCompleted: true,
-          isLocationCompleted: true,
-          isCommerceCompleted: true,
-          isInventoryCompleted: true,
-          isTeamCompleted: true,
-        ),
-      );
+    test(
+      '8. Completed onboarding reset protection: saveProgress refuses to reset complete to in_progress',
+      () async {
+        final repo = OnboardingRepository();
+        repo.saveProgress(
+          const OnboardingProgress(
+            businessId: businessLaunchGridId,
+            businessName: 'LaunchGrid',
+            isOnboardingCompleted: true,
+            isBusinessCompleted: true,
+            isLocationCompleted: true,
+            isCommerceCompleted: true,
+            isInventoryCompleted: true,
+            isTeamCompleted: true,
+          ),
+        );
 
-      expect(repo.currentProgress.isOnboardingCompleted, true);
+        expect(repo.currentProgress.isOnboardingCompleted, true);
 
-      // Attempting to invalidate from Step 1 on a completed progress must be refused
-      await repo.invalidateFrom(1);
-      expect(repo.currentProgress.isOnboardingCompleted, true);
-      expect(repo.currentProgress.isBusinessCompleted, true);
-    });
+        // Attempting to invalidate from Step 1 on a completed progress must be refused
+        await repo.invalidateFrom(1);
+        expect(repo.currentProgress.isOnboardingCompleted, true);
+        expect(repo.currentProgress.isBusinessCompleted, true);
+      },
+    );
   });
 }

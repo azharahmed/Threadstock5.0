@@ -74,348 +74,373 @@ void main() {
   });
 
   group('THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots', () {
-    test('complete cash sale -> loads invoice strictly from persisted sale', () async {
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        customerId: testCustomer.id,
-        customerName: testCustomer.name,
-        subtotal: 1500.0,
-        discount: 100.0,
-        tax: 70.0,
-        total: 1470.0,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Linen Shirt',
-            'variant_title_snapshot': 'White / M',
-            'sku_snapshot': 'LIN-WHT-M',
-            'quantity': 1,
-            'unit_price_minor': 150000,
-            'discount_minor': 10000,
-            'taxable_amount_minor': 140000,
-            'tax_minor': 7000,
-            'line_total_minor': 147000,
-          }
-        ],
-        payments: [
-          {
-            'payment_method': 'cash',
-            'amount_minor': 147000,
-            'currency_code': 'INR',
-          }
-        ],
-      );
+    test(
+      'complete cash sale -> loads invoice strictly from persisted sale',
+      () async {
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          customerId: testCustomer.id,
+          customerName: testCustomer.name,
+          subtotal: 1500.0,
+          discount: 100.0,
+          tax: 70.0,
+          total: 1470.0,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Linen Shirt',
+              'variant_title_snapshot': 'White / M',
+              'sku_snapshot': 'LIN-WHT-M',
+              'quantity': 1,
+              'unit_price_minor': 150000,
+              'discount_minor': 10000,
+              'taxable_amount_minor': 140000,
+              'tax_minor': 7000,
+              'line_total_minor': 147000,
+            },
+          ],
+          payments: [
+            {
+              'payment_method': 'cash',
+              'amount_minor': 147000,
+              'currency_code': 'INR',
+            },
+          ],
+        );
 
-      expect(completeResult.success, isTrue);
-      expect(completeResult.sale, isNotNull);
+        expect(completeResult.success, isTrue);
+        expect(completeResult.sale, isNotNull);
 
-      final saleId = completeResult.sale!.id;
-      final invoice = await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: saleId,
-      );
+        final saleId = completeResult.sale!.id;
+        final invoice = await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: saleId,
+        );
 
-      expect(invoice, isNotNull);
-      expect(invoice!.saleNumber, completeResult.sale!.saleNumber);
-      expect(invoice.totalMinor, 147000);
-      expect(invoice.subtotalMinor, 150000);
-      expect(invoice.discountMinor, 10000);
-      expect(invoice.taxMinor, 7000);
-      expect(invoice.payments.length, 1);
-      expect(invoice.payments.first.paymentMethod, 'cash');
-      expect(invoice.payments.first.amountMinor, 147000);
-      expect(invoice.customer.name, 'Sarah Khan');
-      expect(invoice.customer.phone, '+91 99866 45729');
-    });
+        expect(invoice, isNotNull);
+        expect(invoice!.saleNumber, completeResult.sale!.saleNumber);
+        expect(invoice.totalMinor, 147000);
+        expect(invoice.subtotalMinor, 150000);
+        expect(invoice.discountMinor, 10000);
+        expect(invoice.taxMinor, 7000);
+        expect(invoice.payments.length, 1);
+        expect(invoice.payments.first.paymentMethod, 'cash');
+        expect(invoice.payments.first.amountMinor, 147000);
+        expect(invoice.customer.name, 'Sarah Khan');
+        expect(invoice.customer.phone, '+91 99866 45729');
+      },
+    );
 
-    test('complete card sale -> correct single payment shown in invoice', () async {
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        customerId: null,
-        subtotal: 4455.0,
-        discount: 0.0,
-        tax: 0.0,
-        total: 4455.0,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Product 2',
-            'variant_title_snapshot': 'Default',
-            'sku_snapshot': 'PRD-002',
-            'quantity': 1,
-            'unit_price_minor': 445500,
-            'discount_minor': 0,
-            'taxable_amount_minor': 445500,
-            'tax_minor': 0,
-            'line_total_minor': 445500,
-          }
-        ],
-        payments: [
-          {
-            'payment_method': 'card',
-            'amount_minor': 445500,
-            'currency_code': 'INR',
-          }
-        ],
-      );
+    test(
+      'complete card sale -> correct single payment shown in invoice',
+      () async {
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          customerId: null,
+          subtotal: 4455.0,
+          discount: 0.0,
+          tax: 0.0,
+          total: 4455.0,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Product 2',
+              'variant_title_snapshot': 'Default',
+              'sku_snapshot': 'PRD-002',
+              'quantity': 1,
+              'unit_price_minor': 445500,
+              'discount_minor': 0,
+              'taxable_amount_minor': 445500,
+              'tax_minor': 0,
+              'line_total_minor': 445500,
+            },
+          ],
+          payments: [
+            {
+              'payment_method': 'card',
+              'amount_minor': 445500,
+              'currency_code': 'INR',
+            },
+          ],
+        );
 
-      expect(completeResult.success, isTrue);
-      final invoice = await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      );
+        expect(completeResult.success, isTrue);
+        final invoice = await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        );
 
-      expect(invoice, isNotNull);
-      expect(invoice!.isSplitPayment, isFalse);
-      expect(invoice.payments.first.paymentMethod, 'card');
-      expect(invoice.totalPaidMinor, 445500);
-      expect(invoice.customer.isWalkIn, isTrue);
-      expect(invoice.customer.name, 'Walk-in Customer');
-    });
+        expect(invoice, isNotNull);
+        expect(invoice!.isSplitPayment, isFalse);
+        expect(invoice.payments.first.paymentMethod, 'card');
+        expect(invoice.totalPaidMinor, 445500);
+        expect(invoice.customer.isWalkIn, isTrue);
+        expect(invoice.customer.name, 'Walk-in Customer');
+      },
+    );
 
-    test('complete split sale -> each payment allocation displayed (Cash ₹2,228 + UPI ₹2,227)', () async {
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        customerId: testCustomer.id,
-        customerName: testCustomer.name,
-        subtotal: 4500.0,
-        discount: 45.0,
-        tax: 0.0,
-        total: 4455.0,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Product 2',
-            'variant_title_snapshot': 'Default',
-            'sku_snapshot': 'PRD-002',
-            'quantity': 1,
-            'unit_price_minor': 450000,
-            'discount_minor': 4500,
-            'taxable_amount_minor': 445500,
-            'tax_minor': 0,
-            'line_total_minor': 445500,
-          }
-        ],
-        payments: [
-          {
-            'payment_method': 'cash',
-            'amount_minor': 222800,
-            'currency_code': 'INR',
-          },
-          {
-            'payment_method': 'upi',
-            'amount_minor': 222700,
-            'currency_code': 'INR',
-          },
-        ],
-      );
+    test(
+      'complete split sale -> each payment allocation displayed (Cash ₹2,228 + UPI ₹2,227)',
+      () async {
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          customerId: testCustomer.id,
+          customerName: testCustomer.name,
+          subtotal: 4500.0,
+          discount: 45.0,
+          tax: 0.0,
+          total: 4455.0,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Product 2',
+              'variant_title_snapshot': 'Default',
+              'sku_snapshot': 'PRD-002',
+              'quantity': 1,
+              'unit_price_minor': 450000,
+              'discount_minor': 4500,
+              'taxable_amount_minor': 445500,
+              'tax_minor': 0,
+              'line_total_minor': 445500,
+            },
+          ],
+          payments: [
+            {
+              'payment_method': 'cash',
+              'amount_minor': 222800,
+              'currency_code': 'INR',
+            },
+            {
+              'payment_method': 'upi',
+              'amount_minor': 222700,
+              'currency_code': 'INR',
+            },
+          ],
+        );
 
-      expect(completeResult.success, isTrue);
-      final invoice = await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      );
+        expect(completeResult.success, isTrue);
+        final invoice = await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        );
 
-      expect(invoice, isNotNull);
-      expect(invoice!.isSplitPayment, isTrue);
-      expect(invoice.payments.length, 2);
-      expect(invoice.payments[0].paymentMethod, 'cash');
-      expect(invoice.payments[0].amountMinor, 222800);
-      expect(invoice.payments[1].paymentMethod, 'upi');
-      expect(invoice.payments[1].amountMinor, 222700);
-      expect(invoice.totalPaidMinor, 445500);
-      expect(invoice.totalMinor, 445500);
-    });
+        expect(invoice, isNotNull);
+        expect(invoice!.isSplitPayment, isTrue);
+        expect(invoice.payments.length, 2);
+        expect(invoice.payments[0].paymentMethod, 'cash');
+        expect(invoice.payments[0].amountMinor, 222800);
+        expect(invoice.payments[1].paymentMethod, 'upi');
+        expect(invoice.payments[1].amountMinor, 222700);
+        expect(invoice.totalPaidMinor, 445500);
+        expect(invoice.totalMinor, 445500);
+      },
+    );
 
-    test('persisted total = invoice total and persisted snapshots = invoice items', () async {
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        subtotal: 2500.0,
-        discount: 250.0,
-        tax: 112.5,
-        total: 2362.5,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Oxford Shirt',
-            'variant_title_snapshot': 'Blue / L',
-            'sku_snapshot': 'OXF-BLU-L',
-            'quantity': 2,
-            'unit_price_minor': 125000,
-            'discount_minor': 25000,
-            'taxable_amount_minor': 225000,
-            'tax_minor': 11250,
-            'line_total_minor': 236250,
-          }
-        ],
-        payments: [
-          {
-            'payment_method': 'card',
-            'amount_minor': 236250,
-          }
-        ],
-      );
+    test(
+      'persisted total = invoice total and persisted snapshots = invoice items',
+      () async {
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          subtotal: 2500.0,
+          discount: 250.0,
+          tax: 112.5,
+          total: 2362.5,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Oxford Shirt',
+              'variant_title_snapshot': 'Blue / L',
+              'sku_snapshot': 'OXF-BLU-L',
+              'quantity': 2,
+              'unit_price_minor': 125000,
+              'discount_minor': 25000,
+              'taxable_amount_minor': 225000,
+              'tax_minor': 11250,
+              'line_total_minor': 236250,
+            },
+          ],
+          payments: [
+            {'payment_method': 'card', 'amount_minor': 236250},
+          ],
+        );
 
-      final sale = completeResult.sale!;
-      final invoice = (await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: sale.id,
-      ))!;
+        final sale = completeResult.sale!;
+        final invoice = (await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: sale.id,
+        ))!;
 
-      // Persisted total == invoice total
-      expect(invoice.totalMinor, sale.totalMinor);
-      expect(invoice.subtotalMinor, sale.subtotalMinor);
-      expect(invoice.discountMinor, sale.discountMinor);
-      expect(invoice.taxMinor, sale.taxMinor);
+        // Persisted total == invoice total
+        expect(invoice.totalMinor, sale.totalMinor);
+        expect(invoice.subtotalMinor, sale.subtotalMinor);
+        expect(invoice.discountMinor, sale.discountMinor);
+        expect(invoice.taxMinor, sale.taxMinor);
 
-      // Persisted line snapshots == invoice items
-      expect(invoice.items.length, sale.items.length);
-      final invoiceItem = invoice.items.first;
-      final saleItem = sale.items.first;
-      expect(invoiceItem.productNameSnapshot, saleItem.productNameSnapshot);
-      expect(invoiceItem.variantTitleSnapshot, saleItem.variantTitleSnapshot);
-      expect(invoiceItem.skuSnapshot, saleItem.skuSnapshot);
-      expect(invoiceItem.quantity, saleItem.quantity);
-      expect(invoiceItem.unitPriceMinor, saleItem.unitPriceMinor);
-      expect(invoiceItem.discountMinor, saleItem.discountMinor);
-      expect(invoiceItem.taxMinor, saleItem.taxMinor);
-      expect(invoiceItem.lineTotalMinor, saleItem.lineTotalMinor);
-    });
+        // Persisted line snapshots == invoice items
+        expect(invoice.items.length, sale.items.length);
+        final invoiceItem = invoice.items.first;
+        final saleItem = sale.items.first;
+        expect(invoiceItem.productNameSnapshot, saleItem.productNameSnapshot);
+        expect(invoiceItem.variantTitleSnapshot, saleItem.variantTitleSnapshot);
+        expect(invoiceItem.skuSnapshot, saleItem.skuSnapshot);
+        expect(invoiceItem.quantity, saleItem.quantity);
+        expect(invoiceItem.unitPriceMinor, saleItem.unitPriceMinor);
+        expect(invoiceItem.discountMinor, saleItem.discountMinor);
+        expect(invoiceItem.taxMinor, saleItem.taxMinor);
+        expect(invoiceItem.lineTotalMinor, saleItem.lineTotalMinor);
+      },
+    );
 
-    test('Tax values from persisted sale: never recalculated in Flutter', () async {
-      // Set tax_minor to a specific historical snapshot value
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        subtotal: 1000.0,
-        discount: 0.0,
-        tax: 42.15,
-        total: 1042.15,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Twill Chino',
-            'sku_snapshot': 'TWL-001',
-            'quantity': 1,
-            'unit_price_minor': 100000,
-            'taxable_amount_minor': 100000,
-            'tax_minor': 4215,
-            'line_total_minor': 104215,
-          }
-        ],
-        payments: [
-          {'payment_method': 'cash', 'amount_minor': 104215}
-        ],
-      );
+    test(
+      'Tax values from persisted sale: never recalculated in Flutter',
+      () async {
+        // Set tax_minor to a specific historical snapshot value
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          subtotal: 1000.0,
+          discount: 0.0,
+          tax: 42.15,
+          total: 1042.15,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Twill Chino',
+              'sku_snapshot': 'TWL-001',
+              'quantity': 1,
+              'unit_price_minor': 100000,
+              'taxable_amount_minor': 100000,
+              'tax_minor': 4215,
+              'line_total_minor': 104215,
+            },
+          ],
+          payments: [
+            {'payment_method': 'cash', 'amount_minor': 104215},
+          ],
+        );
 
-      final invoice = (await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      ))!;
+        final invoice = (await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        ))!;
 
-      // Tax MUST come directly from snapshots, not computed by standard 5% or 18% GST formula
-      expect(invoice.taxMinor, 4215);
-      expect(invoice.items.first.taxMinor, 4215);
-      expect(invoice.formatCurrencyMinor(invoice.taxMinor), '₹42.15');
-    });
+        // Tax MUST come directly from snapshots, not computed by standard 5% or 18% GST formula
+        expect(invoice.taxMinor, 4215);
+        expect(invoice.items.first.taxMinor, 4215);
+        expect(invoice.formatCurrencyMinor(invoice.taxMinor), '₹42.15');
+      },
+    );
 
-    test('Business details: displays GSTIN only when gst_registered is true', () async {
-      SalesRepository.setLocalCommerceProfileForTesting(
-        testBusinessId,
-        isGstRegistered: true,
-        gstin: '29ABCDE1234F1Z5',
-      );
+    test(
+      'Business details: displays GSTIN only when gst_registered is true',
+      () async {
+        SalesRepository.setLocalCommerceProfileForTesting(
+          testBusinessId,
+          isGstRegistered: true,
+          gstin: '29ABCDE1234F1Z5',
+        );
 
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        subtotal: 1000.0,
-        discount: 0.0,
-        tax: 0.0,
-        total: 1000.0,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Sample Product',
-            'sku_snapshot': 'SMP-01',
-            'quantity': 1,
-            'unit_price_minor': 100000,
-            'taxable_amount_minor': 100000,
-            'line_total_minor': 100000,
-          }
-        ],
-        payments: [
-          {'payment_method': 'cash', 'amount_minor': 100000}
-        ],
-      );
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          subtotal: 1000.0,
+          discount: 0.0,
+          tax: 0.0,
+          total: 1000.0,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Sample Product',
+              'sku_snapshot': 'SMP-01',
+              'quantity': 1,
+              'unit_price_minor': 100000,
+              'taxable_amount_minor': 100000,
+              'line_total_minor': 100000,
+            },
+          ],
+          payments: [
+            {'payment_method': 'cash', 'amount_minor': 100000},
+          ],
+        );
 
-      final withGst = (await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      ))!;
+        final withGst = (await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        ))!;
 
-      expect(withGst.business.isGstRegistered, isTrue);
-      expect(withGst.business.gstin, '29ABCDE1234F1Z5');
+        expect(withGst.business.isGstRegistered, isTrue);
+        expect(withGst.business.gstin, '29ABCDE1234F1Z5');
 
-      // Now set gst_registered = false
-      SalesRepository.setLocalCommerceProfileForTesting(
-        testBusinessId,
-        isGstRegistered: false,
-        gstin: null,
-      );
+        // Now set gst_registered = false
+        SalesRepository.setLocalCommerceProfileForTesting(
+          testBusinessId,
+          isGstRegistered: false,
+          gstin: null,
+        );
 
-      final withoutGst = (await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      ))!;
+        final withoutGst = (await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        ))!;
 
-      expect(withoutGst.business.isGstRegistered, isFalse);
-      expect(withoutGst.business.gstin, isNull);
-    });
+        expect(withoutGst.business.isGstRegistered, isFalse);
+        expect(withoutGst.business.gstin, isNull);
+      },
+    );
 
-    test('Customer details: walk-in customer does not create fake customer record', () async {
-      final initialCustomers = await SalesRepository.instance.getCustomers(businessId: testBusinessId);
-      final initialCount = initialCustomers.length;
+    test(
+      'Customer details: walk-in customer does not create fake customer record',
+      () async {
+        final initialCustomers = await SalesRepository.instance.getCustomers(
+          businessId: testBusinessId,
+        );
+        final initialCount = initialCustomers.length;
 
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        customerId: null,
-        subtotal: 500.0,
-        discount: 0.0,
-        tax: 0.0,
-        total: 500.0,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Cap',
-            'sku_snapshot': 'CAP-01',
-            'quantity': 1,
-            'unit_price_minor': 50000,
-            'taxable_amount_minor': 50000,
-            'line_total_minor': 50000,
-          }
-        ],
-        payments: [
-          {'payment_method': 'cash', 'amount_minor': 50000}
-        ],
-      );
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          customerId: null,
+          subtotal: 500.0,
+          discount: 0.0,
+          tax: 0.0,
+          total: 500.0,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Cap',
+              'sku_snapshot': 'CAP-01',
+              'quantity': 1,
+              'unit_price_minor': 50000,
+              'taxable_amount_minor': 50000,
+              'line_total_minor': 50000,
+            },
+          ],
+          payments: [
+            {'payment_method': 'cash', 'amount_minor': 50000},
+          ],
+        );
 
-      final invoice = (await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      ))!;
+        final invoice = (await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        ))!;
 
-      expect(invoice.customer.isWalkIn, isTrue);
-      expect(invoice.customer.name, 'Walk-in Customer');
+        expect(invoice.customer.isWalkIn, isTrue);
+        expect(invoice.customer.name, 'Walk-in Customer');
 
-      final finalCustomers = await SalesRepository.instance.getCustomers(businessId: testBusinessId);
-      expect(finalCustomers.length, initialCount); // No fake customer inserted
-    });
+        final finalCustomers = await SalesRepository.instance.getCustomers(
+          businessId: testBusinessId,
+        );
+        expect(
+          finalCustomers.length,
+          initialCount,
+        ); // No fake customer inserted
+      },
+    );
 
     test('cross-business sale cannot be accessed', () async {
       final completeResult = await SalesRepository.instance.completeSale(
@@ -434,10 +459,10 @@ void main() {
             'unit_price_minor': 100000,
             'taxable_amount_minor': 100000,
             'line_total_minor': 100000,
-          }
+          },
         ],
         payments: [
-          {'payment_method': 'cash', 'amount_minor': 100000}
+          {'payment_method': 'cash', 'amount_minor': 100000},
         ],
       );
 
@@ -476,7 +501,7 @@ void main() {
             'taxable_amount_minor': 445500,
             'tax_minor': 0,
             'line_total_minor': 445500,
-          }
+          },
         ],
         payments: [
           {'payment_method': 'cash', 'amount_minor': 222800},
@@ -513,13 +538,17 @@ void main() {
     });
 
     test('PDF survives regeneration after simulated restart', () async {
-      final pdf1 = await InvoicePdfService.instance.generateInvoicePdf(testInvoice);
+      final pdf1 = await InvoicePdfService.instance.generateInvoicePdf(
+        testInvoice,
+      );
       // Re-load from repository snapshot
       final reloadedInvoice = (await SalesRepository.instance.loadInvoiceData(
         businessId: testBusinessId,
         saleId: testInvoice.sale.id,
       ))!;
-      final pdf2 = await InvoicePdfService.instance.generateInvoicePdf(reloadedInvoice);
+      final pdf2 = await InvoicePdfService.instance.generateInvoicePdf(
+        reloadedInvoice,
+      );
 
       expect(pdf1, isNotEmpty);
       expect(pdf2, isNotEmpty);
@@ -541,7 +570,9 @@ void main() {
       expect(message, contains('Please find your receipt attached.'));
 
       // Attached customer phone: +91 99866 45729
-      final normalized = InvoiceData.normalizePhone(testInvoice.customer.phone!);
+      final normalized = InvoiceData.normalizePhone(
+        testInvoice.customer.phone!,
+      );
       expect(normalized, '919986645729');
     });
 
@@ -563,161 +594,184 @@ void main() {
       expect(saleAfter!.status, 'completed');
     });
 
-    test('Sales history: reprint and re-download works from persisted sale', () async {
-      final allSales = await SalesRepository.instance.getSales(businessId: testBusinessId);
-      expect(allSales, isNotEmpty);
+    test(
+      'Sales history: reprint and re-download works from persisted sale',
+      () async {
+        final allSales = await SalesRepository.instance.getSales(
+          businessId: testBusinessId,
+        );
+        expect(allSales, isNotEmpty);
 
-      final historicalSale = allSales.first;
-      final historicalInvoice = await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: historicalSale.id,
-      );
+        final historicalSale = allSales.first;
+        final historicalInvoice = await SalesRepository.instance
+            .loadInvoiceData(
+              businessId: testBusinessId,
+              saleId: historicalSale.id,
+            );
 
-      expect(historicalInvoice, isNotNull);
-      final pdfBytes = await InvoicePdfService.instance.generateInvoicePdf(historicalInvoice!);
-      expect(pdfBytes, isNotEmpty);
-    });
+        expect(historicalInvoice, isNotNull);
+        final pdfBytes = await InvoicePdfService.instance.generateInvoicePdf(
+          historicalInvoice!,
+        );
+        expect(pdfBytes, isNotEmpty);
+      },
+    );
   });
 
   group('THREADSTOCK POST-SALE INVOICE — SaleCompleteModal UI Flow', () {
-    testWidgets('renders Sale Complete modal with correct total, badge, and breakdown', (tester) async {
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        customerId: testCustomer.id,
-        customerName: testCustomer.name,
-        subtotal: 4500.0,
-        discount: 45.0,
-        tax: 0.0,
-        total: 4455.0,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Product 2',
-            'variant_title_snapshot': 'Medium',
-            'sku_snapshot': 'PRD-002',
-            'quantity': 1,
-            'unit_price_minor': 450000,
-            'discount_minor': 4500,
-            'taxable_amount_minor': 445500,
-            'tax_minor': 0,
-            'line_total_minor': 445500,
-          }
-        ],
-        payments: [
-          {'payment_method': 'cash', 'amount_minor': 222800},
-          {'payment_method': 'upi', 'amount_minor': 222700},
-        ],
-      );
+    testWidgets(
+      'renders Sale Complete modal with correct total, badge, and breakdown',
+      (tester) async {
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          customerId: testCustomer.id,
+          customerName: testCustomer.name,
+          subtotal: 4500.0,
+          discount: 45.0,
+          tax: 0.0,
+          total: 4455.0,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Product 2',
+              'variant_title_snapshot': 'Medium',
+              'sku_snapshot': 'PRD-002',
+              'quantity': 1,
+              'unit_price_minor': 450000,
+              'discount_minor': 4500,
+              'taxable_amount_minor': 445500,
+              'tax_minor': 0,
+              'line_total_minor': 445500,
+            },
+          ],
+          payments: [
+            {'payment_method': 'cash', 'amount_minor': 222800},
+            {'payment_method': 'upi', 'amount_minor': 222700},
+          ],
+        );
 
-      final invoice = (await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      ))!;
+        final invoice = (await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        ))!;
 
-      bool newSaleStarted = false;
+        bool newSaleStarted = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SaleCompleteModal(
-              invoice: invoice,
-              onStartNewSale: () => newSaleStarted = true,
+        tester.view.physicalSize = const Size(1200, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SaleCompleteModal(
+                invoice: invoice,
+                onStartNewSale: () => newSaleStarted = true,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Check header
-      expect(find.text('Sale Completed'), findsOneWidget);
-      expect(find.text('Paid'), findsOneWidget);
-      expect(find.textContaining('Invoice / Receipt #TS-'), findsOneWidget);
-      expect(find.text('₹4,455'), findsWidgets);
+        // Check header
+        expect(find.text('Sale Completed'), findsOneWidget);
+        expect(find.text('Paid'), findsOneWidget);
+        expect(find.textContaining('Invoice / Receipt #TS-'), findsOneWidget);
+        expect(find.text('₹4,455'), findsWidgets);
 
-      // Check Business & Location
-      expect(find.text('LaunchGrid'), findsOneWidget);
-      expect(find.text('Stock location'), findsOneWidget);
-      expect(find.text('Sarah Khan'), findsOneWidget);
+        // Check Business & Location
+        expect(find.text('LaunchGrid'), findsOneWidget);
+        expect(find.text('Stock location'), findsOneWidget);
+        expect(find.text('Sarah Khan'), findsOneWidget);
 
-      // Check line item
-      expect(find.textContaining('Product 2 x1'), findsOneWidget);
+        // Check line item
+        expect(find.textContaining('Product 2 x1'), findsOneWidget);
 
-      // Check payments breakdown
-      expect(find.text('Cash'), findsOneWidget);
-      expect(find.text('₹2,228'), findsOneWidget);
-      expect(find.text('UPI'), findsOneWidget);
-      expect(find.text('₹2,227'), findsOneWidget);
+        // Check payments breakdown
+        expect(find.text('Cash'), findsOneWidget);
+        expect(find.text('₹2,228'), findsOneWidget);
+        expect(find.text('UPI'), findsOneWidget);
+        expect(find.text('₹2,227'), findsOneWidget);
 
-      // Check action buttons
-      expect(find.text('Print'), findsOneWidget);
-      expect(find.text('PDF'), findsOneWidget);
-      expect(find.text('WhatsApp'), findsOneWidget);
-      expect(find.text('Share'), findsOneWidget);
+        // Check action buttons
+        expect(find.text('Print'), findsOneWidget);
+        expect(find.text('PDF'), findsOneWidget);
+        expect(find.text('WhatsApp'), findsOneWidget);
+        expect(find.text('Share'), findsOneWidget);
 
-      // Check Start New Sale button
-      expect(find.text('Start New Sale'), findsOneWidget);
-      await tester.tap(find.text('Start New Sale'));
-      await tester.pumpAndSettle();
-      expect(newSaleStarted, isTrue);
-    });
+        // Check Start New Sale button
+        expect(find.text('Start New Sale'), findsOneWidget);
+        await tester.ensureVisible(find.text('Start New Sale'));
+        await tester.tap(find.text('Start New Sale'));
+        await tester.pumpAndSettle();
+        expect(newSaleStarted, isTrue);
+      },
+    );
 
-    testWidgets('Full invoice preview dialog renders item table, business and payments', (tester) async {
-      SalesRepository.setLocalCommerceProfileForTesting(
-        testBusinessId,
-        isGstRegistered: true,
-        gstin: '29ABCDE1234F1Z5',
-      );
+    testWidgets(
+      'Full invoice preview dialog renders item table, business and payments',
+      (tester) async {
+        SalesRepository.setLocalCommerceProfileForTesting(
+          testBusinessId,
+          isGstRegistered: true,
+          gstin: '29ABCDE1234F1Z5',
+        );
 
-      final completeResult = await SalesRepository.instance.completeSale(
-        businessId: testBusinessId,
-        locationId: testLocationId,
-        customerId: testCustomer.id,
-        customerName: testCustomer.name,
-        subtotal: 4500.0,
-        discount: 45.0,
-        tax: 0.0,
-        total: 4455.0,
-        currencyCode: 'INR',
-        items: [
-          {
-            'product_name_snapshot': 'Product 2',
-            'variant_title_snapshot': 'Default',
-            'sku_snapshot': 'PRD-002',
-            'quantity': 1,
-            'unit_price_minor': 450000,
-            'discount_minor': 4500,
-            'taxable_amount_minor': 445500,
-            'tax_minor': 0,
-            'line_total_minor': 445500,
-          }
-        ],
-        payments: [
-          {'payment_method': 'cash', 'amount_minor': 222800},
-          {'payment_method': 'upi', 'amount_minor': 222700},
-        ],
-      );
+        final completeResult = await SalesRepository.instance.completeSale(
+          businessId: testBusinessId,
+          locationId: testLocationId,
+          customerId: testCustomer.id,
+          customerName: testCustomer.name,
+          subtotal: 4500.0,
+          discount: 45.0,
+          tax: 0.0,
+          total: 4455.0,
+          currencyCode: 'INR',
+          items: [
+            {
+              'product_name_snapshot': 'Product 2',
+              'variant_title_snapshot': 'Default',
+              'sku_snapshot': 'PRD-002',
+              'quantity': 1,
+              'unit_price_minor': 450000,
+              'discount_minor': 4500,
+              'taxable_amount_minor': 445500,
+              'tax_minor': 0,
+              'line_total_minor': 445500,
+            },
+          ],
+          payments: [
+            {'payment_method': 'cash', 'amount_minor': 222800},
+            {'payment_method': 'upi', 'amount_minor': 222700},
+          ],
+        );
 
-      final invoice = (await SalesRepository.instance.loadInvoiceData(
-        businessId: testBusinessId,
-        saleId: completeResult.sale!.id,
-      ))!;
+        final invoice = (await SalesRepository.instance.loadInvoiceData(
+          businessId: testBusinessId,
+          saleId: completeResult.sale!.id,
+        ))!;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: FullInvoicePreviewDialog(invoice: invoice),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: FullInvoicePreviewDialog(invoice: invoice)),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('LaunchGrid'), findsOneWidget);
-      expect(find.text('GSTIN: 29ABCDE1234F1Z5'), findsOneWidget);
-      expect(find.text('Sarah Khan'), findsOneWidget);
-      expect(find.text('Product 2'), findsOneWidget);
-      expect(find.text('PRD-002'), findsOneWidget);
-      expect(find.text('Thank you for shopping with LaunchGrid.'), findsOneWidget);
-    });
+        expect(find.text('LaunchGrid'), findsOneWidget);
+        expect(find.text('GSTIN: 29ABCDE1234F1Z5'), findsOneWidget);
+        expect(find.text('Sarah Khan'), findsOneWidget);
+        expect(find.text('Product 2'), findsOneWidget);
+        expect(find.text('PRD-002'), findsOneWidget);
+        expect(
+          find.text('Thank you for shopping with LaunchGrid.'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

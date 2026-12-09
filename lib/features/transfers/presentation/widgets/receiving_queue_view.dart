@@ -1,27 +1,66 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/widgets/threadstock_hover_row.dart';
+import '../../data/transfers_repository.dart';
 
 class InboundShipmentItem {
   InboundShipmentItem({
-    required this.poNumber,
-    required this.supplierCode,
-    required this.supplierName,
-    required this.expectedDatePrimary,
-    required this.expectedDateSecondary,
+    required this.transferNumber,
+    String? poNumber,
+    String? supplierCode,
+    String? supplierName,
+    String? sourceLocationCode,
+    String? sourceLocationName,
+    this.sourceLocationId,
+    this.destinationLocationId,
+    this.destinationLocationName,
+    String? createdDate,
+    DateTime? createdAt,
+    String? expectedDatePrimary,
+    String? expectedDateSecondary,
     required this.itemsCount,
     required this.status,
-    required this.trackingId,
+    this.domainStatus,
+    String? trackingId,
     this.isSelected = false,
-  });
+    this.transferId,
+  })  : poNumber = poNumber ?? transferNumber,
+        supplierCode = supplierCode ?? sourceLocationCode ?? 'TRF',
+        supplierName = supplierName ?? sourceLocationName ?? 'Source',
+        sourceLocationCode = sourceLocationCode ?? supplierCode ?? 'TRF',
+        sourceLocationName = sourceLocationName ?? supplierName ?? 'Source',
+        createdDate = createdDate ?? (createdAt != null ? '' : '—'),
+        expectedDatePrimary = expectedDatePrimary ??
+            (createdDate != null && createdDate.isNotEmpty && createdDate != '—'
+                ? createdDate
+                : '—'),
+        expectedDateSecondary = expectedDateSecondary ?? '—',
+        trackingId = trackingId ?? '—',
+        createdAt = createdAt ??
+            (createdDate != null &&
+                    createdDate != '—' &&
+                    createdDate.isNotEmpty
+                ? DateTime.tryParse(createdDate)
+                : null);
 
+  final String? transferId;
+  final String? sourceLocationId;
+  final String? destinationLocationId;
   final String poNumber;
   final String supplierCode;
   final String supplierName;
+  final String transferNumber;
+  final String sourceLocationCode;
+  final String sourceLocationName;
+  final String? destinationLocationName;
+  final String createdDate;
+  final DateTime? createdAt;
   final String expectedDatePrimary;
   final String expectedDateSecondary;
   final String itemsCount;
   final String status;
+  final String? domainStatus;
   final String trackingId;
   bool isSelected;
 }
@@ -29,12 +68,32 @@ class InboundShipmentItem {
 class ReceivingQueueView extends StatefulWidget {
   const ReceivingQueueView({
     super.key,
+    this.shipments,
+    this.initialShipments,
+    this.destinationLocationId,
+    this.isLoading = false,
+    this.hasError = false,
+    this.errorMessage,
+    this.onRetry,
+    this.repository,
+    this.clock,
     this.onSelectPo,
+    this.onSelectTransfer,
     this.onLogReceipt,
     this.onDateRangeSelected,
   });
 
+  final List<InboundShipmentItem>? shipments;
+  final List<InboundShipmentItem>? initialShipments;
+  final String? destinationLocationId;
+  final bool isLoading;
+  final bool hasError;
+  final String? errorMessage;
+  final VoidCallback? onRetry;
+  final TransfersRepository? repository;
+  final DateTime Function()? clock;
   final ValueChanged<String>? onSelectPo;
+  final ValueChanged<String>? onSelectTransfer;
   final VoidCallback? onLogReceipt;
   final ValueChanged<String>? onDateRangeSelected;
 
@@ -43,18 +102,120 @@ class ReceivingQueueView extends StatefulWidget {
 }
 
 class _ReceivingQueueViewState extends State<ReceivingQueueView> {
-  int _selectedTab =
-      0; // 0: Expected Today, 1: In Transit, 2: Received This Week, 3: All Open POs
+  int _selectedTab = 0; // 0: All Inbound, 1: In Transit, 2: Pending, 3: Received
   final TextEditingController _searchController = TextEditingController();
   bool _selectAll = false;
-  String _selectedDateRange = 'Feb 01, 2027 – Feb 28, 2027';
+  late String _selectedDateRange;
+  DateTime? _startDate;
+  DateTime? _endDate;
 
-  late final List<InboundShipmentItem> _shipments;
+  List<InboundShipmentItem> _shipments = [];
+
+  bool get _isLoadingEffective => widget.isLoading;
+  bool get _hasErrorEffective => widget.hasError;
+  String? get _errorMessageEffective => widget.errorMessage;
+  VoidCallback? get _onRetryEffective => widget.onRetry;
+
+  DateTime get _now => widget.clock != null ? widget.clock!() : DateTime.now();
+
+  static const _monthNames = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  ];
+
+  static const _monthFullNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  int _daysInMonth(int year, int month) {
+    return DateTime.utc(year, month + 1, 0).day;
+  }
+
+  String _formatMonthRange(DateTime d) {
+    final m = _monthNames[d.month - 1];
+    final lastDay = _daysInMonth(d.year, d.month);
+    return '$m 01, ${d.year} – $m $lastDay, ${d.year}';
+  }
+
+  String _formatShort(DateTime d) {
+    final m = _monthNames[d.month - 1];
+    final day = d.day.toString().padLeft(2, '0');
+    return '$m $day, ${d.year}';
+  }
+
+  List<InboundShipmentItem> get _destinationFilteredShipments {
+    final destId = widget.destinationLocationId;
+    if (destId == null || destId.isEmpty) {
+      return _shipments;
+    }
+    return _shipments.where((item) {
+      if (item.destinationLocationId != null &&
+          item.destinationLocationId!.isNotEmpty) {
+        return item.destinationLocationId == destId;
+      }
+      return false;
+    }).toList();
+  }
+
+  List<InboundShipmentItem> get _dateFilteredShipments {
+    return _destinationFilteredShipments.where((item) {
+      if (_startDate != null && _endDate != null) {
+        if (item.createdAt == null) {
+          // Unknown/missing dates are excluded from specific date range intervals
+          return false;
+        }
+        final itemCreated =
+            item.createdAt!.isUtc ? item.createdAt! : item.createdAt!.toUtc();
+        // Half-open interval [startUtc, endUtc)
+        if (itemCreated.isBefore(_startDate!) ||
+            !itemCreated.isBefore(_endDate!)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+  }
+
+  int get _inTransitCount => _dateFilteredShipments
+      .where((s) => s.status == 'In Transit' || s.domainStatus == 'in_transit')
+      .length;
+  int get _pendingCount => _dateFilteredShipments
+      .where((s) => s.status == 'Pending' || s.domainStatus == 'pending')
+      .length;
+  int get _receivedCount => _dateFilteredShipments
+      .where((s) =>
+          s.status == 'Received' ||
+          s.status == 'Completed' ||
+          s.domainStatus == 'received' ||
+          s.domainStatus == 'completed' ||
+          s.status == 'Partial Receipt')
+      .length;
 
   @override
   void initState() {
     super.initState();
-    _shipments = [];
+    final now = _now;
+    final nowUtc = now.isUtc ? now : now.toUtc();
+    _selectedDateRange = _formatMonthRange(nowUtc);
+    // UTC Half-open interval: [startOfMonthUtc, startOfNextMonthUtc)
+    _startDate = DateTime.utc(nowUtc.year, nowUtc.month, 1);
+    _endDate = DateTime.utc(nowUtc.year, nowUtc.month + 1, 1);
+
+    final supplied = widget.shipments ?? widget.initialShipments;
+    _shipments = List<InboundShipmentItem>.from(supplied ?? []);
+  }
+
+  @override
+  void didUpdateWidget(ReceivingQueueView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final supplied = widget.shipments ?? widget.initialShipments;
+    final oldSupplied = oldWidget.shipments ?? oldWidget.initialShipments;
+    if (supplied != oldSupplied) {
+      setState(() {
+        _shipments = List<InboundShipmentItem>.from(supplied ?? []);
+      });
+    }
   }
 
   @override
@@ -65,19 +226,31 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
 
   List<InboundShipmentItem> get _filteredShipments {
     final query = _searchController.text.trim().toLowerCase();
-    return _shipments.where((item) {
-      if (_selectedTab == 0 && item.status != 'Expected Today') return false;
-      if (_selectedTab == 1 && item.status != 'In Transit') return false;
-      if (_selectedTab == 2 &&
-          item.status != 'Received' &&
-          item.status != 'Partial Receipt')
+    return _dateFilteredShipments.where((item) {
+      if (_selectedTab == 1 &&
+          item.status != 'In Transit' &&
+          item.domainStatus != 'in_transit') {
         return false;
+      }
+      if (_selectedTab == 2 &&
+          item.status != 'Pending' &&
+          item.domainStatus != 'pending') {
+        return false;
+      }
+      if (_selectedTab == 3 &&
+          item.status != 'Received' &&
+          item.status != 'Completed' &&
+          item.domainStatus != 'received' &&
+          item.domainStatus != 'completed' &&
+          item.status != 'Partial Receipt') {
+        return false;
+      }
 
       if (query.isNotEmpty) {
-        final matches =
-            item.poNumber.toLowerCase().contains(query) ||
-            item.supplierName.toLowerCase().contains(query) ||
-            item.trackingId.toLowerCase().contains(query) ||
+        final matches = item.transferNumber.toLowerCase().contains(query) ||
+            item.sourceLocationName.toLowerCase().contains(query) ||
+            (item.destinationLocationName?.toLowerCase().contains(query) ??
+                false) ||
             item.status.toLowerCase().contains(query);
         if (!matches) return false;
       }
@@ -95,6 +268,12 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
   }
 
   void _showDatePickerModal() {
+    final now = _now;
+    final nowUtc = now.isUtc ? now : now.toUtc();
+    final currMonth = _formatMonthRange(nowUtc);
+    final last30Start = nowUtc.subtract(const Duration(days: 30));
+    final last30Range = '${_formatShort(last30Start)} – ${_formatShort(nowUtc)}';
+
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -107,41 +286,70 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              title: const Text('February 2027 (Current Month)'),
-              subtitle: const Text('Feb 01, 2027 – Feb 28, 2027'),
-              leading: const Icon(
-                Icons.calendar_month,
-                color: Color(0xFFB45309),
+            Material(
+              color: Colors.transparent,
+              child: ListTile(
+                title: Text(
+                  '${_monthFullNames[nowUtc.month - 1]} ${nowUtc.year} (Current Month)',
+                ),
+                subtitle: Text(currMonth),
+                leading: const Icon(
+                  Icons.calendar_month,
+                  color: Color(0xFFB45309),
+                ),
+                onTap: () {
+                  setState(() {
+                    _selectedDateRange = currMonth;
+                    _startDate = DateTime.utc(nowUtc.year, nowUtc.month, 1);
+                    _endDate = DateTime.utc(nowUtc.year, nowUtc.month + 1, 1);
+                  });
+                  widget.onDateRangeSelected?.call(currMonth);
+                  Navigator.of(ctx).pop();
+                },
               ),
-              onTap: () {
-                setState(
-                  () => _selectedDateRange = 'Feb 01, 2027 – Feb 28, 2027',
-                );
-                Navigator.of(ctx).pop();
-              },
             ),
-            ListTile(
-              title: const Text('Next 14 Days'),
-              subtitle: const Text('Feb 15, 2027 – Mar 01, 2027'),
-              leading: const Icon(Icons.date_range, color: Color(0xFF64748B)),
-              onTap: () {
-                setState(
-                  () => _selectedDateRange = 'Feb 15, 2027 – Mar 01, 2027',
-                );
-                Navigator.of(ctx).pop();
-              },
+            Material(
+              color: Colors.transparent,
+              child: ListTile(
+                title: const Text('Last 30 Days'),
+                subtitle: Text(last30Range),
+                leading: const Icon(Icons.date_range, color: Color(0xFF64748B)),
+                onTap: () {
+                  setState(() {
+                    _selectedDateRange = last30Range;
+                    _startDate = DateTime.utc(
+                      last30Start.year,
+                      last30Start.month,
+                      last30Start.day,
+                    );
+                    _endDate = DateTime.utc(
+                      nowUtc.year,
+                      nowUtc.month,
+                      nowUtc.day,
+                    ).add(const Duration(days: 1));
+                  });
+                  widget.onDateRangeSelected?.call(last30Range);
+                  Navigator.of(ctx).pop();
+                },
+              ),
             ),
-            ListTile(
-              title: const Text('Q1 2027'),
-              subtitle: const Text('Jan 01, 2027 – Mar 31, 2027'),
-              leading: const Icon(Icons.timelapse, color: Color(0xFF64748B)),
-              onTap: () {
-                setState(
-                  () => _selectedDateRange = 'Jan 01, 2027 – Mar 31, 2027',
-                );
-                Navigator.of(ctx).pop();
-              },
+            Material(
+              color: Colors.transparent,
+              child: ListTile(
+                title: const Text('All Inbound Dates'),
+                subtitle: const Text('Show all records regardless of date'),
+                leading:
+                    const Icon(Icons.all_inclusive, color: Color(0xFF64748B)),
+                onTap: () {
+                  setState(() {
+                    _selectedDateRange = 'All Inbound Dates';
+                    _startDate = null;
+                    _endDate = null;
+                  });
+                  widget.onDateRangeSelected?.call('All Inbound Dates');
+                  Navigator.of(ctx).pop();
+                },
+              ),
             ),
           ],
         ),
@@ -326,6 +534,7 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
           children: [
             // Date Picker Dropdown Pill
             InkWell(
+              key: const ValueKey('queue_date_filter_btn'),
               onTap: _showDatePickerModal,
               borderRadius: BorderRadius.circular(8),
               child: Container(
@@ -369,9 +578,10 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
 
             // + Log Receipt Primary Button
             ElevatedButton.icon(
-              onPressed:
-                  widget.onLogReceipt ??
-                  () => widget.onSelectPo?.call('PO-0847'),
+              onPressed: widget.onLogReceipt ??
+                  (widget.onSelectTransfer != null
+                      ? null
+                      : () => widget.onSelectPo?.call('PO-0847')),
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('Log Receipt'),
               style: ElevatedButton.styleFrom(
@@ -401,24 +611,24 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
   Widget _buildMetricsRow() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 720;
+        final isCompact = constraints.maxWidth < 900;
         final card1 = _buildMetricCard(
-          icon: Icons.local_shipping_outlined,
-          iconBg: const Color(0xFFFBF4EB),
-          iconColor: const Color(0xFF92400E),
+          icon: Icons.schedule_outlined,
+          iconBg: const Color(0xFFF1F5F9),
+          iconColor: const Color(0xFF64748B),
           label: 'Expected Today',
-          value: '3 Shipments',
-          badgeText: 'Awaiting Arrival',
-          badgeBg: const Color(0xFFFEF3C7),
-          badgeColor: const Color(0xFFB45309),
+          value: 'Unavailable',
+          badgeText: 'Not tracked for transfers',
+          badgeBg: const Color(0xFFF1F5F9),
+          badgeColor: const Color(0xFF64748B),
         );
         final card2 = _buildMetricCard(
-          icon: Icons.inventory_2_outlined,
-          iconBg: const Color(0xFFFBF4EB),
-          iconColor: const Color(0xFF92400E),
+          icon: Icons.local_shipping_outlined,
+          iconBg: const Color(0xFFEFF6FF),
+          iconColor: const Color(0xFF2563EB),
           label: 'In Transit',
-          value: '8 Shipments',
-          badgeText: 'Trackable',
+          value: _inTransitCount == 1 ? '1 Transfer' : '$_inTransitCount Transfers',
+          badgeText: 'Awaiting Arrival',
           badgeBg: const Color(0xFFEFF6FF),
           badgeColor: const Color(0xFF2563EB),
         );
@@ -426,21 +636,21 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
           icon: Icons.check_circle_outline_rounded,
           iconBg: const Color(0xFFDCFCE7),
           iconColor: const Color(0xFF16A34A),
-          label: 'Received This Week',
-          value: '12 Shipments',
+          label: 'Received',
+          value: _receivedCount == 1 ? '1 Transfer' : '$_receivedCount Transfers',
           badgeText: 'Completed',
           badgeBg: const Color(0xFFDCFCE7),
           badgeColor: const Color(0xFF15803D),
         );
         final card4 = _buildMetricCard(
-          icon: Icons.warning_amber_rounded,
+          icon: Icons.pending_actions_outlined,
           iconBg: const Color(0xFFFEF3C7),
           iconColor: const Color(0xFFD97706),
-          label: 'Partial / Issues',
-          value: '1 Shipment',
-          badgeText: 'Requires Review',
-          badgeBg: const Color(0xFFFEE2E2),
-          badgeColor: const Color(0xFFDC2626),
+          label: 'Pending Dispatch',
+          value: _pendingCount == 1 ? '1 Transfer' : '$_pendingCount Transfers',
+          badgeText: _pendingCount > 0 ? 'Requires Action' : 'All Dispatched',
+          badgeBg: const Color(0xFFFFFBEB),
+          badgeColor: const Color(0xFFB45309),
         );
 
         if (isCompact) {
@@ -565,8 +775,10 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Title + Search + Filter
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 10,
           children: [
             Text(
               'Inbound Inventory Queue',
@@ -598,6 +810,7 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
+                          key: const ValueKey('queue_search_input'),
                           controller: _searchController,
                           style: GoogleFonts.inter(fontSize: 13),
                           decoration: const InputDecoration(
@@ -655,16 +868,35 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
         const SizedBox(height: 14),
 
         // Filter Tabs
-        Row(
-          children: [
-            _buildFilterPill(label: 'Expected Today', count: 3, index: 0),
-            const SizedBox(width: 10),
-            _buildFilterPill(label: 'In Transit', count: 8, index: 1),
-            const SizedBox(width: 10),
-            _buildFilterPill(label: 'Received This Week', count: 12, index: 2),
-            const SizedBox(width: 10),
-            _buildFilterPill(label: 'All Open POs', count: 24, index: 3),
-          ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _buildFilterPill(
+                label: 'All Inbound',
+                count: _dateFilteredShipments.length,
+                index: 0,
+              ),
+              const SizedBox(width: 10),
+              _buildFilterPill(
+                label: 'In Transit',
+                count: _inTransitCount,
+                index: 1,
+              ),
+              const SizedBox(width: 10),
+              _buildFilterPill(
+                label: 'Pending',
+                count: _pendingCount,
+                index: 2,
+              ),
+              const SizedBox(width: 10),
+              _buildFilterPill(
+                label: 'Received',
+                count: _receivedCount,
+                index: 3,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
 
@@ -700,7 +932,7 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
                     Expanded(
                       flex: 3,
                       child: Text(
-                        'PO NUMBER',
+                        'TRANSFER NUMBER',
                         style: GoogleFonts.inter(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -711,7 +943,7 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
                     Expanded(
                       flex: 4,
                       child: Text(
-                        'SUPPLIER',
+                        'SOURCE LOCATION',
                         style: GoogleFonts.inter(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -723,12 +955,15 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
                       flex: 4,
                       child: Row(
                         children: [
-                          Text(
-                            'EXPECTED DATE & TIME',
-                            style: GoogleFonts.inter(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF6B7280),
+                          Flexible(
+                            child: Text(
+                              'DATE CREATED',
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF6B7280),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -791,7 +1026,91 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
               const Divider(height: 1, color: Color(0xFFF1F5F9)),
 
               // Rows
-              if (_filteredShipments.isEmpty)
+              if (_isLoadingEffective)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
+                  alignment: Alignment.center,
+                  child: Column(
+                    children: [
+                      const SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Color(0xFFBA8A55),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Loading inbound transfers...',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (_hasErrorEffective)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
+                  alignment: Alignment.center,
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        size: 36,
+                        color: Color(0xFFDC2626),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Failed to load receiving queue',
+                        style: GoogleFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _errorMessageEffective ??
+                            'An error occurred while retrieving inbound transfers.',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        key: const ValueKey('receiving_queue_retry_btn'),
+                        onPressed: _onRetryEffective,
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: Text(
+                          'Retry',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E1C1A),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (_filteredShipments.isEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 40),
                   alignment: Alignment.center,
@@ -813,7 +1132,7 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Confirmed POs and in-transit transfers will appear here for receiving inspection.',
+                        'Confirmed and in-transit stock transfers will appear here for receiving inspection.',
                         style: GoogleFonts.inter(
                           fontSize: 12,
                           color: const Color(0xFF94A3B8),
@@ -867,202 +1186,264 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
   }
 
   Widget _buildQueueRow(InboundShipmentItem item) {
-    return InkWell(
-      onTap: () => widget.onSelectPo?.call(item.poNumber),
-      hoverColor: const Color(0xFFF8FAFC),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        child: Row(
-          children: [
-            // Checkbox
-            SizedBox(
-              width: 28,
-              child: Checkbox(
-                value: item.isSelected,
-                onChanged: (val) {
-                  setState(() {
-                    item.isSelected = val ?? false;
-                    _selectAll = _shipments.every((s) => s.isSelected);
-                  });
-                },
-                activeColor: const Color(0xFFD97706),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
+    return ThreadStockHoverRow(
+      isSelected: item.isSelected,
+      onTap: () {
+        if (widget.onSelectTransfer != null) {
+          final tid = item.transferId?.trim();
+          if (tid == null ||
+              tid.isEmpty ||
+              !RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(tid)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Cannot open receiving: transfer is missing a valid transfer UUID.',
                 ),
+                backgroundColor: Color(0xFFDC2626),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+            return;
+          }
+          widget.onSelectTransfer!(tid);
+        } else if (widget.onSelectPo != null) {
+          widget.onSelectPo!(item.poNumber);
+        }
+      },
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      child: Row(
+        children: [
+          // Checkbox
+          SizedBox(
+            width: 28,
+            child: Checkbox(
+              value: item.isSelected,
+              onChanged: (val) {
+                setState(() {
+                  item.isSelected = val ?? false;
+                  _selectAll = _shipments.every((s) => s.isSelected);
+                });
+              },
+              activeColor: const Color(0xFFD97706),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
               ),
             ),
-            const SizedBox(width: 12),
+          ),
+          const SizedBox(width: 12),
 
-            // PO Number
-            Expanded(
-              flex: 3,
-              child: Text(
-                item.poNumber,
-                style: GoogleFonts.inter(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF111827),
-                ),
+          // Transfer Number
+          Expanded(
+            flex: 3,
+            child: Text(
+              item.transferNumber,
+              style: GoogleFonts.inter(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF111827),
               ),
             ),
+          ),
 
-            // Supplier
-            Expanded(
-              flex: 4,
-              child: Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFFBF4EB),
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      item.supplierCode,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF92400E),
-                      ),
-                    ),
+          // Source Location / Supplier
+          Expanded(
+            flex: 4,
+            child: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFBF4EB),
+                    shape: BoxShape.circle,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      item.supplierName,
-                      style: GoogleFonts.inter(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF1F2937),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Expected Date & Time
-            Expanded(
-              flex: 4,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    item.expectedDatePrimary,
+                  alignment: Alignment.center,
+                  child: Text(
+                    item.sourceLocationCode.isNotEmpty
+                        ? item.sourceLocationCode
+                        : item.supplierCode,
                     style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF111827),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF92400E),
                     ),
                   ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    item.sourceLocationName.isNotEmpty
+                        ? item.sourceLocationName
+                        : item.supplierName,
+                    style: GoogleFonts.inter(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF1F2937),
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Date Created
+          Expanded(
+            flex: 4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  item.createdDate.isNotEmpty && item.createdDate != '—'
+                      ? item.createdDate
+                      : (item.createdAt != null
+                          ? _formatShort(item.createdAt!)
+                          : '—'),
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF111827),
+                  ),
+                ),
+                if (item.destinationLocationName != null &&
+                    item.destinationLocationName!.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
-                    item.expectedDateSecondary,
+                    'To: ${item.destinationLocationName}',
                     style: GoogleFonts.inter(
                       fontSize: 11.5,
                       color: const Color(0xFF6B7280),
                     ),
                   ),
                 ],
+              ],
+            ),
+          ),
+
+          // Items Count
+          Expanded(
+            flex: 3,
+            child: Text(
+              item.itemsCount,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF374151),
               ),
             ),
+          ),
 
-            // Items Count
-            Expanded(
-              flex: 3,
-              child: Text(
-                item.itemsCount,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF374151),
+          // Status Pill
+          Expanded(
+            flex: 3,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _buildStatusPill(item.status),
+            ),
+          ),
+
+          // Tracking ID
+          Expanded(
+            flex: 3,
+            child: Text(
+              item.trackingId,
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                color: const Color(0xFF4B5563),
+              ),
+            ),
+          ),
+
+          // Actions Menu (...)
+          SizedBox(
+            width: 40,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: PopupMenuButton<String>(
+                icon: const Icon(
+                  Icons.more_horiz_rounded,
+                  color: Color(0xFF6B7280),
+                  size: 20,
                 ),
-              ),
-            ),
-
-            // Status Pill
-            Expanded(
-              flex: 3,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _buildStatusPill(item.status),
-              ),
-            ),
-
-            // Tracking ID
-            Expanded(
-              flex: 3,
-              child: Text(
-                item.trackingId,
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  color: const Color(0xFF4B5563),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
                 ),
-              ),
-            ),
-
-            // Actions Menu (...)
-            SizedBox(
-              width: 40,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: PopupMenuButton<String>(
-                  icon: const Icon(
-                    Icons.more_horiz_rounded,
-                    color: Color(0xFF6B7280),
-                    size: 20,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  color: Colors.white,
-                  onSelected: (val) {
-                    if (val == 'receive') {
-                      widget.onSelectPo?.call(item.poNumber);
-                    } else if (val == 'track') {
+                color: Colors.white,
+                onSelected: (val) {
+                  if (val == 'receive') {
+                    if (widget.onSelectTransfer != null) {
+                      final tid = item.transferId?.trim();
+                      if (tid == null ||
+                          tid.isEmpty ||
+                          !RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(tid)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Cannot open receiving: transfer is missing a valid transfer UUID.',
+                            ),
+                            backgroundColor: Color(0xFFDC2626),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        return;
+                      }
+                      widget.onSelectTransfer!(tid);
+                    } else if (widget.onSelectPo != null) {
+                      widget.onSelectPo!(item.poNumber);
+                    }
+                  } else if (val == 'track') {
+                    final tracking = item.trackingId.trim();
+                    if (tracking == '—' || tracking.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'No external carrier tracking number assigned for this stock transfer.',
+                          ),
+                          backgroundColor: Color(0xFF4B5563),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    } else {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            'Tracking ${item.trackingId} via Freight Carrier API...',
+                            'Tracking $tracking via Freight Carrier API...',
                           ),
                           backgroundColor: const Color(0xFF181513),
                           behavior: SnackBarBehavior.floating,
                         ),
                       );
                     }
-                  },
-                  itemBuilder: (ctx) => [
-                    PopupMenuItem(
-                      value: 'receive',
-                      child: Text(
-                        'Process Receipt',
-                        style: GoogleFonts.inter(fontSize: 13),
-                      ),
+                  }
+                },
+                itemBuilder: (ctx) => [
+                  PopupMenuItem(
+                    value: 'receive',
+                    child: Text(
+                      'Process Receipt',
+                      style: GoogleFonts.inter(fontSize: 13),
                     ),
-                    PopupMenuItem(
-                      value: 'track',
-                      child: Text(
-                        'Track Carrier Live',
-                        style: GoogleFonts.inter(fontSize: 13),
-                      ),
+                  ),
+                  PopupMenuItem(
+                    value: 'track',
+                    child: Text(
+                      'Track Carrier Live',
+                      style: GoogleFonts.inter(fontSize: 13),
                     ),
-                    PopupMenuItem(
-                      value: 'packing_list',
-                      child: Text(
-                        'View Packing Manifest',
-                        style: GoogleFonts.inter(fontSize: 13),
-                      ),
+                  ),
+                  PopupMenuItem(
+                    value: 'packing_list',
+                    child: Text(
+                      'View Packing Manifest',
+                      style: GoogleFonts.inter(fontSize: 13),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1085,12 +1466,16 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
               color: Color(0xFFB45309),
             ),
             const SizedBox(width: 5),
-            Text(
-              'Expected Today',
-              style: GoogleFonts.inter(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFFB45309),
+            Flexible(
+              child: Text(
+                'Expected Today',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFFB45309),
+                ),
               ),
             ),
           ],
@@ -1115,12 +1500,16 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
               color: Color(0xFF2563EB),
             ),
             const SizedBox(width: 5),
-            Text(
-              'In Transit',
-              style: GoogleFonts.inter(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF2563EB),
+            Flexible(
+              child: Text(
+                'In Transit',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF2563EB),
+                ),
               ),
             ),
           ],
@@ -1130,7 +1519,7 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
 
     if (status == 'Received') {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: const Color(0xFFDCFCE7),
           borderRadius: BorderRadius.circular(16),
@@ -1145,12 +1534,16 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
               color: Color(0xFF16A34A),
             ),
             const SizedBox(width: 5),
-            Text(
-              'Received',
-              style: GoogleFonts.inter(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF15803D),
+            Flexible(
+              child: Text(
+                'Received',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF15803D),
+                ),
               ),
             ),
           ],
@@ -1160,7 +1553,7 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
 
     // Partial Receipt
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: const Color(0xFFFEE2E2),
         borderRadius: BorderRadius.circular(16),
@@ -1175,12 +1568,16 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
             color: Color(0xFFDC2626),
           ),
           const SizedBox(width: 5),
-          Text(
-            'Partial Receipt',
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFFDC2626),
+          Flexible(
+            child: Text(
+              'Partial Receipt',
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: GoogleFonts.inter(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFFDC2626),
+              ),
             ),
           ),
         ],
@@ -1205,38 +1602,43 @@ class _ReceivingQueueViewState extends State<ReceivingQueueView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.auto_awesome,
-                    color: Color(0xFFD97706),
-                    size: 22,
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'AI Receiving Insights',
-                        style: GoogleFonts.inter(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF92400E),
-                        ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome,
+                      color: Color(0xFFD97706),
+                      size: 22,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'AI Receiving Insights',
+                            style: GoogleFonts.inter(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF92400E),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Get intelligent recommendations to process receipts faster and accurately.',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              color: const Color(0xFF6B7280),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Get intelligent recommendations to process receipts faster and accurately.',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF6B7280),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               OutlinedButton.icon(
                 onPressed: _showAiInsightsModal,
                 icon: const Icon(Icons.open_in_new_rounded, size: 14),

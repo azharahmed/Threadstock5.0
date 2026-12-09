@@ -20,6 +20,7 @@ class CategoryRepository {
   // In-memory local fallback store by businessId (for offline / unauthenticated preview / tests)
   static final Map<String, List<ProductCategory>>
   _localFallbackCategoriesByBusiness = {};
+  static int _categoryCounter = 0;
 
   /// Resolves the active business ID for the current authenticated user or returns fallback.
   Future<String?> resolveCurrentBusinessId() async {
@@ -155,7 +156,7 @@ class CategoryRepository {
 
     // Fallback when Supabase is not logged in / testing
     final newCategory = ProductCategory(
-      id: 'cat_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'cat_${DateTime.now().microsecondsSinceEpoch}_${++_categoryCounter}',
       businessId: resolvedBusinessId,
       name: trimmedName,
       parentCategoryId: parentCategoryId,
@@ -171,8 +172,113 @@ class CategoryRepository {
     return newCategory;
   }
 
+  /// Updates an existing category name.
+  Future<ProductCategory> updateCategory({
+    required String id,
+    required String name,
+    String? businessId,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('Enter a category name.');
+    }
+
+    final resolvedBusinessId =
+        businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
+
+    // Verify duplicate within same business
+    final currentCategories = await getCategories(
+      businessId: resolvedBusinessId,
+    );
+    if (currentCategories.any(
+      (c) =>
+          c.id != id &&
+          c.name.trim().toLowerCase() == trimmedName.toLowerCase(),
+    )) {
+      throw StateError('A category with this name already exists.');
+    }
+
+    final sb = _resolvedClient;
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        final updated = await sb
+            .from('categories')
+            .update({
+              'name': trimmedName,
+              'updated_at': DateTime.now().toIso8601String(),
+            })
+            .eq('id', id)
+            .select()
+            .single();
+
+        final cat = ProductCategory.fromJson(updated);
+        final list = _localFallbackCategoriesByBusiness.putIfAbsent(
+          resolvedBusinessId,
+          () => [],
+        );
+        list.removeWhere((c) => c.id == cat.id);
+        list.add(cat);
+        list.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
+        return cat;
+      } catch (e) {
+        debugPrint('Supabase update category error: $e');
+        rethrow;
+      }
+    }
+
+    // Fallback when Supabase is not logged in / testing
+    final list = _localFallbackCategoriesByBusiness.putIfAbsent(
+      resolvedBusinessId,
+      () => [],
+    );
+    final idx = list.indexWhere((c) => c.id == id);
+    final oldCat = idx >= 0 ? list[idx] : null;
+    final updatedCat = ProductCategory(
+      id: id,
+      businessId: resolvedBusinessId,
+      name: trimmedName,
+      parentCategoryId: oldCat?.parentCategoryId,
+      createdAt: oldCat?.createdAt ?? DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+    if (idx >= 0) {
+      list[idx] = updatedCat;
+    } else {
+      list.add(updatedCat);
+    }
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return updatedCat;
+  }
+
+  /// Deletes a category by id.
+  Future<void> deleteCategory({
+    required String id,
+    String? businessId,
+  }) async {
+    final resolvedBusinessId =
+        businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
+
+    final sb = _resolvedClient;
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        await sb.from('categories').delete().eq('id', id);
+      } catch (e) {
+        debugPrint('Supabase delete category error: $e');
+        rethrow;
+      }
+    }
+
+    final list = _localFallbackCategoriesByBusiness[resolvedBusinessId];
+    if (list != null) {
+      list.removeWhere((c) => c.id == id);
+    }
+  }
+
   @visibleForTesting
   static void clearLocalState() {
     _localFallbackCategoriesByBusiness.clear();
+    _categoryCounter = 0;
   }
 }

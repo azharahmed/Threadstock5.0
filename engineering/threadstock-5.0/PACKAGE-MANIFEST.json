@@ -1,0 +1,177 @@
+{
+  "project": "ThreadStock 5.0",
+  "version": "1.0",
+  "intended_use": "Review and merge into an existing repository after audit",
+  "files": [
+    {
+      "path": ".agents/skills/threadstock-ai/SKILL.md",
+      "sha256": "301ec6108eb44cb0271e038e2ee549ff91a5a44e5ff354b3e48c1df76126b097",
+      "bytes": 1862
+    },
+    {
+      "path": ".agents/skills/threadstock-database/SKILL.md",
+      "sha256": "6fe21e9c06d1ba5551d092951911e09d4d8393a8ed8305198d1e06b6eff90030",
+      "bytes": 2003
+    },
+    {
+      "path": ".agents/skills/threadstock-discovery/SKILL.md",
+      "sha256": "a584edcf0ee211c507bb9961d3c5009329cb880f36c32fa4ff5ada34dbf5d544",
+      "bytes": 1764
+    },
+    {
+      "path": ".agents/skills/threadstock-feature-delivery/SKILL.md",
+      "sha256": "7a8e940847cfc555181ed3ec31ca9b49bcafd763828563bf5c84b852e39dcdbb",
+      "bytes": 1923
+    },
+    {
+      "path": ".agents/skills/threadstock-quality/SKILL.md",
+      "sha256": "8c33a4fbcebb09777e8a81e8e762da2e304b1a1f40d7b46739cae36ed2776db8",
+      "bytes": 1650
+    },
+    {
+      "path": ".agents/skills/threadstock-security/SKILL.md",
+      "sha256": "21743a1561829f59bc2c9d853fcccf97d8ba62ccbb24b366dc8ec093bf9eaf85",
+      "bytes": 1721
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "8ce0ed3a7bc7ca5bc7e5674d14f86ad28476ed637e6022e37729410d48dad59a",
+      "bytes": 4939
+    },
+    {
+      "path": "ENGINEERING-103-POINT-CHECKLIST.md",
+      "sha256": "c7a7fd22984a0bd05115e159ceeadaf28f902eee1b7e1b95150d0d88e44ba3f6",
+      "bytes": 7945
+    },
+    {
+      "path": "MASTER_BLUEPRINT.md",
+      "sha256": "df5aad8e48a61774931ce0bfd5b18c248dfdf8b807697136a8dc64642f1402a3",
+      "bytes": 15443
+    },
+    {
+      "path": "PROJECT-DECISIONS.md",
+      "sha256": "48b8821117d598c08fb54820a8b2b78639641a4fc75b743b18e66e5e13f1396a",
+      "bytes": 1860
+    },
+    {
+      "path": "README.md",
+      "sha256": "3431832274b05549d075fa3637dca5726bb09d4c6f4dc64b236cf1da554e5478",
+      "bytes": 3199
+    },
+    {
+      "path": "START-HERE-FOR-CODEX.md",
+      "sha256": "8da045d9809c424a57e2d3067d7e0f9503350ee4e22654511dbc52e51603c191",
+      "bytes": 1895
+    },
+    {
+      "path": "ThreadStock_5.0_Master_Document.docx",
+      "sha256": "65b2d91b21eebd0a1dc0e4883375c43b87289ea11a5484194a5871695232ff4c",
+      "bytes": 50804
+    },
+    {
+      "path": "agent.md",
+      "sha256": "44893a9123833c1d33bffc45986e47e4076c81df1b4bf3f3f8e9b2439ff32900",
+      "bytes": 986
+    },
+    {
+      "path": "docs/01-PRODUCT-SCOPE.md",
+      "sha256": "6f27e7fcbf61c4189043cede5b0b74e4151c05e32495b90ca60395309b0a7249",
+      "bytes": 4361
+    },
+    {
+      "path": "docs/02-ARCHITECTURE.md",
+      "sha256": "ae427f3eab11d153bd765ec2baf679103a4c02770ae5eeae7732a0d51dd06fa6",
+      "bytes": 3141
+    },
+    {
+      "path": "docs/03-DATA-MODEL.md",
+      "sha256": "1003c567da19fa4a83d9e7b9ee22afce222c786d662f22457e9acd9b5406100c",
+      "bytes": 4526
+    },
+    {
+      "path": "docs/04-BUSINESS-LOGIC.md",
+      "sha256": "36da99e55de0fe68187ff4614268214a8a5bbdf2d790877bbb5c6b6308b2e5d6",
+      "bytes": 3890
+    },
+    {
+      "path": "docs/05-DESIGN-SYSTEM.md",
+      "sha256": "eccc9fe477d52a6d1e95fe573b8aee58f95fd275c8f12dce0d3e59132a21f2f8",
+      "bytes": 2922
+    },
+    {
+      "path": "docs/06-SECURITY.md",
+      "sha256": "19426ca6ff6a96158cfd3e987e5f7366c16d82ec5b96dc066ec122abc81bf918",
+      "bytes": 2883
+    },
+    {
+      "path": "docs/07-TESTING.md",
+      "sha256": "3e82a58410e7dc72ddb985dfb40297d96bcc52ce1b66358dd5723c2cae0da0bd",
+      "bytes": 2598
+    },
+    {
+      "path": "docs/08-OPERATIONS.md",
+      "sha256": "6d7bbeef81d121f0f1e1aba72e24dee9654a3cb4b980e461f772ec25ac9f898d",
+      "bytes": 2230
+    },
+    {
+      "path": "docs/09-AI-SYSTEM.md",
+      "sha256": "e6def375b500233a5a2d4b28a3f2a4f1faeac19c821cb4355c06856c2ecd3b44",
+      "bytes": 2606
+    },
+    {
+      "path": "docs/10-ROADMAP.md",
+      "sha256": "912890d2b228f3fb9f3118e792a8dc189729751e9e4e0fab557fd7183696a0e4",
+      "bytes": 1991
+    },
+    {
+      "path": "docs/11-EXISTING-PROJECT-AUDIT.md",
+      "sha256": "72610a98b67292c24a768b6887231c58e38620cbb2ccba1dd7c22047acc37cdd",
+      "bytes": 2743
+    },
+    {
+      "path": "docs/12-CODE-STANDARDS.md",
+      "sha256": "9b5646b853e02a535f8c2f1885d76421c7718ef2a39546d6cc4e4f4edef7ccf6",
+      "bytes": 2308
+    },
+    {
+      "path": "docs/13-OFFLINE-SYNC.md",
+      "sha256": "042140c9d7ae72a6e81316bb81c1714f278526f38cc8d17687e620c5cdded8c9",
+      "bytes": 1865
+    },
+    {
+      "path": "docs/14-KPI-DICTIONARY.md",
+      "sha256": "38d6a52f2ff65dfe95a0e4326ef0853b0a5b9a192d0e4eb46c1ddbe2a26abbe1",
+      "bytes": 1750
+    },
+    {
+      "path": "skill.md",
+      "sha256": "feb24114964bebd2715be13f2c65e3c298805992c502813f66ce26601529c8c1",
+      "bytes": 985
+    },
+    {
+      "path": "templates/ADR-TEMPLATE.md",
+      "sha256": "ed0211e3a00b7928eecd1798bb679446d1f63ed7a41c22c0fc3309dee97333c9",
+      "bytes": 746
+    },
+    {
+      "path": "templates/FEATURE-SPEC-TEMPLATE.md",
+      "sha256": "dd3fef6897ff7f2302604574de6dd54e8b3175f1a972e5b23eb8ad9cf7abd033",
+      "bytes": 1140
+    },
+    {
+      "path": "templates/INCIDENT-PLAYBOOK.md",
+      "sha256": "9ad989b409995d67a823c8e9fff96adbc7c8a6b78d68d57088d5f53f692e5c58",
+      "bytes": 1043
+    },
+    {
+      "path": "templates/PR-CHECKLIST.md",
+      "sha256": "1c44fe96412c1c98e242b280e530bc6850b76bfd68c335ce448bec225bf4dab8",
+      "bytes": 1137
+    },
+    {
+      "path": "templates/RELEASE-CHECKLIST.md",
+      "sha256": "a55104a06519c542338780e6bdb2b86029c50cd70fed112b2b14d93ba6579124",
+      "bytes": 948
+    }
+  ]
+}

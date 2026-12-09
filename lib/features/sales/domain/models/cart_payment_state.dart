@@ -1,7 +1,4 @@
-enum PaymentMode {
-  single,
-  split,
-}
+enum PaymentMode { single, split }
 
 class PaymentAllocation {
   final String method; // 'cash', 'card', 'upi', 'bank_transfer', 'other'
@@ -50,16 +47,23 @@ class PaymentAllocation {
   Map<String, dynamic> toJson() => {
     'payment_method': method,
     'amount_minor': amountMinor,
-    if (reference != null && reference!.isNotEmpty) 'reference_number': reference,
+    if (reference != null && reference!.isNotEmpty)
+      'reference_number': reference,
   };
 
-  factory PaymentAllocation.fromJson(Map<String, dynamic> json) => PaymentAllocation(
-    method: json['payment_method'] as String? ?? json['method'] as String? ?? 'cash',
-    amountMinor: (json['amount_minor'] as num?)?.toInt() ??
-        (json['amountMinor'] as num?)?.toInt() ??
-        0,
-    reference: json['reference_number'] as String? ?? json['reference'] as String?,
-  );
+  factory PaymentAllocation.fromJson(Map<String, dynamic> json) =>
+      PaymentAllocation(
+        method:
+            json['payment_method'] as String? ??
+            json['method'] as String? ??
+            'cash',
+        amountMinor:
+            (json['amount_minor'] as num?)?.toInt() ??
+            (json['amountMinor'] as num?)?.toInt() ??
+            0,
+        reference:
+            json['reference_number'] as String? ?? json['reference'] as String?,
+      );
 }
 
 class CartPaymentState {
@@ -104,7 +108,8 @@ class CartPaymentState {
   }
 
   /// Calculates remaining amount needed to reach targetTotalMinor
-  int remainingFor(int targetTotalMinor) => targetTotalMinor - totalAllocatedMinor;
+  int remainingFor(int targetTotalMinor) =>
+      targetTotalMinor - totalAllocatedMinor;
 
   CartPaymentState copyWith({
     PaymentMode? mode,
@@ -130,7 +135,8 @@ class CartPaymentState {
     if (singleReference != null) 'single_reference': singleReference,
     'allocations': allocations.map((a) => a.toJson()).toList(),
     'is_confirmed': isConfirmed,
-    if (confirmedTotalMinor != null) 'confirmed_total_minor': confirmedTotalMinor,
+    if (confirmedTotalMinor != null)
+      'confirmed_total_minor': confirmedTotalMinor,
   };
 
   factory CartPaymentState.fromJson(Map<String, dynamic> json) {
@@ -138,8 +144,13 @@ class CartPaymentState {
       mode: json['mode'] == 'split' ? PaymentMode.split : PaymentMode.single,
       singleMethod: json['single_method'] as String? ?? 'cash',
       singleReference: json['single_reference'] as String?,
-      allocations: (json['allocations'] as List<dynamic>?)
-              ?.map((a) => PaymentAllocation.fromJson(Map<String, dynamic>.from(a as Map)))
+      allocations:
+          (json['allocations'] as List<dynamic>?)
+              ?.map(
+                (a) => PaymentAllocation.fromJson(
+                  Map<String, dynamic>.from(a as Map),
+                ),
+              )
               .toList() ??
           const [],
       isConfirmed: json['is_confirmed'] == true,

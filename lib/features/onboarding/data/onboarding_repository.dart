@@ -6,15 +6,18 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/models/onboarding_progress.dart';
 import '../domain/onboarding_completion_evaluator.dart';
+import '../../../core/auth/auth_service.dart';
 import '../../../core/business/current_business_service.dart';
 import '../../../core/config/app_preferences_service.dart';
+import '../../../core/services/json_response_helper.dart';
 import '../../business/domain/models/business.dart';
 import '../../inventory/data/location_repository.dart';
 
 class OnboardingRepository {
   final SupabaseClient? client;
+  final DateTime Function()? now;
 
-  OnboardingRepository({this.client}) {
+  OnboardingRepository({this.client, this.now}) {
     // Start with a blank, safe state. Do NOT load stale disk cache here.
     // The authoritative state is always fetched from Supabase via
     // loadProgressForBusiness(). The disk cache is only a hint — and only
@@ -23,6 +26,15 @@ class OnboardingRepository {
   }
 
   static final OnboardingRepository instance = OnboardingRepository();
+
+  /// Optional override for testing timestamp generation across repository instances.
+  @visibleForTesting
+  static DateTime Function()? nowOverrideForTesting;
+
+  DateTime _nowUtc() {
+    final fn = now ?? nowOverrideForTesting ?? DateTime.now;
+    return fn().toUtc();
+  }
 
   SupabaseClient? get _resolvedClient {
     if (client != null) return client;
@@ -43,7 +55,8 @@ class OnboardingRepository {
       if (!configDir.existsSync()) {
         configDir.createSync(recursive: true);
       }
-      final bizId = businessId ??
+      final bizId =
+          businessId ??
           CurrentBusinessService.instance.currentBusinessId ??
           AppPreferencesService.instance.currentBusinessId;
       if (bizId != null && bizId.isNotEmpty) {
@@ -74,8 +87,11 @@ class OnboardingRepository {
         final legacyFile = File('config/onboarding_progress.json');
         if (legacyFile.existsSync()) {
           final content = legacyFile.readAsStringSync();
-          if (content.isNotEmpty) {
-            final json = jsonDecode(content) as Map<String, dynamic>;
+          final json =
+              JsonResponseHelper.decodeOptionalJsonResponse<
+                Map<String, dynamic>
+              >(content, source: 'OnboardingRepository.loadLegacyCache');
+          if (json != null) {
             final cached = OnboardingProgress.fromJson(json);
             if (targetBizId == null ||
                 targetBizId.isEmpty ||
@@ -90,12 +106,15 @@ class OnboardingRepository {
       }
 
       final content = file.readAsStringSync();
-      if (content.isEmpty) {
+      final json =
+          JsonResponseHelper.decodeOptionalJsonResponse<Map<String, dynamic>>(
+            content,
+            source: 'OnboardingRepository.loadDiskCache (${file.path})',
+          );
+      if (json == null) {
         _progress = const OnboardingProgress();
         return _progress;
       }
-
-      final json = jsonDecode(content) as Map<String, dynamic>;
       final cached = OnboardingProgress.fromJson(json);
 
       // If the cache does not belong to the currently active business,
@@ -120,6 +139,15 @@ class OnboardingRepository {
       debugPrint('Error loading onboarding progress cache: $e');
       _progress = const OnboardingProgress();
       return _progress;
+    }
+  }
+
+  /// Sets a pending business name captured during signup to prefill
+  /// into Step 1 of onboarding without creating an early business record.
+  void setPendingBusinessName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isNotEmpty) {
+      _progress = _progress.copyWith(businessName: trimmed);
     }
   }
 
@@ -156,38 +184,81 @@ class OnboardingRepository {
       if (legacy.existsSync()) {
         try {
           final content = legacy.readAsStringSync();
-          final json = jsonDecode(content) as Map<String, dynamic>;
-          if (json['businessId'] == businessId) {
+          final json =
+              JsonResponseHelper.decodeOptionalJsonResponse<
+                Map<String, dynamic>
+              >(content, source: 'OnboardingRepository.clearCache.legacy');
+          if (json != null && json['businessId'] == businessId) {
             legacy.deleteSync();
           }
         } catch (_) {}
       }
     } catch (e) {
-      debugPrint('[OnboardingRepository] Error clearing cache for business $businessId: $e');
+      debugPrint(
+        '[OnboardingRepository] Error clearing cache for business $businessId: $e',
+      );
     }
   }
 
   /// Authoritative server evaluation of the 6 onboarding milestones for a business.
-  Future<OnboardingEvaluation> evaluateOnboardingState(String businessId) async {
-    return OnboardingCompletionEvaluator(client: _resolvedClient)
-        .evaluateOnboardingState(businessId);
+  Future<OnboardingEvaluation> evaluateOnboardingState(
+    String businessId,
+  ) async {
+    return OnboardingCompletionEvaluator(
+      client: _resolvedClient,
+    ).evaluateOnboardingState(businessId);
   }
+
+  static final Map<String, Future<OnboardingProgress>> _inFlightLoads = {};
+
+  @visibleForTesting
+  static Future<OnboardingProgress> Function(String businessId)?
+      loadProgressForBusinessOverride;
 
   /// Loads onboarding progress for an explicitly resolved business.
   ///
-  /// This is the AUTHORITATIVE path. It always queries Supabase and the
-  /// result completely overwrites any locally-cached state.
-  Future<OnboardingProgress> loadProgressForBusiness(String businessId) async {
+  /// This is the AUTHORITATIVE read-only path. It queries Supabase and the
+  /// result overwrites locally-cached state without performing side-effect writes.
+  Future<OnboardingProgress> loadProgressForBusiness(String businessId) {
+    if (loadProgressForBusinessOverride != null) {
+      return loadProgressForBusinessOverride!(businessId);
+    }
+
+    if (_inFlightLoads.containsKey(businessId)) {
+      debugPrint(
+        '[OnboardingRepository] Reusing in-flight progress load for $businessId',
+      );
+      return _inFlightLoads[businessId]!;
+    }
+
+    final future = _loadProgressForBusinessInternal(businessId).whenComplete(
+      () {
+        _inFlightLoads.remove(businessId);
+      },
+    );
+    _inFlightLoads[businessId] = future;
+    return future;
+  }
+
+  /// Confirms setup for a newly accepted workspace before selecting it.
+  Future<OnboardingProgress> loadAcceptedWorkspace(String businessId) =>
+      _loadProgressForBusinessInternal(businessId, requireFresh: true);
+
+  Future<OnboardingProgress> _loadProgressForBusinessInternal(
+    String businessId, {
+    bool requireFresh = false,
+  }) async {
     // Eagerly reset in-memory progress to blank for this business before
     // any async work. This prevents the caller from reading stale progress
     // from a different business if they access currentProgress before this
     // method completes.
-    if (_progress.businessId != businessId) {
+    if (!requireFresh && _progress.businessId != businessId) {
       _progress = const OnboardingProgress();
     }
 
     final supabase = _resolvedClient;
     if (supabase == null) {
+      if (requireFresh) throw StateError('Workspace service unavailable');
       if (_progress.businessId == businessId) return _progress;
       _progress = _progress.copyWith(businessId: businessId);
       _saveToDiskCache(_progress);
@@ -196,7 +267,13 @@ class OnboardingRepository {
 
     try {
       final user = supabase.auth.currentUser;
-      if (user == null) return _progress;
+      if (user == null) {
+        if (requireFresh) throw StateError('Workspace session unavailable');
+        return _progress;
+      }
+      final generation = AuthService.authGeneration;
+      final context = CurrentBusinessService.instance;
+      final startingBusiness = context.currentBusinessId;
 
       // 1. Fetch business metadata
       final bizRow = await supabase
@@ -208,98 +285,79 @@ class OnboardingRepository {
       Business? business;
       if (bizRow != null) {
         business = Business.fromJson(Map<String, dynamic>.from(bizRow));
-        CurrentBusinessService.instance.setCurrentBusiness(business);
-      } else {
-        CurrentBusinessService.instance.setCurrentBusinessId(businessId);
+        if (!requireFresh) context.setCurrentBusiness(business);
+      } else if (!requireFresh) {
+        context.setCurrentBusinessId(businessId);
+      }
+      if (requireFresh && business?.id != businessId) {
+        throw StateError('Workspace could not be verified');
       }
 
-      // 2. Authoritative evaluation of all 6 milestones
-      final evaluation = await evaluateOnboardingState(businessId);
+      // 2. Authoritative evaluation of all 6 milestones (READ-ONLY)
+      final evaluation = requireFresh
+          ? await OnboardingCompletionEvaluator(
+              client: supabase,
+            ).evaluateBusiness(businessId, requireFresh: true)
+          : await evaluateOnboardingState(businessId);
 
-      // 3. Fetch onboarding session for THIS BUSINESS ONLY.
+      // Several members can have setup records. Prefer the latest completed session.
       final sessionRow = await supabase
           .from('onboarding_sessions')
           .select()
           .eq('business_id', businessId)
+          .order('completed_at', ascending: false, nullsFirst: false)
+          .order('created_at', ascending: false)
+          .limit(1)
           .maybeSingle();
 
-      if (sessionRow != null) {
-        final currentStep =
-            (sessionRow['current_step'] as num?)?.toInt() ?? 1;
-        final status = sessionRow['status'] as String? ?? 'in_progress';
+      final sessionStatus = sessionRow?['status'] as String?;
+      final completedAt = sessionRow?['completed_at'];
+      final bool isDatabaseCompleted =
+          sessionStatus == 'complete' && completedAt != null;
+      final inventoryMethod = sessionRow?['inventory_start_method'] as String?;
+      final teamStatus = sessionRow?['team_setup_status'] as String?;
 
-        final bool isComplete = evaluation.canEnterDashboard;
+      final bool isOverallComplete =
+          evaluation.canEnterDashboard ||
+          (isDatabaseCompleted &&
+              evaluation.isBusinessSaved &&
+              evaluation.isLocationSaved &&
+              evaluation.isCommerceSaved);
 
-        // RECONCILE INVALID COMPLETE STATE:
-        // If database says status == 'complete' or current_step == 6, but
-        // required milestones are incomplete, reconcile immediately in DB!
-        if ((status == 'complete' || currentStep == 6) && !isComplete) {
-          debugPrint(
-            '[OnboardingRepository] Business $businessId has status=$status in database, '
-            'but required prerequisites are INCOMPLETE (first incomplete step: ${evaluation.firstIncompleteStep} - ${evaluation.firstIncompleteStepName}). '
-            'RECONCILING database to status=in_progress, current_step=${evaluation.firstIncompleteStep}, completed_at=null.',
-          );
-          try {
-            await supabase.from('onboarding_sessions').update({
-              'status': 'in_progress',
-              'current_step': evaluation.firstIncompleteStep,
-              'completed_at': null,
-            }).eq('business_id', businessId);
-          } catch (e) {
-            debugPrint('[OnboardingRepository] Error writing reconciliation: $e');
-          }
-        } else if (currentStep < evaluation.firstIncompleteStep && !isComplete) {
-          try {
-            await supabase.from('onboarding_sessions').update({
-              'status': 'in_progress',
-              'current_step': evaluation.firstIncompleteStep,
-            }).eq('business_id', businessId);
-          } catch (e) {
-            debugPrint(
-              '[OnboardingRepository] Error advancing current_step to first incomplete step: $e',
-            );
-          }
+      final previous = requireFresh ? const OnboardingProgress() : _progress;
+      final next = previous.copyWith(
+        businessId: businessId,
+        businessName: business?.legalName ?? previous.businessName,
+        businessType: business?.businessType ?? previous.businessType,
+        countryCode: business?.countryCode ?? previous.countryCode,
+        currencyCode: business?.currencyCode ?? previous.currencyCode,
+        locationRange: business?.locationRange ?? previous.locationRange,
+        isBusinessCompleted: evaluation.isBusinessSaved,
+        isLocationCompleted: evaluation.isLocationSaved,
+        isCommerceCompleted: evaluation.isCommerceSaved,
+        isInventoryCompleted: isOverallComplete
+            ? true
+            : evaluation.isInventoryResolved,
+        isTeamCompleted: isOverallComplete ? true : evaluation.isTeamResolved,
+        isOnboardingCompleted: isOverallComplete,
+        teamSetupStatus: isOverallComplete
+            ? (teamStatus ?? 'completed')
+            : (teamStatus ?? previous.teamSetupStatus),
+        inventoryStartMethod: inventoryMethod ?? previous.inventoryStartMethod,
+      );
+      if (requireFresh) {
+        if (generation != AuthService.authGeneration ||
+            supabase.auth.currentUser?.id != user.id ||
+            context.currentBusinessId != startingBusiness) {
+          throw StateError('Workspace context changed');
         }
-
-        final inventoryMethod =
-            sessionRow['inventory_start_method'] as String?;
-
-        _progress = _progress.copyWith(
-          businessId: businessId,
-          businessName: business?.legalName ?? _progress.businessName,
-          businessType: business?.businessType ?? _progress.businessType,
-          countryCode: business?.countryCode ?? _progress.countryCode,
-          currencyCode: business?.currencyCode ?? _progress.currencyCode,
-          locationRange: business?.locationRange ?? _progress.locationRange,
-          isBusinessCompleted: evaluation.isBusinessSaved,
-          isLocationCompleted: evaluation.isLocationSaved,
-          isCommerceCompleted: evaluation.isCommerceSaved,
-          isInventoryCompleted: evaluation.isInventoryResolved,
-          isTeamCompleted: evaluation.isTeamResolved,
-          isOnboardingCompleted: evaluation.canEnterDashboard,
-          inventoryStartMethod:
-              inventoryMethod ?? _progress.inventoryStartMethod,
-        );
-        _saveToDiskCache(_progress);
-      } else {
-        // Business exists but no onboarding session recorded yet.
-        _progress = _progress.copyWith(
-          businessId: businessId,
-          businessName: business?.legalName ?? _progress.businessName,
-          businessType: business?.businessType ?? _progress.businessType,
-          countryCode: business?.countryCode ?? _progress.countryCode,
-          currencyCode: business?.currencyCode ?? _progress.currencyCode,
-          locationRange: business?.locationRange ?? _progress.locationRange,
-          isBusinessCompleted: evaluation.isBusinessSaved,
-          isLocationCompleted: evaluation.isLocationSaved,
-          isCommerceCompleted: evaluation.isCommerceSaved,
-          isInventoryCompleted: evaluation.isInventoryResolved,
-          isTeamCompleted: evaluation.isTeamResolved,
-          isOnboardingCompleted: evaluation.canEnterDashboard,
-        );
-        _saveToDiskCache(_progress);
+        if (!isOverallComplete) return next;
+        context.setCurrentBusiness(business!);
       }
+      _progress = next;
+      _saveToDiskCache(_progress);
     } catch (e) {
+      if (requireFresh) rethrow;
       debugPrint(
         '[OnboardingRepository] Error loading progress for business $businessId: $e',
       );
@@ -319,8 +377,8 @@ class OnboardingRepository {
       final user = supabase.auth.currentUser;
       if (user == null) return _progress;
 
-      final resolvedBizId =
-          await CurrentBusinessService.instance.resolveCurrentBusinessId();
+      final resolvedBizId = await CurrentBusinessService.instance
+          .resolveCurrentBusinessId();
       if (resolvedBizId != null && resolvedBizId.isNotEmpty) {
         return await loadProgressForBusiness(resolvedBizId);
       } else {
@@ -362,52 +420,13 @@ class OnboardingRepository {
           CurrentBusinessService.instance.currentBusinessId;
 
       if (bizId != null && bizId.isNotEmpty) {
-        // REPLACE BLANKET RULE:
-        // if complete AND persisted prerequisites valid: remain complete
-        // if complete BUT persisted prerequisites invalid: reconcile to first incomplete milestone
-        final sessionRow = await supabase
-            .from('onboarding_sessions')
-            .select('status, current_step')
-            .eq('business_id', bizId)
-            .maybeSingle();
-
-        final isAlreadyComplete = sessionRow != null &&
-            (sessionRow['status'] == 'complete' ||
-             (sessionRow['current_step'] as num?)?.toInt() == 6);
-
-        if (isAlreadyComplete) {
-          final eval = await evaluateOnboardingState(bizId);
-          if (eval.canEnterDashboard) {
-            debugPrint(
-              '[OnboardingRepository] Business $bizId onboarding is genuinely complete in database with all prerequisites valid. '
-              'Remaining complete.',
-            );
-            _progress = _progress.copyWith(
-              isOnboardingCompleted: true,
-              isBusinessCompleted: true,
-              isLocationCompleted: true,
-              isCommerceCompleted: true,
-              isInventoryCompleted: true,
-              isTeamCompleted: true,
-            );
-            _saveToDiskCache(_progress);
-            return;
-          } else {
-            debugPrint(
-              '[OnboardingRepository] Business $bizId has status=complete in database, '
-              'but persisted prerequisites are INVALID (first incomplete step: ${eval.firstIncompleteStep} - ${eval.firstIncompleteStepName}). '
-              'Reconciling to in_progress at step ${eval.firstIncompleteStep}.',
-            );
-          }
-        }
-
         int currentStep = 2;
         if (progress.isOnboardingCompleted) {
           currentStep = 6;
         } else if (progress.isTeamCompleted) {
           currentStep = 6;
         } else if (progress.isInventoryCompleted) {
-          currentStep = 6;
+          currentStep = 6; // Inventory done -> Team step active
         } else if (progress.isCommerceCompleted) {
           currentStep = 5;
         } else if (progress.isLocationCompleted) {
@@ -418,21 +437,45 @@ class OnboardingRepository {
           currentStep = 2;
         }
 
-        final status =
-            progress.isOnboardingCompleted ? 'complete' : 'in_progress';
+        final status = progress.isOnboardingCompleted
+            ? 'complete'
+            : 'in_progress';
 
-        await supabase.from('onboarding_sessions').upsert({
+        final payload = <String, dynamic>{
           'business_id': bizId,
           'user_id': user.id,
           'current_step': currentStep,
           'status': status,
           if (progress.isOnboardingCompleted)
-            'completed_at': DateTime.now().toIso8601String(),
-          if (!progress.isOnboardingCompleted)
-            'completed_at': null,
+            'completed_at': _nowUtc().toIso8601String(),
+          if (!progress.isOnboardingCompleted) 'completed_at': null,
           if (progress.inventoryStartMethod != null)
             'inventory_start_method': progress.inventoryStartMethod,
-        }, onConflict: 'business_id,user_id');
+          if (progress.teamSetupStatus != null)
+            'team_setup_status': progress.teamSetupStatus,
+          if (progress.teamSetupStatus == 'completed' ||
+              progress.teamSetupStatus == 'skipped')
+            'team_setup_completed_at': _nowUtc().toIso8601String(),
+        };
+
+        try {
+          await supabase
+              .from('onboarding_sessions')
+              .upsert(payload, onConflict: 'business_id,user_id');
+        } on PostgrestException catch (pe) {
+          // If migration 025 is not yet deployed, fallback gracefully without team_setup columns
+          if (pe.message.contains('team_setup_status') ||
+              pe.message.contains('column') ||
+              pe.code == '42703') {
+            payload.remove('team_setup_status');
+            payload.remove('team_setup_completed_at');
+            await supabase
+                .from('onboarding_sessions')
+                .upsert(payload, onConflict: 'business_id,user_id');
+          } else {
+            rethrow;
+          }
+        }
       }
     } on PostgrestException catch (pe) {
       debugPrint(
@@ -481,7 +524,8 @@ class OnboardingRepository {
               '1',
         );
 
-        final currentBizId = CurrentBusinessService.instance.currentBusinessId ??
+        final currentBizId =
+            CurrentBusinessService.instance.currentBusinessId ??
             CurrentBusinessService.instance.currentBusiness?.id;
         final targetBizId = currentBizId ?? updated.businessId;
 
@@ -542,24 +586,29 @@ class OnboardingRepository {
           return _progress;
         }
         final channels = data?['selectedSalesChannels'] as Iterable?;
-        final paymentTerms = (data?['paymentTerms'] as String?)?.trim() ??
+        final paymentTerms =
+            (data?['paymentTerms'] as String?)?.trim() ??
             updated.paymentTerms ??
             'Net 30';
-        final taxSystem = (data?['taxSystem'] as String?)?.trim() ?? 'GST — India';
+        final taxSystem =
+            (data?['taxSystem'] as String?)?.trim() ?? 'GST — India';
 
-        final currentBizId = CurrentBusinessService.instance.currentBusinessId ??
+        final currentBizId =
+            CurrentBusinessService.instance.currentBusinessId ??
             CurrentBusinessService.instance.currentBusiness?.id;
         final targetBizId = currentBizId ?? updated.businessId;
 
         if (supabase != null && targetBizId != null) {
           try {
-            final channelStrings = channels?.map((c) {
-              if (c == 0) return 'In-Store Retail';
-              if (c == 1) return 'Wholesale';
-              if (c == 2) return 'Online Store';
-              if (c == 3) return 'Social Commerce';
-              return c.toString();
-            }).toList() ?? ['In-Store Retail'];
+            final channelStrings =
+                channels?.map((c) {
+                  if (c == 0) return 'In-Store Retail';
+                  if (c == 1) return 'Wholesale';
+                  if (c == 2) return 'Online Store';
+                  if (c == 3) return 'Social Commerce';
+                  return c.toString();
+                }).toList() ??
+                ['In-Store Retail'];
 
             String normalizedTaxSystem = 'Country tax system';
             if (taxSystem.isNotEmpty) {
@@ -575,12 +624,18 @@ class OnboardingRepository {
 
             await supabase.from('business_commerce_profiles').upsert({
               'business_id': targetBizId,
-              'sales_channels': channelStrings.isNotEmpty ? channelStrings : ['In-Store Retail'],
-              'preferred_payment_terms': paymentTerms.isNotEmpty ? paymentTerms : 'Net 30',
+              'sales_channels': channelStrings.isNotEmpty
+                  ? channelStrings
+                  : ['In-Store Retail'],
+              'preferred_payment_terms': paymentTerms.isNotEmpty
+                  ? paymentTerms
+                  : 'Net 30',
               'tax_system': normalizedTaxSystem,
             }, onConflict: 'business_id');
           } catch (e) {
-            debugPrint('[OnboardingRepository] Error persisting commerce profile: $e');
+            debugPrint(
+              '[OnboardingRepository] Error persisting commerce profile: $e',
+            );
             rethrow;
           }
         }
@@ -589,8 +644,8 @@ class OnboardingRepository {
           isCommerceCompleted: true,
           selectedSalesChannels: channels != null
               ? channels
-                  .map((e) => e is int ? e : int.tryParse(e.toString()) ?? 0)
-                  .toSet()
+                    .map((e) => e is int ? e : int.tryParse(e.toString()) ?? 0)
+                    .toSet()
               : updated.selectedSalesChannels,
           paymentTerms: paymentTerms,
         );
@@ -621,20 +676,29 @@ class OnboardingRepository {
           return _progress;
         }
         final invites = data?['savedTeamInvites'] as List<dynamic>?;
+        final teamStatus = data?['teamSetupStatus'] as String? ?? 'completed';
+        final isCompleted =
+            teamStatus == 'completed' || teamStatus == 'skipped';
         updated = updated.copyWith(
-          isTeamCompleted: true,
+          isTeamCompleted: isCompleted,
+          teamSetupStatus: teamStatus,
           savedTeamInvites: invites != null
               ? invites.map((e) => Map<String, dynamic>.from(e as Map)).toList()
               : updated.savedTeamInvites,
         );
         break;
       case 6:
+        final teamStatus =
+            data?['teamSetupStatus'] as String? ??
+            updated.teamSetupStatus ??
+            'completed';
         updated = updated.copyWith(
           isBusinessCompleted: true,
           isLocationCompleted: true,
           isCommerceCompleted: true,
           isInventoryCompleted: true,
           isTeamCompleted: true,
+          teamSetupStatus: teamStatus,
           isOnboardingCompleted: true,
           inventoryStartMethod:
               data?['inventoryStartMethod'] as String? ??
@@ -645,15 +709,20 @@ class OnboardingRepository {
 
     await saveProgress(updated);
 
-    final resolvedBizId = updated.businessId ??
+    final resolvedBizId =
+        updated.businessId ??
         CurrentBusinessService.instance.currentBusinessId ??
         CurrentBusinessService.instance.currentBusiness?.id;
-    if (resolvedBizId != null && resolvedBizId.isNotEmpty && _resolvedClient != null) {
+    if (resolvedBizId != null &&
+        resolvedBizId.isNotEmpty &&
+        _resolvedClient != null) {
       try {
         final freshProgress = await loadProgressForBusiness(resolvedBizId);
         return freshProgress;
       } catch (e) {
-        debugPrint('[OnboardingRepository] Error refreshing progress for business $resolvedBizId: $e');
+        debugPrint(
+          '[OnboardingRepository] Error refreshing progress for business $resolvedBizId: $e',
+        );
       }
     }
 
@@ -730,14 +799,17 @@ class OnboardingRepository {
       final file = _resolveCacheFile(businessId);
       if (file != null && file.existsSync()) {
         final content = file.readAsStringSync();
-        if (content.isNotEmpty) {
-          final json = jsonDecode(content) as Map<String, dynamic>;
-          if (json['businessId'] == businessId &&
-              json['isOnboardingCompleted'] == true &&
-              json['isLocationCompleted'] == true &&
-              json['isCommerceCompleted'] == true) {
-            return true;
-          }
+        final json =
+            JsonResponseHelper.decodeOptionalJsonResponse<Map<String, dynamic>>(
+              content,
+              source: 'OnboardingRepository.isCompletedLocally',
+            );
+        if (json != null &&
+            json['businessId'] == businessId &&
+            json['isOnboardingCompleted'] == true &&
+            json['isLocationCompleted'] == true &&
+            json['isCommerceCompleted'] == true) {
+          return true;
         }
       }
     } catch (_) {}
@@ -750,7 +822,8 @@ class OnboardingRepository {
     String? businessId,
     String? inventoryStartMethod,
   }) async {
-    final targetBizId = businessId ??
+    final targetBizId =
+        businessId ??
         CurrentBusinessService.instance.currentBusinessId ??
         _progress.businessId;
 
@@ -768,7 +841,9 @@ class OnboardingRepository {
       } catch (_) {}
     }
     if (locCount == 0 && targetBizId != null) {
-      final locs = await LocationRepository(client: supabase).getLocations(businessId: targetBizId);
+      final locs = await LocationRepository(
+        client: supabase,
+      ).getLocations(businessId: targetBizId);
       locCount = locs.length;
     }
     if (locCount == 0 && _progress.isLocationCompleted) {
@@ -803,7 +878,7 @@ class OnboardingRepository {
           'user_id': user.id,
           'current_step': 6,
           'status': 'complete',
-          'completed_at': DateTime.now().toIso8601String(),
+          'completed_at': _nowUtc().toIso8601String(),
           if (updated.inventoryStartMethod != null)
             'inventory_start_method': updated.inventoryStartMethod,
         }, onConflict: 'business_id,user_id');

@@ -25,6 +25,7 @@ class FailingProductRepository extends ProductRepository {
     String? description,
     required String? brandId,
     required String? categoryId,
+    String? collectionId,
     required String? supplierId,
     required String? taxCategory,
     List<String> tags = const [],
@@ -38,6 +39,8 @@ class FailingProductRepository extends ProductRepository {
     int openingStock = 0,
     int? lowStockThreshold,
     List<ProductImageItem> images = const [],
+    ProductImageUploadStartedCallback? onImageUploadStarted,
+    ProductImageUploadCompletedCallback? onImageUploadCompleted,
   }) async {
     throw Exception('Simulated network failure on publish');
   }

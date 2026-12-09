@@ -391,3 +391,11 @@ Before writing or editing code in this repository, follow this sequence:
 - **DO NOT** commit dead buttons, non-functional icons, or fake AI dialogs.
 - **DO NOT** introduce secondary state management libraries without approval.
 - **DO NOT** leave deprecated Flutter methods or analyzer warnings unfixed.
+
+## 15. Local Flutter Verification
+
+- Run `dart format lib test`, `flutter analyze`, and `flutter test` from the repository root.
+- Focused POS and catalog coverage: `flutter test test/sales_unified_split_payment_test.dart test/sales_discount_calculation_test.dart test/catalog_manager_counts_and_collections_test.dart`.
+- Sidebar and PermissionGate regression coverage: `flutter test test/phase2b_real_auth_and_rbac_test.dart --name "Permission-aware sidebar|PermissionGate"`.
+- Several legacy tests write shared caches under `config/`; avoid overlapping Flutter test processes. Use `flutter test --concurrency=1` when investigating cache-related test interference.
+- Production sale completion requires an authenticated backend and a concrete location. Widget tests should inject a test `SalesRepository` into `NewSaleView`, not restore offline production writes. Tax quote test fixtures can use `setLocalCommerceProfileForTesting` or controlled repository responses; neither validates a deployed Supabase RPC.

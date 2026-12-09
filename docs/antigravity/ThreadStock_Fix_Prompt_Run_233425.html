@@ -1,0 +1,102 @@
+<!doctype html><html><head><meta charset="utf-8"><title>ThreadStock Fix Brief</title><style>
+@page { size: A4; margin: 16mm 14mm; }
+* { box-sizing: border-box; }
+body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.2pt; line-height: 1.45; color: #1e1c1a; }
+h1 { font-size: 22pt; margin: 0 0 4px; border-bottom: 3px solid #b8924a; padding-bottom: 6px; }
+h2 { font-size: 14pt; margin: 22px 0 6px; padding: 6px 10px; background: #f3ede0; border-left: 5px solid #b8924a; page-break-after: avoid; }
+h2.sev-critical { background: #fde4e1; border-left-color: #c0362c; }
+h2.sev-high { background: #fdeede; border-left-color: #d9782b; }
+h2.sev-medium { background: #fdf6d9; border-left-color: #c9a227; }
+h3 { font-size: 11.5pt; }
+p { margin: 5px 0; }
+code { font-family: Consolas, 'Courier New', monospace; font-size: 9pt; background: #f1eee7; padding: 0 3px; border-radius: 3px; }
+pre.prompt { font-family: Consolas, 'Courier New', monospace; font-size: 8.6pt; background: #1e1c1a; color: #f6f1ea; padding: 12px 14px; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.4; }
+table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9pt; page-break-inside: auto; }
+th { background: #1e1c1a; color: #fff; text-align: left; padding: 5px 7px; }
+td { border-bottom: 1px solid #e3dccb; padding: 5px 7px; vertical-align: top; }
+tr { page-break-inside: avoid; }
+ul, ol { margin: 5px 0 5px 20px; padding: 0; }
+li { margin: 2px 0; }
+hr { border: 0; border-top: 1px solid #d8cfb8; margin: 14px 0; }
+</style></head><body><h1>ThreadStock – Fix Prompt for Test Run 20261001_233425</h1>
+<p>Source report: <code>test_reports/run_20261001_233425/report.html</code></p>
+<p>Result: 879 cases – 600 passed, 7 failed, 74 warnings, 198 skipped.</p>
+<p>Good news: the run reached the end for the first time. All 155 layout/overflow cases passed, Suppliers duplicates and Add Supplier work, Team lists the employees, a Store Manager can remove members, <code>delete_my_account</code> exists and correctly refuses an owner who still has active members, NAV-Customers no longer crashes.</p>
+<p>Of the 7 failures, 4 were test mistakes (already fixed on the test side). What remains for you is below.</p>
+<hr>
+<h2>0. PROMPT TO PASTE INTO ANTIGRAVITY</h2>
+<p>You are continuing work on <b>ThreadStock</b> (Flutter Windows desktop + Supabase) at <code>D:\Threadstock5.0</code>. A new automated run proved the remaining problems below. For each: error → why → expected → files → fix → verify. You make the final design decision.</p>
+<h3>Guardrails (non-negotiable)</h3>
+<ol>
+<li>Do not break working features. Run <code>flutter analyze</code> and the unit tests before and after (baseline 502 passing / 70 failing; never add failures).</li>
+<li>Backend changes only when needed. <b>Never edit an existing migration.</b> New numbered migrations only, UTF-8 without BOM, idempotent, RLS on every new table, permissions through <code>has_business_permission(uuid, text)</code>, ending with an invariant <code>DO $$ ... $$</code> block.</li>
+<li>No fake success toasts, no placeholder text, no developer wording shown to users. A control either works or is hidden / honestly disabled with a user-friendly reason.</li>
+<li>Keep the existing design system. No new packages unless unavoidable.</li>
+<li>Do not edit test files; if you think a test is wrong, tell me.</li>
+</ol>
+<h3>Priority order</h3>
+<p>H-17 → H-11 → H-13 → H-14 → H-15 → H-16. (H-12 is fixed: no overflow in run 20261002_014851.)</p>
+<hr>
+<h2>H-11 Purchase order can be confirmed with 0 line items (PUR-04)</h2>
+<p><b>Error</b>: on Purchasing → Create PO, with no items added, pressing <b>Create PO</b> opens the dialog "Send PO for 0 items (0 subtotal) to Indigo Mills. Estimated Total: ₹13,908" and offers <b>Create PO</b>. The total is made of freight and taxes only.</p>
+<p><b>Why</b>: the submit handler does not validate that at least one line exists, and shipping/tax are computed on an empty cart.</p>
+<p><b>Expected</b>: Create PO and Save Draft are refused with an inline message ("Add at least one item") when there are no lines. Quantity must be &gt; 0 and unit cost ≥ 0. Freight and taxes are not charged on an empty order. A confirmed PO is saved to <code>purchase_orders</code> + lines and appears in the Purchasing list.</p>
+<p><b>Files</b>: <code>lib/features/purchasing/presentation/widgets/create_purchase_order_view.dart</code>, the purchasing repository, <code>purchase_orders</code> migration / RPC.</p>
+<p><b>Fix</b>: add validation before the confirm dialog; disable the buttons (with tooltip) until a line exists; make the totals show ₹0 while empty. Also validate server-side in the create RPC.</p>
+<p><b>Verify</b>: PUR-04, PUR-05.</p>
+<hr>
+<h2>H-12 Overflow: product row in Inventory</h2>
+<p><b>Error</b>: <code>A RenderFlex overflowed by 12 pixels on the right</code> at <code>lib/features/inventory/presentation/widgets/inventory_products_view.dart:3674:18</code> (a product card, e.g. "Cotton Boxer Pack 179").</p>
+<p><b>Fix</b>: wrap the Row's long children in <code>Expanded</code>/<code>Flexible</code>, add <code>maxLines</code> + <code>TextOverflow.ellipsis</code>, or use <code>Wrap</code>. Do not shrink fonts globally.</p>
+<p><b>Verify</b>: layout suite (LAY-*), Inventory with real product names at 1100×720.</p>
+<hr>
+<h2>H-13 Supplier row menu: "Create Purchase Order" not reachable (SUP-08, SUP-09)</h2>
+<p><b>Error</b>: in Suppliers → directory, the "…" menu of a supplier row does not offer "Create Purchase Order"; the supplier profile has no "Purchase Orders" tab (SUP-09 warning).</p>
+<p><b>Expected</b>: each supplier row has a visible actions menu with at least View profile, Edit, Create Purchase Order (pre-selects that supplier in the PO form), Deactivate. The profile shows a Purchase Orders tab listing that supplier's POs.</p>
+<p><b>Files</b>: <code>partner_directory_view.dart</code>, <code>suppliers_page.dart</code>, <code>supplier_profile_*</code> views, purchasing navigation.</p>
+<p><b>Verify</b>: SUP-08, SUP-09. Please tell me the exact label/icon used so the test can find it.</p>
+<hr>
+<h2>H-14 Stock transfers: create / receive flow missing (SCN-05, TRF-07)</h2>
+<p><b>Error</b>: transfer tables and <code>ship_stock_transfer</code> exist, but there is no <code>create_stock_transfer</code> / <code>receive_stock_transfer</code>, and the Transfers screens are not connected to them. The New Transfer form opens and the manifest works, but a transfer cannot complete end-to-end.</p>
+<p><b>Expected</b>: Save Draft writes a <code>stock_transfers</code> row with lines; Ship deducts at the source (ledger entry); Receive adds at the destination (ledger entry); cancel returns reserved stock; the list/tabs/header counts come from the database. A Cashier is refused (<code>transfers.manage</code>). Over-shipping beyond available stock is rejected.</p>
+<p><b>Files</b>: <code>transfers_page.dart</code>, <code>new_stock_transfer_view.dart</code>, a transfer repository, a new migration with the RPCs.</p>
+<p><b>Verify</b>: TRF-05, TRF-06, TRF-07, SCN-05 (stock totals reconcile after ship + receive).</p>
+<hr>
+<h2>H-15 Returns / refunds / exchanges still do not exist (SCN-13A, PUR-06)</h2>
+<p><b>Error</b>: no return/refund/exchange function exists in the database (the test tried <code>process_sale_return</code>, <code>create_sale_return</code>, <code>refund_sale</code>, <code>return_sale</code>, <code>void_sale</code>, <code>cancel_sale</code>, …). <code>sales.refund</code> is granted to roles but nothing implements it. Purchasing has no "Return to Supplier" entry (PUR-06).</p>
+<p><b>Expected</b>: from a completed sale, a user with <code>sales.refund</code> can return items (partial or full): restock to available or to damaged, refund the right amount (and tax) to the original payment method, write ledger entries, link to the original sale, and prevent returning more than was sold. Exchanges = return + new sale. "Return to Supplier" reduces stock and records a supplier credit.</p>
+<p><b>Files</b>: <code>sales_page.dart</code> / a returns view, sale repository, new migration (<code>sale_returns</code>, <code>sale_return_items</code>, RPC <code>process_sale_return</code>), purchasing.</p>
+<p><b>Verify</b>: SCN-13A and a new return scenario I will add once the function exists. Tell me the function name you choose.</p>
+<hr>
+<h2>H-16 Dead-button candidates to verify by hand</h2>
+<p>The crawler pressed these and saw no visible reaction. Decide for each: implement, hide, or confirm it is intentionally passive (e.g. a selected tab):</p>
+<ul>
+<li>Overview: notification bell, All Logs, My Tasks, Mentions, 30D, 90D, close.</li>
+<li>Inventory: Stock History, Damaged Stock, Filters → Reset All, an icon button next to a product.</li>
+<li>Sales → New Sale: Clear All, Select Variant. Customers: Refresh, row "more" menu, customer row.</li>
+<li>Purchasing: status tabs (All / Awaiting Approval / Ordered / Received), Scan Item. Transfers: status tabs. Suppliers: All / Active / Preferred tabs. AI Studio: 7 Days.</li>
+<li>Login: "Sign In" tab and "Keep me signed in" label (cosmetic only).</li>
+</ul>
+<p>Note: tabs that are already selected may be fine; the others should react (filter, navigate, or show a message).</p>
+<hr>
+<h2>H-17 Delete account fails on a foreign key (LIFE-06, run 20261002_014851)</h2>
+<p><b>Error</b>: after every member was removed, <code>delete_my_account()</code> for the sole owner fails with: <code>update or delete on table "profiles" violates foreign key constraint "memberships_invited_by_fkey" on table "memberships"</code>.</p>
+<p><b>Why</b>: <code>memberships.invited_by</code> references the owner's profile. Removed members' membership rows (status <code>revoked</code>) still point at the owner as inviter, so the profile cannot be deleted. Other "created_by / invited_by / performed_by" references (ledger, sales, invitations, audit) likely have the same problem.</p>
+<p><b>Expected</b>: a sole owner can delete their account. History is kept: inviter / actor references are set to NULL (or to an anonymised placeholder), not deleted. The whole delete runs in one transaction, so a failure leaves nothing half-deleted.</p>
+<p><b>Files</b>: the <code>delete_my_account</code> migration, a NEW migration.</p>
+<p><b>Fix</b>: in a new migration either change these FKs to <code>ON DELETE SET NULL</code> (drop and re-add the constraint with the same name; make the column nullable), or have <code>delete_my_account</code> null them out before deleting the profile. List every FK that references <code>profiles(id)</code> / <code>auth.users(id)</code> (<code>select conrelid::regclass, conname from pg_constraint where confrelid in ('public.profiles'::regclass, 'auth.users'::regclass)</code>) and handle each one. Keep the "owner with active members is refused" rule (LIFE-04B passes today).</p>
+<p><b>Verify</b>: LIFE-06 – the account no longer signs in after deletion; LIFE-04B still passes.</p>
+<hr>
+<h2>Still waiting on the test side (no action for you)</h2>
+<ul>
+<li>Product images (SCN-03B): the user will add <code>test_assets/product_images/01_…</code> to <code>20_…</code>.</li>
+<li>Next run will re-check LIFE-* (sign out/in for every employee, removal, delete account) with fixed test logic.</li>
+</ul>
+<h2>Definition of done</h2>
+<ol>
+<li><code>flutter analyze</code> clean for touched files; unit tests ≥ 502 passing, none newly failing.</li>
+<li>No fake toasts, placeholder text or developer wording in the flows above.</li>
+<li>New migrations apply on a fresh database and on the current test project.</li>
+<li>The user re-runs <code>RUN_TESTS.bat</code>: PUR-04, TRF-05/06/07, SUP-08/09, SCN-13A pass; nothing that passed before regresses.</li>
+<li>Send me a short changelog: files changed, migrations added, any decision that differs from the above and why.</li>
+</ol></body></html>

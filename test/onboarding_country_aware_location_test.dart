@@ -253,6 +253,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Click Save & Continue
+        await tester.ensureVisible(find.text('Save & Continue'));
         await tester.tap(find.text('Save & Continue'));
         await tester.pumpAndSettle();
 

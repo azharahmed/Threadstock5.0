@@ -1,25 +1,30 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../core/theme/threadstock_typography.dart';
 
 import '../../features/ai_studio/presentation/pages/ai_studio_page.dart';
 import '../../features/automations/presentation/pages/automations_page.dart';
 import '../../features/insights/presentation/pages/insights_page.dart';
 import '../../features/inventory/presentation/pages/inventory_page.dart';
 import '../../features/overview/presentation/pages/overview_page.dart';
+import '../../features/profile/data/user_profile_service.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/purchasing/presentation/pages/purchasing_page.dart';
 import '../../features/sales/data/sales_repository.dart';
 import '../../features/sales/presentation/pages/sales_page.dart';
+import '../../features/settings/data/business_profile_repository.dart';
 import '../../features/settings/presentation/pages/settings_page.dart';
 import '../../features/suppliers/presentation/pages/suppliers_page.dart';
 import '../../features/transfers/presentation/pages/transfers_page.dart';
 import '../../features/catalog/presentation/pages/catalog_manager_page.dart';
 import '../../core/responsive/responsive_values.dart';
 import '../../core/widgets/safe_image.dart';
+import '../../core/widgets/threadstock_tooltip.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/business/app_bootstrap_service.dart';
@@ -39,16 +44,127 @@ import '../../core/auth/authorization_service.dart';
 import '../../core/navigation/navigation_guard.dart';
 import '../router/app_router.dart';
 
-class AppShell extends StatefulWidget {
-  final int initialIndex;
-  const AppShell({super.key, this.initialIndex = 0});
+class AppNavItemConfig {
+  final int index;
+  final String label;
+  final IconData icon;
+  final String? permission;
+  final String section;
+  final String route;
 
-  @override
-  State<AppShell> createState() => _AppShellState();
+  const AppNavItemConfig({
+    required this.index,
+    required this.label,
+    required this.icon,
+    this.permission,
+    required this.section,
+    required this.route,
+  });
 }
 
-class _AppShellState extends State<AppShell> {
+class AppShell extends StatefulWidget {
+  final int initialIndex;
+  final String? currentRoute;
+  const AppShell({super.key, this.initialIndex = 0, this.currentRoute});
+
+  /// Authoritative navigation styling tokens to ensure strict visual separation
+  /// between Active (selected surface with gold accent and border) and Hover
+  /// (subtle translucent neutral tint with no border and no gold accent).
+  static const Color navActiveBackgroundColor = Color(0xFFFAF3E8);
+  static const Color navActiveBorderColor = Color(0xFFECDCC8);
+  static const Color navActiveTextColor = Color(0xFFB37B42);
+  static const Color navActiveIconColor = Color(0xFFB37B42);
+
+  static const Color navHoverBackgroundColor = Color(0x59EDE6DA);
+  static const Color navFocusBorderColor = Color(0xFFC7B8A1);
+
+  /// Authoritatively maps a route path (including nested sub-routes) to its
+  /// owning sidebar navigation index. Uses explicit prefix ownership.
+  static int? navIndexForRoute(String? route) {
+    if (route == null || route.isEmpty) return null;
+    final cleanRoute = route.split('?').first.trim();
+    if (cleanRoute == '/' || cleanRoute == AppRoutes.overview) return 0;
+
+    // Check specific catalog sub-routes before broad catalog parent
+    if (cleanRoute == '/catalog/collections' ||
+        cleanRoute.startsWith('/catalog/collections/')) {
+      return 12;
+    }
+    if (cleanRoute == '/catalog/brands' ||
+        cleanRoute.startsWith('/catalog/brands/')) {
+      return 13;
+    }
+    if (cleanRoute == '/catalog/attributes' ||
+        cleanRoute.startsWith('/catalog/attributes/')) {
+      return 14;
+    }
+    if (cleanRoute == '/catalog' || cleanRoute.startsWith('/catalog/')) {
+      return 11;
+    }
+
+    if (cleanRoute == AppRoutes.purchasing ||
+        cleanRoute.startsWith('${AppRoutes.purchasing}/')) {
+      return 3;
+    }
+    if (cleanRoute == AppRoutes.transfers ||
+        cleanRoute.startsWith('${AppRoutes.transfers}/')) {
+      return 4;
+    }
+    if (cleanRoute == '/suppliers' || cleanRoute.startsWith('/suppliers/')) {
+      return 5;
+    }
+    if (cleanRoute == AppRoutes.inventory ||
+        cleanRoute.startsWith('${AppRoutes.inventory}/')) {
+      return 1;
+    }
+    if (cleanRoute == AppRoutes.sales ||
+        cleanRoute.startsWith('${AppRoutes.sales}/') ||
+        cleanRoute.startsWith('/sale/')) {
+      return 2;
+    }
+    if (cleanRoute == AppRoutes.customers ||
+        cleanRoute.startsWith('${AppRoutes.customers}/')) {
+      return 15;
+    }
+    if (cleanRoute == AppRoutes.insights ||
+        cleanRoute.startsWith('${AppRoutes.insights}/')) {
+      return 6;
+    }
+    if (cleanRoute == AppRoutes.aiStudio ||
+        cleanRoute.startsWith('${AppRoutes.aiStudio}/')) {
+      return 7;
+    }
+    if (cleanRoute == AppRoutes.automations ||
+        cleanRoute.startsWith('${AppRoutes.automations}/')) {
+      return 8;
+    }
+    if (cleanRoute == AppRoutes.team ||
+        cleanRoute.startsWith('${AppRoutes.team}/')) {
+      return 16;
+    }
+    if (cleanRoute == AppRoutes.settings ||
+        cleanRoute.startsWith('${AppRoutes.settings}/')) {
+      return 9;
+    }
+    if (cleanRoute == AppRoutes.profile ||
+        cleanRoute.startsWith('${AppRoutes.profile}/')) {
+      return 10;
+    }
+
+    return null;
+  }
+
+  @visibleForTesting
+  static Future<void> Function(String newBusinessId)? handleBusinessSwitchHandler;
+
+  @override
+  State<AppShell> createState() => AppShellState();
+}
+
+class AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+  int? _hoveredNavIndex;
+  int? _focusedNavIndex;
   String _overviewTitle = 'Overview';
   String _aiStudioTitle = 'Demand Forecast';
   String _aiStudioSubSection = 'demand_forecast';
@@ -59,13 +175,44 @@ class _AppShellState extends State<AppShell> {
 
   bool _showSearchShortcutCoachmark = false;
   String? _resolvedUserName;
-  String? _resolvedWorkspaceName;
+  String? _workspaceName;
+  String? _workspaceNameBusinessId;
+  int? _workspaceNameAuthGeneration;
+
+  String? get _resolvedWorkspaceName =>
+      _workspaceNameBusinessId ==
+          CurrentBusinessService.instance.currentBusinessId &&
+          _workspaceNameAuthGeneration == AuthService.authGeneration
+      ? _workspaceName
+      : null;
   String? _resolvedUserInitials;
   String? _resolvedUsername; // @username handle from profiles
-  String? _companyLogoUrl;
+  late final Listenable _sidebarLogoChanges = Listenable.merge([
+    AppPreferencesService.instance.companyLogoChanges,
+    CurrentBusinessService.instance,
+    AuthorizationService.instance,
+    AuthService.instance,
+  ]);
+  (String, int, int)? _sidebarLogoRead;
   List<StockLocation> _availableLocations = [];
-  int _accessibleBusinessCount = 1; // default 1 — hides switcher until count is known
+  List<StockLocation> _locationMetadata = [];
+  int _locationReadRevision = 0;
+  int? _locationActorGeneration;
+  bool _locationsLoading = true;
+  bool _locationsFailed = false;
+  int _accessibleBusinessCount = 0;
+  AccessibleBusinessesState _accessibleBusinessesState =
+      AccessibleBusinessesState.loading;
+  Object? _accessibleBusinessesError;
   bool _searchShortcutChecked = false;
+  bool _isSearchFocused = false;
+  bool _isAiButtonFocused = false;
+  bool _isNotificationsFocused = false;
+
+  /// Notifier that suppresses the location tooltip while the dropdown is open.
+  final ValueNotifier<bool> _locationTooltipSuppressed = ValueNotifier<bool>(
+    false,
+  );
 
   void _safeSetState(VoidCallback fn) {
     if (!mounted) return;
@@ -79,55 +226,431 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  static const List<AppNavItemConfig> _navItems = [
+    // WORKSPACE
+    AppNavItemConfig(
+      index: 0,
+      label: 'Overview',
+      icon: Icons.home_outlined,
+      section: 'WORKSPACE',
+      route: AppRoutes.overview,
+    ),
+    AppNavItemConfig(
+      index: 1,
+      label: 'Inventory',
+      icon: Icons.inventory_2_outlined,
+      permission: 'inventory.view',
+      section: 'WORKSPACE',
+      route: AppRoutes.inventory,
+    ),
+    AppNavItemConfig(
+      index: 2,
+      label: 'Sales',
+      icon: Icons.trending_up_rounded,
+      permission: 'sales.view',
+      section: 'WORKSPACE',
+      route: AppRoutes.sales,
+    ),
+    AppNavItemConfig(
+      index: 15,
+      label: 'Customers',
+      icon: Icons.group_outlined,
+      permission: 'customers.view',
+      section: 'WORKSPACE',
+      route: AppRoutes.customers,
+    ),
+
+    // OPERATIONS
+    AppNavItemConfig(
+      index: 3,
+      label: 'Purchasing',
+      icon: Icons.shopping_bag_outlined,
+      permission: 'purchasing.view',
+      section: 'OPERATIONS',
+      route: AppRoutes.purchasing,
+    ),
+    AppNavItemConfig(
+      index: 4,
+      label: 'Transfers',
+      icon: Icons.sync_alt_rounded,
+      permission: 'transfers.view',
+      section: 'OPERATIONS',
+      route: AppRoutes.transfers,
+    ),
+    AppNavItemConfig(
+      index: 5,
+      label: 'Suppliers',
+      icon: Icons.people_outline_rounded,
+      permission: 'purchasing.manage',
+      section: 'OPERATIONS',
+      route: '/suppliers',
+    ),
+
+    // INTELLIGENCE
+    AppNavItemConfig(
+      index: 6,
+      label: 'Insights',
+      icon: Icons.auto_awesome_rounded,
+      permission: 'insights.view',
+      section: 'INTELLIGENCE',
+      route: AppRoutes.insights,
+    ),
+    AppNavItemConfig(
+      index: 7,
+      label: 'AI Studio',
+      icon: Icons.center_focus_strong_outlined,
+      permission: 'insights.view',
+      section: 'INTELLIGENCE',
+      route: AppRoutes.aiStudio,
+    ),
+    AppNavItemConfig(
+      index: 8,
+      label: 'Automations',
+      icon: Icons.tune_rounded,
+      permission: 'settings.manage',
+      section: 'INTELLIGENCE',
+      route: AppRoutes.automations,
+    ),
+
+    // CATALOG SETUP
+    AppNavItemConfig(
+      index: 11,
+      label: 'Catalog Manager',
+      icon: Icons.category_outlined,
+      permission: 'inventory.manage',
+      section: 'CATALOG SETUP',
+      route: '/catalog',
+    ),
+    AppNavItemConfig(
+      index: 12,
+      label: 'Collections',
+      icon: Icons.collections_bookmark_outlined,
+      permission: 'inventory.manage',
+      section: 'CATALOG SETUP',
+      route: '/catalog/collections',
+    ),
+    AppNavItemConfig(
+      index: 13,
+      label: 'Brands',
+      icon: Icons.branding_watermark_outlined,
+      permission: 'inventory.manage',
+      section: 'CATALOG SETUP',
+      route: '/catalog/brands',
+    ),
+    AppNavItemConfig(
+      index: 14,
+      label: 'Attributes',
+      icon: Icons.tune_outlined,
+      permission: 'inventory.manage',
+      section: 'CATALOG SETUP',
+      route: '/catalog/attributes',
+    ),
+  ];
+
   @override
   void initState() {
     super.initState();
-    _selectedIndex = widget.initialIndex;
+    final routeIdx = AppShell.navIndexForRoute(widget.currentRoute);
+    _selectedIndex = routeIdx ?? widget.initialIndex;
+    if (_selectedIndex == 3 && widget.currentRoute != null) {
+      final cleanRoute = widget.currentRoute!.split('?').first.trim();
+      if (cleanRoute == '${AppRoutes.purchasing}/return-to-supplier' ||
+          cleanRoute.contains('return-to-supplier') ||
+          cleanRoute.contains('returnToSupplier') ||
+          widget.currentRoute!.contains('tab=returns') ||
+          widget.currentRoute!.contains('mode=returnToSupplier')) {
+        _purchasingSubSection = 'returnToSupplier';
+        _purchasingTitle = 'Return to Supplier';
+      }
+    }
+    if (_selectedIndex == 1 && widget.currentRoute != null) {
+      final cleanRoute = widget.currentRoute!.split('?').first.trim();
+      if (cleanRoute == AppRoutes.damagedStock ||
+          cleanRoute.contains('damaged-stock')) {
+        _inventoryTitle = 'Damaged Stock & Quarantine';
+      } else if (cleanRoute == AppRoutes.ageing ||
+          cleanRoute.contains('ageing')) {
+        _inventoryTitle = 'Stock Ageing Report';
+      }
+    }
     _checkSearchShortcutTutorial();
     _loadRealBusinessAndLocations();
     CurrentBusinessService.instance.addListener(_onBusinessChanged);
     HeldSalesCount.instance.addListener(_onHeldSalesCount);
+    AuthorizationService.instance.addListener(_onAuthChanged);
+    AuthService.instance.addListener(_onLocationActorChanged);
+    UserProfileService.instance.addListener(_onProfileChanged);
+    _refreshSidebarLogo();
     _refreshHeldSalesCount();
+    AppShell.handleBusinessSwitchHandler = _handleBusinessSwitch;
   }
 
+  void _onProfileChanged() {
+    if (!mounted) return;
+    final profile = UserProfileService.instance.currentProfile;
+    if (profile != null) {
+      _safeSetState(() {
+        _resolvedUserName = profile.displayName;
+        _resolvedUserInitials = profile.initials;
+        if (profile.username != null && profile.username!.isNotEmpty) {
+          _resolvedUsername = profile.username;
+        }
+      });
+    }
+  }
+
+  void _onAuthChanged() {
+    if (!mounted) return;
+    _refreshSidebarLogo();
+    _safeSetState(_syncOperationalLocation);
+  }
+
+  void _onLocationActorChanged() {
+    if (_locationActorGeneration == AuthService.authGeneration) return;
+    _refreshSidebarLogo();
+    _loadOperationalLocations(
+      CurrentBusinessService.instance.currentBusinessId,
+    );
+  }
+
+  String? _lastLoadedBusinessId;
+
   void _onBusinessChanged() {
+    if (AuthService.instance.currentSession == null || !mounted) return;
+    _refreshSidebarLogo();
+    final curBizId = CurrentBusinessService.instance.currentBusinessId;
+    if (curBizId != null &&
+        curBizId.isNotEmpty &&
+        curBizId == _lastLoadedBusinessId) {
+      // Business identity did not change. This notification was a location scope update.
+      // Sync shell's selected location without reloading business metadata, members, or held sales.
+      final newLoc =
+          CurrentBusinessService.instance.currentLocationId ?? 'none';
+      if (_selectedLocation != newLoc) {
+        _safeSetState(_syncOperationalLocation);
+      }
+      return;
+    }
     _loadRealBusinessAndLocations();
   }
 
+  bool _canReadSidebarLogo(String? businessId) {
+    final actorId = AuthService.instance.currentSession?.user.id;
+    final authorization = AuthorizationService.instance;
+    return businessId != null &&
+        actorId != null &&
+        authorization.lastRefreshedUserId == actorId &&
+        authorization.lastRefreshedBusinessId == businessId &&
+        authorization.hasVerifiedLocationScope(businessId) &&
+        (authorization.isOwner || authorization.membershipStatus == 'active');
+  }
+
+  void _refreshSidebarLogo() {
+    final business = CurrentBusinessService.instance;
+    final businessId = business.currentBusinessId;
+    if (businessId == null || !_canReadSidebarLogo(businessId)) {
+      _sidebarLogoRead = null;
+      return;
+    }
+    final authorization = AuthorizationService.instance;
+    final read = (
+      businessId,
+      AuthService.authGeneration,
+      authorization.refreshGeneration,
+    );
+    if (_sidebarLogoRead == read) return;
+    _sidebarLogoRead = read;
+    unawaited(
+      BusinessProfileRepository().refreshCompanyLogo(
+        businessId: businessId,
+        isCurrent: () =>
+            mounted &&
+            _sidebarLogoRead == read &&
+            AuthService.authGeneration == read.$2 &&
+            authorization.refreshGeneration == read.$3 &&
+            business.currentBusinessId == businessId &&
+            _canReadSidebarLogo(businessId),
+      ),
+    );
+  }
+
+  @visibleForTesting
+  Future<void> handleBusinessSwitch(String newBusinessId) =>
+      _handleBusinessSwitch(newBusinessId);
+
   /// Handles an explicit business switch from [SwitchBusinessDialog].
   ///
-  /// This is the only correct way to change the active business at runtime:
-  /// 1. Clear the onboarding cache (prevents old business's state from
-  ///    contaminating the new business's routing).
-  /// 2. Fetch the new business's authoritative onboarding status from Supabase.
-  /// 3. Route to Overview if onboarding is complete, or to the first
-  ///    incomplete onboarding step if not.
+  /// Authoritative switch sequence:
+  /// 1. Authoritative access validation: verifies the account has genuine access to [newBusinessId].
+  /// 2. Account change guard: aborts if user or authGeneration changes during outstanding load.
+  /// 3. Clear stale onboarding cache for the prior business.
+  /// 4. Load authoritative onboarding progress from Supabase.
+  /// 5. Update active business context and refresh authorization permissions.
+  /// 6. Error handling: if validation or load fails, context remains safely bound to the previous
+  ///    tenant with permissions refreshed, and an error is presented without tenant leakage.
+  /// 7. Route based on onboarding status: stays in AppShell if completed, or redirects to
+  ///    the first incomplete step if still mid-onboarding.
   Future<void> _handleBusinessSwitch(String newBusinessId) async {
-    // 1. Clear stale onboarding cache before loading new business.
-    OnboardingRepository.instance.clearCacheForBusiness(
-      OnboardingRepository.instance.currentProgress.businessId ?? '',
-    );
+    final previousBusinessId = CurrentBusinessService.instance.currentBusinessId;
+    final startAuthGeneration = AuthService.authGeneration;
+    final startUserId = AuthService.instance.currentUser?.id;
 
-    // 2. Load authoritative onboarding state for the new business from Supabase.
-    final progress = await OnboardingRepository.instance
-        .loadProgressForBusiness(newBusinessId);
+    bool isStale() {
+      if (!mounted) return true;
+      if (AuthService.authGeneration != startAuthGeneration) return true;
+      if (AuthService.instance.currentUser?.id != startUserId) return true;
+      return false;
+    }
 
-    if (!mounted) return;
+    try {
+      // 1. Authoritative access validation: verify user actually has access to newBusinessId
+      final accessible = await CurrentBusinessService.instance.getAccessibleBusinesses();
 
-    // 3. Route based on the new business's onboarding status.
-    if (progress.isOnboardingCompleted) {
-      // Business is fully onboarded — stay in (or navigate to) the app shell.
-      // Reload locations/workspace name for the new business.
-      _loadRealBusinessAndLocations();
-    } else {
-      // Business is still mid-onboarding — redirect to the correct step.
-      final firstIncomplete = progress.firstIncompleteStep;
-      final targetRoute = AppBootstrapService.routeForStep(firstIncomplete);
-      NavigationGuard.safePushNamedAndRemoveUntil(
-        context,
-        targetRoute,
-        (route) => false,
-        source: 'AppShell._handleBusinessSwitch.midOnboarding',
+      // Guard against account changes during discovery load
+      if (isStale()) {
+        debugPrint('[AppShell] Aborting business switch: account or auth changed during discovery.');
+        return;
+      }
+
+      final isAuthorized = accessible.any((b) => b.id == newBusinessId);
+      if (!isAuthorized) {
+        throw StateError('Unauthorized: Account does not have access to business $newBusinessId');
+      }
+
+      // 2. Clear stale onboarding cache before loading new business.
+      if (previousBusinessId != null && previousBusinessId.isNotEmpty) {
+        OnboardingRepository.instance.clearCacheForBusiness(previousBusinessId);
+      }
+
+      // 3. Load authoritative onboarding state for the new business from Supabase.
+      final progress = await OnboardingRepository.instance
+          .loadProgressForBusiness(newBusinessId);
+
+      // Guard against account changes during onboarding load
+      if (isStale()) {
+        debugPrint('[AppShell] Aborting business switch: account or auth changed during onboarding load.');
+        return;
+      }
+
+      // 4. Update current business context and refresh permissions
+      CurrentBusinessService.instance.setCurrentBusinessId(newBusinessId);
+      await AuthorizationService.instance.refreshAuthorization(businessId: newBusinessId);
+
+      // Guard against account changes during permission refresh
+      if (isStale()) {
+        debugPrint('[AppShell] Aborting business switch: account or auth changed during permission refresh.');
+        return;
+      }
+
+      // 5. Route based on the new business's onboarding status.
+      if (progress.isOnboardingCompleted) {
+        // Business is fully onboarded — stay in (or navigate to) the app shell.
+        // Reload locations/workspace name for the new business.
+        _loadRealBusinessAndLocations();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.apartment_rounded,
+                  color: Color(0xFFD5A46C),
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Switched workspace successfully.',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFF1E1B18),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            margin: const EdgeInsets.all(20),
+            duration: const Duration(milliseconds: 3000),
+          ),
+        );
+      } else {
+        // Business is still mid-onboarding — redirect to the correct step without altering milestones.
+        final firstIncomplete = progress.firstIncompleteStep;
+        final targetRoute = AppBootstrapService.routeForStep(firstIncomplete);
+        if (!mounted) return;
+        NavigationGuard.safePushNamedAndRemoveUntil(
+          context,
+          targetRoute,
+          (route) => false,
+          source: 'AppShell._handleBusinessSwitch.midOnboarding',
+        );
+      }
+    } catch (e) {
+      debugPrint('[AppShell] Failed business switch to $newBusinessId: $e');
+
+      // CRITICAL: A stale operation must never restore an old account’s business,
+      // refresh permissions for that old context, or announce error across account boundaries.
+      if (isStale()) {
+        debugPrint('[AppShell] Stale account in error recovery: skipping rollback and UI.');
+        return;
+      }
+
+      // Same-account error recovery: restore context and permissions appropriately
+      if (previousBusinessId != null &&
+          CurrentBusinessService.instance.currentBusinessId != previousBusinessId) {
+        CurrentBusinessService.instance.setCurrentBusinessId(previousBusinessId);
+      }
+      try {
+        await AuthorizationService.instance.refreshAuthorization(
+          businessId: previousBusinessId,
+        );
+      } catch (err) {
+        debugPrint(
+          '[AppShell] Warning refreshing authorization during error recovery: $err',
+        );
+      }
+
+      // Guard again after async permission refresh in error recovery
+      if (isStale()) {
+        debugPrint('[AppShell] Stale account after error recovery refresh: skipping UI.');
+        return;
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                color: Color(0xFFE57373),
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Failed to switch workspace: $e',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFF321A18),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          margin: const EdgeInsets.all(20),
+          duration: const Duration(milliseconds: 4000),
+        ),
       );
     }
   }
@@ -136,27 +659,189 @@ class _AppShellState extends State<AppShell> {
     _safeSetState(() {});
   }
 
-  Future<void> _refreshHeldSalesCount() async {
-    try {
-      await SalesRepository.instance.countHeldSales();
-    } catch (_) {}
+  Timer? _heldSalesRefreshDebounce;
+
+  void _refreshHeldSalesCount() {
+    _heldSalesRefreshDebounce?.cancel();
+    _heldSalesRefreshDebounce = Timer(
+      const Duration(milliseconds: 300),
+      () async {
+        try {
+          await SalesRepository.instance.countHeldSales();
+        } catch (_) {}
+      },
+    );
   }
 
   @override
   void dispose() {
+    _heldSalesRefreshDebounce?.cancel();
+    if (AppShell.handleBusinessSwitchHandler == _handleBusinessSwitch) {
+      AppShell.handleBusinessSwitchHandler = null;
+    }
     CurrentBusinessService.instance.removeListener(_onBusinessChanged);
     HeldSalesCount.instance.removeListener(_onHeldSalesCount);
+    AuthorizationService.instance.removeListener(_onAuthChanged);
+    AuthService.instance.removeListener(_onLocationActorChanged);
+    UserProfileService.instance.removeListener(_onProfileChanged);
+    _locationTooltipSuppressed.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialIndex != oldWidget.initialIndex &&
-        widget.initialIndex != _selectedIndex) {
+    final newRouteIdx = AppShell.navIndexForRoute(widget.currentRoute);
+    final targetIndex = newRouteIdx ?? widget.initialIndex;
+    final oldRouteIdx = AppShell.navIndexForRoute(oldWidget.currentRoute);
+    final oldTargetIndex = oldRouteIdx ?? oldWidget.initialIndex;
+    if (targetIndex != oldTargetIndex && targetIndex != _selectedIndex) {
+      FocusManager.instance.primaryFocus?.unfocus();
       _safeSetState(() {
-        _selectedIndex = widget.initialIndex;
+        _selectedIndex = targetIndex;
+        _hoveredNavIndex = null;
+        _focusedNavIndex = null;
       });
+    }
+    if (_selectedIndex == 3 && widget.currentRoute != null) {
+      final cleanRoute = widget.currentRoute!.split('?').first.trim();
+      if (cleanRoute == '${AppRoutes.purchasing}/return-to-supplier' ||
+          cleanRoute.contains('return-to-supplier') ||
+          cleanRoute.contains('returnToSupplier') ||
+          widget.currentRoute!.contains('tab=returns') ||
+          widget.currentRoute!.contains('mode=returnToSupplier')) {
+        if (_purchasingSubSection != 'returnToSupplier') {
+          _safeSetState(() {
+            _purchasingSubSection = 'returnToSupplier';
+            _purchasingTitle = 'Return to Supplier';
+          });
+        }
+      }
+    }
+    if (_selectedIndex == 1 && widget.currentRoute != null) {
+      final cleanRoute = widget.currentRoute!.split('?').first.trim();
+      if (cleanRoute == AppRoutes.damagedStock ||
+          cleanRoute.contains('damaged-stock')) {
+        if (_inventoryTitle != 'Damaged Stock & Quarantine') {
+          _safeSetState(() {
+            _inventoryTitle = 'Damaged Stock & Quarantine';
+          });
+        }
+      } else if (cleanRoute == AppRoutes.ageing ||
+          cleanRoute.contains('ageing')) {
+        if (_inventoryTitle != 'Stock Ageing Report') {
+          _safeSetState(() {
+            _inventoryTitle = 'Stock Ageing Report';
+          });
+        }
+      }
+    }
+    if (_selectedIndex == 6 && widget.currentRoute != null) {
+      final cleanRoute = widget.currentRoute!.split('?').first.trim();
+      if (cleanRoute.contains('weekly-sales-summary')) {
+        if (_insightsSubSection != 'weekly_sales_summary') {
+          _safeSetState(() {
+            _insightsSubSection = 'weekly_sales_summary';
+            _insightsTitle = 'Weekly Sales Summary';
+          });
+        }
+      } else if (cleanRoute.contains('restock-recommendation')) {
+        if (_insightsSubSection != 'restock_recommendation') {
+          _safeSetState(() {
+            _insightsSubSection = 'restock_recommendation';
+            _insightsTitle = 'Restock Recommendation';
+          });
+        }
+      } else if (cleanRoute.contains('report-studio') || cleanRoute.contains('reports')) {
+        if (_insightsSubSection != 'report_studio') {
+          _safeSetState(() {
+            _insightsSubSection = 'report_studio';
+            _insightsTitle = 'Report Studio';
+          });
+        }
+      }
+    }
+  }
+
+  /// Last Navigator route name that was synchronized into [_selectedIndex].
+  /// ModalRoute.of() re-fires didChangeDependencies whenever route status
+  /// changes (e.g. a dialog/sheet opens or closes above this route). Syncing
+  /// only on an actual route-name change prevents those events from resetting
+  /// an in-shell selection made after the route was entered.
+  String? _syncedRouteName;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.currentRoute != null) return;
+    final routeName = ModalRoute.of(context)?.settings.name;
+    if (routeName == _syncedRouteName) return;
+    _syncedRouteName = routeName;
+    if (routeName == null || routeName == '/') return;
+    final routeIndex = AppShell.navIndexForRoute(routeName);
+    if (routeIndex != null && routeIndex != _selectedIndex) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _selectedIndex = routeIndex;
+      _hoveredNavIndex = null;
+      _focusedNavIndex = null;
+    }
+    if (_selectedIndex == 3) {
+      final cleanRoute = routeName.split('?').first.trim();
+      if (cleanRoute == '${AppRoutes.purchasing}/return-to-supplier' ||
+          cleanRoute.contains('return-to-supplier') ||
+          cleanRoute.contains('returnToSupplier') ||
+          routeName.contains('tab=returns') ||
+          routeName.contains('mode=returnToSupplier')) {
+        if (_purchasingSubSection != 'returnToSupplier') {
+          _safeSetState(() {
+            _purchasingSubSection = 'returnToSupplier';
+            _purchasingTitle = 'Return to Supplier';
+          });
+        }
+      }
+    }
+    if (_selectedIndex == 1) {
+      final cleanRoute = routeName.split('?').first.trim();
+      if (cleanRoute == AppRoutes.damagedStock ||
+          cleanRoute.contains('damaged-stock')) {
+        if (_inventoryTitle != 'Damaged Stock & Quarantine') {
+          _safeSetState(() {
+            _inventoryTitle = 'Damaged Stock & Quarantine';
+          });
+        }
+      } else if (cleanRoute == AppRoutes.ageing ||
+          cleanRoute.contains('ageing')) {
+        if (_inventoryTitle != 'Stock Ageing Report') {
+          _safeSetState(() {
+            _inventoryTitle = 'Stock Ageing Report';
+          });
+        }
+      }
+    }
+    if (_selectedIndex == 6) {
+      final cleanRoute = routeName.split('?').first.trim();
+      if (cleanRoute.contains('weekly-sales-summary')) {
+        if (_insightsSubSection != 'weekly_sales_summary') {
+          _safeSetState(() {
+            _insightsSubSection = 'weekly_sales_summary';
+            _insightsTitle = 'Weekly Sales Summary';
+          });
+        }
+      } else if (cleanRoute.contains('restock-recommendation')) {
+        if (_insightsSubSection != 'restock_recommendation') {
+          _safeSetState(() {
+            _insightsSubSection = 'restock_recommendation';
+            _insightsTitle = 'Restock Recommendation';
+          });
+        }
+      } else if (cleanRoute.contains('report-studio') || cleanRoute.contains('reports')) {
+        if (_insightsSubSection != 'report_studio') {
+          _safeSetState(() {
+            _insightsSubSection = 'report_studio';
+            _insightsTitle = 'Report Studio';
+          });
+        }
+      }
     }
   }
 
@@ -175,16 +860,25 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _loadRealBusinessAndLocations() async {
+    final generation = AuthService.authGeneration;
+    final bool hasSession =
+        AuthService.instance.currentSession != null ||
+        AppRouter.authOverrideForTesting == true;
+    if (!hasSession || !mounted) return;
+
     final bizId =
         CurrentBusinessService.instance.currentBusinessId ??
         await CurrentBusinessService.instance.resolveCurrentBusinessId();
+    if (generation != AuthService.authGeneration || !hasSession || !mounted) {
+      return;
+    }
+    _lastLoadedBusinessId = bizId;
+    _loadOperationalLocations(bizId);
     final biz = CurrentBusinessService.instance.currentBusiness;
     final onboardingProgress = OnboardingRepository.instance.currentProgress;
 
     String? customDisplayName;
-    String? logoUrl;
     if (bizId != null && bizId.isNotEmpty) {
-      logoUrl = AppPreferencesService.instance.getCompanyLogoUrl(bizId);
       try {
         final profileRow = await Supabase.instance.client
             .from('business_profile_settings')
@@ -200,8 +894,10 @@ class _AppShellState extends State<AppShell> {
 
     String wsName =
         customDisplayName ??
-        biz?.legalName ??
-        onboardingProgress.businessName ??
+        (biz?.id == bizId ? biz?.legalName : null) ??
+        (onboardingProgress.businessId == bizId
+            ? onboardingProgress.businessName
+            : null) ??
         'ThreadStock Workspace';
 
     String? uName;
@@ -215,26 +911,16 @@ class _AppShellState extends State<AppShell> {
         }
         // Always try profile for the most up-to-date values
         try {
-          final profile = await Supabase.instance.client
-              .from('profiles')
-              .select('full_name, username')
-              .eq('id', user.id)
-              .maybeSingle();
-          final p = profile?['full_name'] as String?;
-          if (p != null && p.trim().isNotEmpty) {
-            uName = p.trim();
+          final profile = await UserProfileService.instance.loadProfile();
+          if (profile != null) {
+            uName = profile.displayName;
+            if (profile.username != null && profile.username!.isNotEmpty) {
+              _resolvedUsername = profile.username;
+            }
           } else {
             uName ??= meta?.trim();
           }
-          // username: prefer profiles.username, fallback to user_metadata
-          final dbUsername = profile?['username'] as String?;
-          if (dbUsername != null && dbUsername.isNotEmpty) {
-            _resolvedUsername = dbUsername;
-          } else if (metaUsername != null && metaUsername.isNotEmpty) {
-            _resolvedUsername = metaUsername;
-          }
         } catch (_) {
-          // profiles query failed (e.g. username column not yet migrated)
           if (uName == null && meta != null) uName = meta.trim();
           if (_resolvedUsername == null && metaUsername != null) {
             _resolvedUsername = metaUsername;
@@ -256,48 +942,88 @@ class _AppShellState extends State<AppShell> {
       }
     }
 
-    List<StockLocation> locs = [];
-    int bizCount = 1;
+    AccessibleBusinessesState bizState = AccessibleBusinessesState.loading;
+    int? bizCount;
+    Object? bizError;
     try {
-      locs = await LocationRepository().getLocations(businessId: bizId);
-    } catch (_) {}
-    try {
-      final uid = Supabase.instance.client.auth.currentUser?.id;
-      if (uid != null) {
-        final result = await Supabase.instance.client
-            .from('business_members')
-            .select('business_id')
-            .eq('user_id', uid);
-        final rows = result as List;
-        bizCount = rows.length > 1 ? rows.length : 1;
-      }
-    } catch (_) {
-      // business_members may not be accessible — keep default 1
+      final accessibleList = await CurrentBusinessService.instance
+          .getAccessibleBusinesses();
+      bizCount = accessibleList.length;
+      bizState = AccessibleBusinessesState.success;
+    } catch (e) {
+      bizError = e;
+      bizState = AccessibleBusinessesState.failure;
+      bizCount = null;
     }
 
-    if (mounted) {
+    if (mounted &&
+        generation == AuthService.authGeneration &&
+        bizId == CurrentBusinessService.instance.currentBusinessId) {
       setState(() {
-        _resolvedWorkspaceName = wsName;
+        _workspaceName = wsName;
+        _workspaceNameBusinessId = bizId;
+        _workspaceNameAuthGeneration = generation;
         _resolvedUserName = displayName;
         _resolvedUserInitials = initials;
-        _companyLogoUrl = logoUrl;
-        _availableLocations = locs;
-        _accessibleBusinessCount = bizCount;
-        if (locs.isNotEmpty) {
-          if (_selectedLocation != 'all' &&
-              !_availableLocations.any((l) => l.id == _selectedLocation)) {
-            _selectedLocation = locs.first.id;
-          }
-        } else {
-          _selectedLocation = 'none';
-        }
-        CurrentBusinessService.instance.setCurrentLocationId(
-          (_selectedLocation == 'none' || _selectedLocation == 'all')
-              ? null
-              : _selectedLocation,
-        );
+        _accessibleBusinessCount = bizCount ?? 0;
+        _accessibleBusinessesState = bizState;
+        _accessibleBusinessesError = bizError;
       });
       _refreshHeldSalesCount();
+    }
+  }
+
+  Future<void> _loadOperationalLocations(String? businessId) async {
+    final revision = ++_locationReadRevision;
+    final actor = AuthService.authGeneration;
+    _locationActorGeneration = actor;
+    _safeSetState(() {
+      _locationsLoading = businessId != null;
+      _locationsFailed = false;
+      _locationMetadata = [];
+      _syncOperationalLocation();
+    });
+    if (businessId == null) return;
+
+    List<StockLocation>? locations;
+    try {
+      locations = await LocationRepository().getLocations(
+        businessId: businessId,
+        requireFresh: AppRouter.authOverrideForTesting != true,
+      );
+    } catch (_) {
+      // The header reports a failed read separately from a verified empty scope.
+    }
+    _safeSetState(() {
+      if (revision != _locationReadRevision ||
+          actor != AuthService.authGeneration ||
+          businessId != CurrentBusinessService.instance.currentBusinessId) {
+        return;
+      }
+      _locationsLoading = false;
+      _locationsFailed = locations == null;
+      _locationMetadata = locations ?? [];
+      _syncOperationalLocation();
+    });
+  }
+
+  void _syncOperationalLocation() {
+    final business = CurrentBusinessService.instance;
+    final businessId = business.currentBusinessId;
+    _availableLocations =
+        businessId != null &&
+            _locationActorGeneration == AuthService.authGeneration
+        ? business.authorizedLocations(businessId, _locationMetadata)
+        : [];
+    final selected = businessId == null
+        ? null
+        : business.resolveOperationalLocation(businessId, _availableLocations);
+    _selectedLocation = selected ?? 'none';
+    if (selected == null) {
+      business.clearOperationalLocation();
+    } else if (selected != business.currentLocationId ||
+        business.currentInventoryLocationId == 'none') {
+      business.setSelectedLocation(selected);
     }
   }
 
@@ -313,10 +1039,185 @@ class _AppShellState extends State<AppShell> {
           )
           .name;
     }
-    return 'Primary Location';
+    return _locationStateLabel;
+  }
+
+  String get _locationStateLabel {
+    final authorization = AuthorizationService.instance;
+    final businessId = CurrentBusinessService.instance.currentBusinessId;
+    if (_locationsLoading || authorization.isLoading)
+      return 'Loading locations…';
+    if (_locationsFailed ||
+        businessId == null ||
+        !authorization.hasVerifiedLocationScope(businessId)) {
+      return 'Location access unavailable';
+    }
+    return _locationMetadata.isEmpty && authorization.isOwner
+        ? 'No location configured'
+        : 'No accessible locations';
+  }
+
+  Widget _buildInsightsViewSelector() {
+    return PopupMenuButton<String>(
+      key: const ValueKey('topbar_insights_view_dropdown'),
+      tooltip: 'Switch Insights View',
+      offset: const Offset(0, 36),
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      onSelected: (val) {
+        setState(() {
+          _insightsSubSection = val;
+          if (val == 'report_studio') {
+            _insightsTitle = 'Report Studio';
+          } else if (val == 'weekly_sales_summary') {
+            _insightsTitle = 'Weekly Sales Summary';
+          } else if (val == 'restock_recommendation') {
+            _insightsTitle = 'Restock Recommendation';
+          } else if (val == 'dead_stock') {
+            _insightsTitle = 'Dead Stock Analysis';
+          } else if (val == 'anomaly_center') {
+            _insightsTitle = 'Anomaly Center';
+          } else if (val == 'forecast_accuracy') {
+            _insightsTitle = 'Forecast Accuracy';
+          } else if (val == 'profitability') {
+            _insightsTitle = 'Profitability Analysis';
+          } else if (val == 'locations') {
+            _insightsTitle = 'Location Comparison';
+          } else if (val == 'suppliers') {
+            _insightsTitle = 'Supplier Performance';
+          }
+        });
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          key: const ValueKey('insights_menu_report_studio'),
+          value: 'report_studio',
+          child: Row(
+            children: [
+              const Icon(Icons.bar_chart_rounded, size: 16, color: Color(0xFF8D6433)),
+              const SizedBox(width: 8),
+              Text(
+                'Report Studio',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: _insightsSubSection == 'report_studio' ? FontWeight.w600 : FontWeight.w400,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          key: const ValueKey('insights_menu_weekly_sales'),
+          value: 'weekly_sales_summary',
+          child: Row(
+            children: [
+              const Icon(Icons.table_chart_outlined, size: 16, color: Color(0xFF2662A6)),
+              const SizedBox(width: 8),
+              Text(
+                'Weekly Sales Summary',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: _insightsSubSection == 'weekly_sales_summary' ? FontWeight.w600 : FontWeight.w400,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          key: const ValueKey('insights_menu_restock'),
+          value: 'restock_recommendation',
+          child: Row(
+            children: [
+              const Icon(Icons.auto_awesome_outlined, size: 16, color: Color(0xFF2E6E38)),
+              const SizedBox(width: 8),
+              Text(
+                'Restock Recommendation',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: _insightsSubSection == 'restock_recommendation' ? FontWeight.w600 : FontWeight.w400,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          key: const ValueKey('insights_menu_dead_stock'),
+          value: 'dead_stock',
+          child: Row(
+            children: [
+              const Icon(Icons.archive_outlined, size: 16, color: Color(0xFF6B6358)),
+              const SizedBox(width: 8),
+              Text(
+                'Dead Stock Analysis',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: _insightsSubSection == 'dead_stock' ? FontWeight.w600 : FontWeight.w400,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          key: const ValueKey('insights_menu_anomalies'),
+          value: 'anomaly_center',
+          child: Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFB45309)),
+              const SizedBox(width: 8),
+              Text(
+                'Anomaly Center',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: _insightsSubSection == 'anomaly_center' ? FontWeight.w600 : FontWeight.w400,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1EBE4),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xFFDED5CA)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Views',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF1E293B),
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 14,
+              color: Color(0xFF64748B),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildLocationDropdown() {
+    final business = CurrentBusinessService.instance;
+    final businessId = business.currentBusinessId;
+    final canSelectAll =
+        businessId != null && business.canSelectAllLocations(businessId);
     if (_availableLocations.isEmpty) {
       return Row(
         key: const ValueKey('topbar_location_empty_state'),
@@ -339,7 +1240,7 @@ class _AppShellState extends State<AppShell> {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  'No location configured',
+                  _locationStateLabel,
                   style: GoogleFonts.inter(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
@@ -349,97 +1250,111 @@ class _AppShellState extends State<AppShell> {
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          InkWell(
-            onTap: () {
-              setState(() {
-                _selectedIndex = 9;
-                _settingsSection = 'add_location';
-                _settingsTitle = 'Add Location';
-              });
-            },
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xFFD4AF37).withOpacity(0.12),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: const Color(0xFFD4AF37).withOpacity(0.4),
+          if (_locationStateLabel == 'No location configured' &&
+              AuthorizationService.instance.can('settings.manage')) ...[
+            const SizedBox(width: 8),
+            InkWell(
+              onTap: () {
+                setState(() {
+                  _selectedIndex = 9;
+                  _settingsSection = 'add_location';
+                  _settingsTitle = 'Add Location';
+                });
+              },
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD4AF37).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: const Color(0xFFD4AF37).withOpacity(0.4),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.add_rounded,
+                      size: 14,
+                      color: Color(0xFF997A15),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Add Location',
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF997A15),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.add_rounded,
-                    size: 14,
-                    color: Color(0xFF997A15),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Add Location',
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF997A15),
-                    ),
-                  ),
-                ],
-              ),
             ),
-          ),
+          ],
         ],
       );
     }
 
-    return ThreadStockDropdown<String>(
-      key: const ValueKey('topbar_location_dropdown'),
-      value: _selectedLocation == 'all'
-          ? 'all'
-          : (_availableLocations.any((l) => l.id == _selectedLocation)
-              ? _selectedLocation
-              : (_availableLocations.isNotEmpty
-                    ? _availableLocations.first.id
-                    : 'none')),
-      isBorderless: true,
-      menuWidth: 260,
-      triggerLabel: (item) => context.isCompactDesktop
-          ? item.title
-          : (item.subtitle != null && item.subtitle!.isNotEmpty
-                ? '${item.title} (${item.subtitle})'
-                : item.title),
-      items: [
-        const ThreadStockDropdownItem(
-          value: 'all',
-          title: 'All Locations',
-          icon: Icons.storefront_outlined,
-        ),
-        ..._availableLocations.map(
-          (l) => ThreadStockDropdownItem(
-            value: l.id,
-            title: l.name,
-            subtitle: (l.city != null && l.city!.isNotEmpty)
-                ? l.city
-                : null,
-            icon: Icons.warehouse_outlined,
-          ),
-        ),
-      ],
-      onChanged: (val) {
-        if (val != 'none') {
-          setState(() => _selectedLocation = val);
-          CurrentBusinessService.instance.setCurrentLocationId(
-            val == 'all' ? null : val,
-          );
-        }
-      },
-      footerAction: ThreadStockDropdownAction(
-        label: 'Manage locations',
-        icon: Icons.settings_outlined,
-        onTap: () {
-          setState(() => _selectedIndex = 9);
+    return ThreadStockTooltip.fromKey(
+      TooltipKey.locationSelector,
+      suppressNotifier: _locationTooltipSuppressed,
+      child: ThreadStockDropdown<String>(
+        key: const ValueKey('topbar_location_dropdown'),
+        value: _selectedLocation,
+        isBorderless: true,
+        menuWidth: 260,
+        triggerLabel: (item) => item.title,
+        onMenuStateChanged: (isOpen) {
+          _locationTooltipSuppressed.value = isOpen;
         },
+        items: [
+          if (canSelectAll)
+            const ThreadStockDropdownItem(
+              value: 'all',
+              title: 'All Locations',
+              icon: Icons.storefront_outlined,
+            ),
+          ..._availableLocations.map(
+            (l) => ThreadStockDropdownItem(
+              value: l.id,
+              title: (l.city != null && l.city!.trim().isNotEmpty)
+                  ? '${l.name} (${l.city!.trim()})'
+                  : l.name,
+              subtitle: l.locationType == 'warehouse'
+                  ? 'Warehouse'
+                  : 'Retail Store',
+              icon: Icons.warehouse_outlined,
+            ),
+          ),
+        ],
+        onChanged: (val) {
+          if (businessId != business.currentBusinessId || businessId == null)
+            return;
+          if ((val == 'all' && business.canSelectAllLocations(businessId)) ||
+              _availableLocations.any(
+                (location) =>
+                    location.id == val &&
+                    AuthorizationService.instance.hasLocationAccess(
+                      val,
+                      businessId: businessId,
+                    ),
+              )) {
+            setState(() => _selectedLocation = val);
+            CurrentBusinessService.instance.setSelectedLocation(val);
+          }
+        },
+        footerAction: ThreadStockDropdownAction(
+          label: 'Manage locations',
+          icon: Icons.settings_outlined,
+          onTap: () {
+            setState(() => _selectedIndex = 9);
+          },
+        ),
       ),
     );
   }
@@ -451,12 +1366,21 @@ class _AppShellState extends State<AppShell> {
   String _salesSubSection = 'overview';
   String _purchasingTitle = 'Purchasing';
   String _purchasingSubSection = 'purchaseOrders';
+  String? _purchasingInitialSupplierId;
+  String? _purchasingInitialSupplierName;
+  String? _purchasingInitialProductId;
+  String? _purchasingInitialProductName;
+  String? _purchasingInitialVariantId;
+  String? _purchasingInitialVariantName;
+  String? _purchasingInitialSku;
+  String? _purchasingInitialLocationId;
+  int? _purchasingInitialCostPrice;
+  int? _purchasingInitialAvailable;
   String _transfersTitle = 'Stock Transfers';
-  String _suppliersTitle = 'Suppliers';
-  String _insightsTitle = 'Restock Recommendation';
-  String _insightsSubSection = 'restock_recommendation';
+  String _suppliersTitle = 'Partner Directory';
+  String _insightsTitle = 'Report Studio';
+  String _insightsSubSection = 'report_studio';
   String _automationsTitle = 'Create Automation';
-  String _automationsSubSection = 'create_automation';
 
   String _getSearchHint() {
     if (_selectedIndex == 9) {
@@ -574,6 +1498,12 @@ class _AppShellState extends State<AppShell> {
       return 'Search inventory, POs, actions...';
     }
 
+    if (_selectedIndex == 6 &&
+        (_insightsSubSection == 'report_studio' ||
+            _insightsSubSection == 'weekly_sales_summary')) {
+      return 'Search reports, templates or analytics...';
+    }
+
     if (_selectedIndex == 6 && _insightsSubSection == 'suppliers') {
       return 'Search analytics, suppliers, or insights...';
     }
@@ -621,66 +1551,101 @@ class _AppShellState extends State<AppShell> {
           _safeSetState(() {
             _selectedIndex = index;
             if (index == 1) {
-              if (title != null) _inventoryTitle = title;
+              if (subSection == 'history') {
+                _inventoryTitle = 'Stock History';
+              } else if (title != null) {
+                _inventoryTitle = title;
+              }
             } else if (index == 2) {
               if (title != null) _salesTitle = title;
               if (subSection != null) _salesSubSection = subSection;
+            } else if (index == 3) {
+              if (title != null) _purchasingTitle = title;
+              if (subSection != null) _purchasingSubSection = subSection;
+            } else if (index == 4) {
+              if (title != null) _transfersTitle = title;
             }
           });
         },
       );
     }
     if (_selectedIndex == 1) {
-      final invMode = (_inventoryTitle == 'Product details')
-          ? InventoryPageMode.productDetails
-          : ((_inventoryTitle == 'Inventory' ||
-                    _inventoryTitle == 'Stock Registry')
-                ? InventoryPageMode.stockList
-                : ((_inventoryTitle == 'Variant Matrix Configurator')
-                      ? InventoryPageMode.variantMatrix
-                      : ((_inventoryTitle == 'Create New Product' ||
-                                _inventoryTitle == 'Add Product')
-                            ? InventoryPageMode.createProduct
-                            : ((_inventoryTitle == 'Stock Count Reconciliation')
-                                  ? InventoryPageMode.reconciliation
-                                  : ((_inventoryTitle == 'Active Stock Count')
-                                        ? InventoryPageMode.activeStockCount
-                                        : ((_inventoryTitle == 'Labels')
-                                              ? InventoryPageMode.labels
-                                              : ((_inventoryTitle ==
-                                                            'Location Details' ||
-                                                        _inventoryTitle ==
-                                                            'SoHo Flagship Store')
-                                                    ? InventoryPageMode
-                                                          .locationDetails
-                                                    : ((_inventoryTitle ==
-                                                              'Locations')
-                                                          ? InventoryPageMode
-                                                                .locations
-                                                          : ((_inventoryTitle ==
-                                                                        'New Adjustment' ||
-                                                                    _inventoryTitle ==
-                                                                        'Stock Adjustment' ||
-                                                                    _inventoryTitle ==
-                                                                        'Adjustments')
-                                                                ? InventoryPageMode
-                                                                      .stockAdjustment
-                                                                : (_inventoryTitle ==
-                                                                          'Import Inventory'
-                                                                      ? InventoryPageMode
-                                                                            .uploadFile
-                                                                      : (_inventoryTitle ==
-                                                                                'Map & Validate Data'
-                                                                            ? InventoryPageMode.mapValidate
-                                                                            : (_inventoryTitle == 'Validate Rows'
-                                                                                  ? InventoryPageMode.validateRows
-                                                                                  : (_inventoryTitle == 'Review & Import'
-                                                                                        ? InventoryPageMode.reviewImport
-                                                                                        : (_inventoryTitle == 'Inventory Analytics'
-                                                                                              ? InventoryPageMode.analytics
-                                                                                              : InventoryPageMode.ageingReport))))))))))))));
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Inventory',
+        requiredPermission: 'inventory.view',
+      );
+      if (authGuard != null) return authGuard;
+      final InventoryPageMode invMode;
+      switch (_inventoryTitle) {
+        case 'Product details':
+          invMode = InventoryPageMode.productDetails;
+          break;
+        case 'Inventory':
+        case 'Stock Registry':
+          invMode = InventoryPageMode.stockList;
+          break;
+        case 'Variant Matrix Configurator':
+          invMode = InventoryPageMode.variantMatrix;
+          break;
+        case 'Create New Product':
+        case 'Add Product':
+          invMode = InventoryPageMode.createProduct;
+          break;
+        case 'Stock Count Reconciliation':
+          invMode = InventoryPageMode.reconciliation;
+          break;
+        case 'Active Stock Count':
+          invMode = InventoryPageMode.activeStockCount;
+          break;
+        case 'Labels':
+          invMode = InventoryPageMode.labels;
+          break;
+        case 'Location Details':
+        case 'SoHo Flagship Store':
+          invMode = InventoryPageMode.locationDetails;
+          break;
+        case 'Locations':
+          invMode = InventoryPageMode.locations;
+          break;
+        case 'New Adjustment':
+        case 'Stock Adjustment':
+        case 'Adjustments':
+          invMode = InventoryPageMode.stockAdjustment;
+          break;
+        case 'Import Inventory':
+          invMode = InventoryPageMode.uploadFile;
+          break;
+        case 'Map & Validate Data':
+          invMode = InventoryPageMode.mapValidate;
+          break;
+        case 'Validate Rows':
+          invMode = InventoryPageMode.validateRows;
+          break;
+        case 'Review & Import':
+          invMode = InventoryPageMode.reviewImport;
+          break;
+        case 'Inventory Analytics':
+          invMode = InventoryPageMode.analytics;
+          break;
+        case 'Damaged Stock & Quarantine':
+        case 'Damaged Stock':
+          invMode = InventoryPageMode.damagedStock;
+          break;
+        case 'Stock Ageing Report':
+        case 'Inventory Ageing':
+          invMode = InventoryPageMode.ageingReport;
+          break;
+        case 'Stock History & Audit Log':
+        case 'Stock History':
+          invMode = InventoryPageMode.stockHistory;
+          break;
+        default:
+          invMode = InventoryPageMode.stockList;
+          break;
+      }
       return InventoryPage(
         businessId: CurrentBusinessService.instance.currentBusinessId,
+        locationId: _selectedLocation == 'none' ? null : _selectedLocation,
         initialMode: invMode,
         onTitleChanged: (title) {
           if (_inventoryTitle != title) {
@@ -689,9 +1654,58 @@ class _AppShellState extends State<AppShell> {
             });
           }
         },
+        onReplenishProduct:
+            ({
+              required String productId,
+              required String productName,
+              String? sku,
+              String? variantId,
+              String? variantName,
+              String? supplierId,
+              String? supplierName,
+              String? locationId,
+              int? costPrice,
+              int? available,
+            }) {
+              _safeSetState(() {
+                _selectedIndex = 3; // Purchasing
+                _purchasingTitle = 'Create Purchase Order';
+                _purchasingSubSection = 'createPo';
+                _purchasingInitialSupplierId = supplierId;
+                _purchasingInitialSupplierName = supplierName;
+                _purchasingInitialProductId = productId;
+                _purchasingInitialProductName = productName;
+                _purchasingInitialVariantId = variantId;
+                _purchasingInitialVariantName = variantName;
+                _purchasingInitialSku = sku;
+                _purchasingInitialLocationId = locationId;
+                _purchasingInitialCostPrice = costPrice;
+                _purchasingInitialAvailable = available;
+              });
+            },
+        onTransferProduct:
+            ({
+              required String productId,
+              required String productName,
+              String? sourceLocationName,
+              String? destinationLocationName,
+              String? sourceLocationId,
+              String? destinationLocationId,
+              String? variantId,
+            }) {
+              _safeSetState(() {
+                _selectedIndex = 4; // Transfers
+                _transfersTitle = 'New Stock Transfer';
+              });
+            },
       );
     }
     if (_selectedIndex == 2) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Sales',
+        requiredPermission: 'sales.view',
+      );
+      if (authGuard != null) return authGuard;
       final salesMode = _salesSubSection == 'heldSales'
           ? SalesPageMode.heldSales
           : (_salesSubSection == 'invoice'
@@ -726,25 +1740,50 @@ class _AppShellState extends State<AppShell> {
             }
           });
         },
+        onConfigureGst: () {
+          _safeSetState(() {
+            _selectedIndex = 9;
+            _settingsTitle = 'Settings';
+            _settingsSubtitle = 'Business Profile';
+            _settingsSection = 'business_profile';
+          });
+        },
       );
     }
     if (_selectedIndex == 3) {
-      final canViewPurchasing = AuthorizationService.instance.can('purchasing.view');
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Purchasing',
+        requiredPermission: 'purchasing.view',
+      );
+      if (authGuard != null) return authGuard;
+      final canViewPurchasing = AuthorizationService.instance.can(
+        'purchasing.view',
+      );
       final mode = !canViewPurchasing
           ? PurchasingViewMode.accessRestricted
           : (_purchasingSubSection == 'returnToSupplier'
-              ? PurchasingViewMode.returnToSupplier
-              : (_purchasingSubSection == 'accessRestricted'
-                    ? PurchasingViewMode.accessRestricted
-                    : (_purchasingSubSection == 'createPo'
-                          ? PurchasingViewMode.createPo
-                          : (_purchasingSubSection == 'poDetail' ||
-                                    _purchasingSubSection == 'poDetail10482'
-                                ? PurchasingViewMode.poDetail
-                                : PurchasingViewMode.overview))));
+                ? PurchasingViewMode.returnToSupplier
+                : (_purchasingSubSection == 'accessRestricted'
+                      ? PurchasingViewMode.accessRestricted
+                      : (_purchasingSubSection == 'createPo'
+                            ? PurchasingViewMode.createPo
+                            : (_purchasingSubSection == 'poDetail'
+                                  ? PurchasingViewMode.poDetail
+                                  : PurchasingViewMode.overview))));
       return PurchasingPage(
+        key: ValueKey('purchasing_page_$_purchasingSubSection'),
         initialMode: mode,
-        initialPoNumber: 'PO-8902',
+        initialPoNumber: '',
+        initialSupplierId: _purchasingInitialSupplierId,
+        initialSupplierName: _purchasingInitialSupplierName,
+        initialProductId: _purchasingInitialProductId,
+        initialProductName: _purchasingInitialProductName,
+        initialVariantId: _purchasingInitialVariantId,
+        initialVariantName: _purchasingInitialVariantName,
+        initialSku: _purchasingInitialSku,
+        initialLocationId: _purchasingInitialLocationId,
+        initialCostPrice: _purchasingInitialCostPrice,
+        initialAvailable: _purchasingInitialAvailable,
         onNavigateToDashboard: () {
           _safeSetState(() => _selectedIndex = 0);
         },
@@ -759,8 +1798,8 @@ class _AppShellState extends State<AppShell> {
                 _purchasingSubSection = 'accessRestricted';
               } else if (title == 'Create Purchase Order') {
                 _purchasingSubSection = 'createPo';
-              } else if (title == 'PO #10482') {
-                _purchasingSubSection = 'poDetail10482';
+              } else if (title.startsWith('PO ') || title.startsWith('PO-')) {
+                _purchasingSubSection = 'poDetail';
               } else {
                 _purchasingSubSection = 'overview';
               }
@@ -770,6 +1809,11 @@ class _AppShellState extends State<AppShell> {
       );
     }
     if (_selectedIndex == 4) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Stock Transfers',
+        requiredPermission: 'transfers.view',
+      );
+      if (authGuard != null) return authGuard;
       final mode = (_transfersTitle == 'New Stock Transfer')
           ? TransfersViewMode.newTransfer
           : ((_transfersTitle == 'Receiving' ||
@@ -797,27 +1841,42 @@ class _AppShellState extends State<AppShell> {
         },
         onNavigateToOverview: () {
           _safeSetState(() {
-            _transfersTitle = 'Receiving';
+            _transfersTitle = 'Stock Transfers';
           });
         },
       );
     }
     if (_selectedIndex == 5) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Suppliers',
+        requiredPermission: 'purchasing.manage',
+      );
+      if (authGuard != null) return authGuard;
       final mode =
           (_suppliersTitle == 'Partner Directory' ||
-              _suppliersTitle == 'Partners & Manufacturers')
+              _suppliersTitle == 'Partners & Manufacturers' ||
+              _suppliersTitle == 'Suppliers')
           ? SuppliersViewMode.directory
           : SuppliersViewMode.profile;
       return SuppliersPage(
         initialMode: mode,
-        supplierName: _suppliersTitle == 'Partner Directory'
-            ? 'wfgwe'
+        supplierName: (mode == SuppliersViewMode.directory)
+            ? ''
             : _suppliersTitle,
         onNavigateToPo: (poNumber) {
           _safeSetState(() {
             _selectedIndex = 3; // Purchasing
             _purchasingTitle = poNumber;
-            _purchasingSubSection = 'poDetail10482';
+            _purchasingSubSection = 'poDetail';
+          });
+        },
+        onNavigateToCreatePo: (supplierId, supplierName) {
+          _safeSetState(() {
+            _selectedIndex = 3; // Purchasing
+            _purchasingTitle = 'Create Purchase Order';
+            _purchasingSubSection = 'createPo';
+            _purchasingInitialSupplierId = supplierId;
+            _purchasingInitialSupplierName = supplierName;
           });
         },
         onTitleChanged: (title) {
@@ -830,43 +1889,67 @@ class _AppShellState extends State<AppShell> {
       );
     }
     if (_selectedIndex == 6) {
-      final mode =
-          (_insightsSubSection == 'restock_recommendation' ||
-              _insightsTitle == 'Restock Recommendation')
-          ? InsightsViewMode.restockRecommendation
-          : ((_insightsSubSection == 'shrinkage_investigation' ||
-                    _insightsSubSection == 'investigation')
-                ? InsightsViewMode.shrinkageInvestigation
-                : ((_insightsSubSection == 'anomaly_center' ||
-                          _insightsSubSection == 'anomalies')
-                      ? InsightsViewMode.anomalyCenter
-                      : (_insightsSubSection == 'dead_stock'
-                            ? InsightsViewMode.deadStock
-                            : (_insightsSubSection == 'forecast_accuracy' ||
-                                      _insightsSubSection == 'forecasting'
-                                  ? InsightsViewMode.forecastAccuracy
-                                  : (_insightsSubSection == 'suppliers'
-                                        ? InsightsViewMode.supplierPerformance
-                                        : (_insightsSubSection == 'locations'
-                                              ? InsightsViewMode
-                                                    .locationComparison
-                                              : (_insightsSubSection ==
-                                                        'profitability'
-                                                    ? InsightsViewMode
-                                                          .profitabilityAnalysis
-                                                    : InsightsViewMode
-                                                          .reportStudio)))))));
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Insights',
+        requiredPermission: 'insights.view',
+      );
+      if (authGuard != null) return authGuard;
+      final sub = _insightsSubSection.toLowerCase().trim();
+      final title = _insightsTitle.trim();
+
+      InsightsViewMode mode;
+      if (sub == 'report_studio' || sub == 'reports' || title == 'Report Studio') {
+        mode = InsightsViewMode.reportStudio;
+      } else if (sub == 'weekly_sales_summary' || title == 'Weekly Sales Summary') {
+        mode = InsightsViewMode.weeklySalesSummary;
+      } else if (sub == 'restock_recommendation' || title == 'Restock Recommendation') {
+        mode = InsightsViewMode.restockRecommendation;
+      } else if (sub == 'shrinkage_investigation' || sub == 'investigation' || title == 'Shrinkage Investigation') {
+        mode = InsightsViewMode.shrinkageInvestigation;
+      } else if (sub == 'anomaly_center' || sub == 'anomalies' || title == 'Anomaly Center') {
+        mode = InsightsViewMode.anomalyCenter;
+      } else if (sub == 'dead_stock' || title == 'Dead Stock Analysis') {
+        mode = InsightsViewMode.deadStock;
+      } else if (sub == 'forecast_accuracy' || sub == 'forecasting' || title == 'Forecast Accuracy') {
+        mode = InsightsViewMode.forecastAccuracy;
+      } else if (sub == 'suppliers' || title == 'Supplier Performance') {
+        mode = InsightsViewMode.supplierPerformance;
+      } else if (sub == 'locations' || title == 'Location Comparison') {
+        mode = InsightsViewMode.locationComparison;
+      } else if (sub == 'profitability' || title == 'Profitability Analysis') {
+        mode = InsightsViewMode.profitabilityAnalysis;
+      } else {
+        mode = InsightsViewMode.reportStudio;
+      }
+
       return InsightsPage(
+        key: ValueKey('insights_page_${mode.name}'),
         initialMode: mode,
         showScheduleDialogOnInit: false,
-        onTitleChanged: (title) {
-          if (_insightsTitle != title) {
+        onTitleChanged: (newTitle) {
+          if (_insightsTitle != newTitle) {
             _safeSetState(() {
-              _insightsTitle = title;
-              if (title == 'Shrinkage Investigation') {
+              _insightsTitle = newTitle;
+              if (newTitle == 'Report Studio') {
+                _insightsSubSection = 'report_studio';
+              } else if (newTitle == 'Weekly Sales Summary') {
+                _insightsSubSection = 'weekly_sales_summary';
+              } else if (newTitle == 'Restock Recommendation') {
+                _insightsSubSection = 'restock_recommendation';
+              } else if (newTitle == 'Shrinkage Investigation') {
                 _insightsSubSection = 'shrinkage_investigation';
-              } else if (title == 'Anomaly Center') {
+              } else if (newTitle == 'Anomaly Center') {
                 _insightsSubSection = 'anomaly_center';
+              } else if (newTitle == 'Dead Stock Analysis') {
+                _insightsSubSection = 'dead_stock';
+              } else if (newTitle == 'Forecast Accuracy') {
+                _insightsSubSection = 'forecast_accuracy';
+              } else if (newTitle == 'Supplier Performance') {
+                _insightsSubSection = 'suppliers';
+              } else if (newTitle == 'Location Comparison') {
+                _insightsSubSection = 'locations';
+              } else if (newTitle == 'Profitability Analysis') {
+                _insightsSubSection = 'profitability';
               }
             });
           }
@@ -881,11 +1964,19 @@ class _AppShellState extends State<AppShell> {
           _safeSetState(() => _selectedIndex = 3);
         },
         onNavigateToSuppliers: () {
-          _safeSetState(() => _selectedIndex = 5);
+          _safeSetState(() {
+            _selectedIndex = 5;
+            _suppliersTitle = 'Partner Directory';
+          });
         },
       );
     }
     if (_selectedIndex == 7) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'AI Studio',
+        requiredPermission: 'insights.view',
+      );
+      if (authGuard != null) return authGuard;
       final mode =
           (_aiStudioSubSection == 'demand_forecast' ||
               _aiStudioTitle == 'Demand Forecast')
@@ -927,6 +2018,11 @@ class _AppShellState extends State<AppShell> {
       );
     }
     if (_selectedIndex == 9) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Settings',
+        requiredPermission: 'settings.view',
+      );
+      if (authGuard != null) return authGuard;
       return SettingsPage(
         initialSection: _settingsSection,
         onSubNavChanged: (title, subtitle) {
@@ -986,6 +2082,11 @@ class _AppShellState extends State<AppShell> {
         _selectedIndex == 12 ||
         _selectedIndex == 13 ||
         _selectedIndex == 14) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Catalog Setup',
+        requiredPermission: 'inventory.manage',
+      );
+      if (authGuard != null) return authGuard;
       final tab = _selectedIndex == 11
           ? CatalogTab.categories
           : (_selectedIndex == 12
@@ -1007,26 +2108,386 @@ class _AppShellState extends State<AppShell> {
       );
     }
     if (_selectedIndex == 8) {
-      final mode =
-          (_automationsSubSection == 'create_automation' ||
-              _automationsTitle == 'Create Automation')
-          ? AutomationsViewMode.createAutomation
-          : AutomationsViewMode.runDetail;
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Automations',
+        requiredPermission: 'settings.manage',
+      );
+      if (authGuard != null) return authGuard;
       return AutomationsPage(
-        initialMode: mode,
+        initialMode: AutomationsViewMode.createAutomation,
         onTitleChanged: (title) {
           if (_automationsTitle != title) {
+            _safeSetState(() => _automationsTitle = title);
+          }
+        },
+      );
+    }
+    if (_selectedIndex == 15) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Customers',
+        requiredPermission: 'customers.view',
+      );
+      if (authGuard != null) return authGuard;
+      return SalesPage(
+        initialMode: SalesPageMode.customers,
+        onTitleChanged: (title) {
+          if (_salesTitle != title) {
             _safeSetState(() {
-              _automationsTitle = title;
-              if (title == 'Create Automation') {
-                _automationsSubSection = 'create_automation';
-              }
+              _salesTitle = title;
+            });
+          }
+        },
+      );
+    }
+    if (_selectedIndex == 16) {
+      final authGuard = _checkAuthorizationAccess(
+        resource: 'Team & Access',
+        requiredPermission: 'team.view',
+      );
+      if (authGuard != null) return authGuard;
+      return SettingsPage(
+        initialSection: 'team_directory',
+        onSubNavChanged: (title, subtitle) {
+          if (_settingsTitle != title || _settingsSubtitle != subtitle) {
+            _safeSetState(() {
+              _settingsTitle = title;
+              _settingsSubtitle = subtitle;
             });
           }
         },
       );
     }
     return _pages[_selectedIndex < _pages.length ? _selectedIndex : 0];
+  }
+
+  Widget? _checkAuthorizationAccess({
+    required String resource,
+    required String requiredPermission,
+  }) {
+    final auth = AuthorizationService.instance;
+    if (auth.hasLoadError && !auth.isLoaded) {
+      return _buildAuthorizationErrorPage(
+        resource: resource,
+        onRetry: () => auth.refreshAuthorization(forceRefresh: true),
+      );
+    }
+    if (auth.isLoading && !auth.isLoaded) {
+      return _buildAuthorizationLoadingPage(resource: resource);
+    }
+    if (!auth.can(requiredPermission)) {
+      return _buildAccessDeniedPage(
+        resource: resource,
+        requiredPermission: requiredPermission,
+      );
+    }
+    return null;
+  }
+
+  Widget _buildAuthorizationLoadingPage({required String resource}) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Center(
+        child: Container(
+          width: 480,
+          margin: const EdgeInsets.all(32),
+          padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 36),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFEADBCA)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0C000000),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const SizedBox(
+                width: 36,
+                height: 36,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFB37B42)),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Verifying Access',
+                style: ThreadStockTypography.modalTitle(
+                  context,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Checking permissions for $resource...',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF6B6357),
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAuthorizationErrorPage({
+    required String resource,
+    required VoidCallback onRetry,
+  }) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Center(
+        child: Container(
+          width: 480,
+          margin: const EdgeInsets.all(32),
+          padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 36),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFEADBCA)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0C000000),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFDE8E8),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: const Color(0xFFF8B4B4),
+                    width: 1.5,
+                  ),
+                ),
+                child: const Center(
+                  child: Icon(
+                    Icons.cloud_off_rounded,
+                    size: 32,
+                    color: Color(0xFFC81E1E),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Authorization Unavailable',
+                style: ThreadStockTypography.modalTitle(
+                  context,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Unable to verify permissions for $resource due to a connection error.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF6B6357),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(
+                  'Retry Verification',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1E1B18),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAccessDeniedPage({
+    required String resource,
+    required String requiredPermission,
+  }) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Center(
+        child: Container(
+          width: 480,
+          margin: const EdgeInsets.all(32),
+          padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 36),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFEADBCA)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0C000000),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFAF3E8),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: const Color(0xFFF2E7D5),
+                    width: 1.5,
+                  ),
+                ),
+                child: const Center(
+                  child: Icon(
+                    Icons.lock_outline_rounded,
+                    size: 32,
+                    color: Color(0xFF8D6433),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Access Restricted',
+                style: ThreadStockTypography.modalTitle(
+                  context,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                "You don't have permission to view $resource.",
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF6B6357),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: () {
+                  _safeSetState(() {
+                    _selectedIndex = 0;
+                    _overviewTitle = 'Overview';
+                  });
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1E1B18),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: Text(
+                  'Return to Overview',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSidebarSkeleton() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 80,
+            height: 10,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEBE2D5).withOpacity(0.6),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (int i = 0; i < 4; i++) ...[
+            Container(
+              height: 38,
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7F3ED),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFFEADBCA).withOpacity(0.5),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Container(
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE2D6C5),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Container(
+                    width: 90 + (i % 2) * 30.0,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE2D6C5),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   void _openCommandPalette() {
@@ -1062,6 +2523,22 @@ class _AppShellState extends State<AppShell> {
     return Focus(
       autofocus: true,
       onKeyEvent: (node, event) {
+        // Modifier-only keys (Alt, Control, Shift, Meta) alone must be no-ops
+        if (event.logicalKey == LogicalKeyboardKey.alt ||
+            event.logicalKey == LogicalKeyboardKey.altLeft ||
+            event.logicalKey == LogicalKeyboardKey.altRight ||
+            event.logicalKey == LogicalKeyboardKey.control ||
+            event.logicalKey == LogicalKeyboardKey.controlLeft ||
+            event.logicalKey == LogicalKeyboardKey.controlRight ||
+            event.logicalKey == LogicalKeyboardKey.shift ||
+            event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+            event.logicalKey == LogicalKeyboardKey.shiftRight ||
+            event.logicalKey == LogicalKeyboardKey.meta ||
+            event.logicalKey == LogicalKeyboardKey.metaLeft ||
+            event.logicalKey == LogicalKeyboardKey.metaRight) {
+          return KeyEventResult.ignored;
+        }
+
         if (event is KeyDownEvent) {
           if (event.logicalKey == LogicalKeyboardKey.escape &&
               _showSearchShortcutCoachmark) {
@@ -1204,12 +2681,27 @@ class _AppShellState extends State<AppShell> {
             ),
             child: Row(
               children: [
-                SafeImage(
-                  source: _companyLogoUrl ?? 'Assets/logo_mark.png',
-                  height: context.isCompactDesktop ? 30 : 34,
-                  width: context.isCompactDesktop ? 30 : 34,
-                  fit: BoxFit.contain,
-                  borderRadius: BorderRadius.circular(4),
+                ListenableBuilder(
+                  listenable: _sidebarLogoChanges,
+                  builder: (context, _) {
+                    final businessId =
+                        CurrentBusinessService.instance.currentBusinessId;
+                    final canReadLogo =
+                        _canReadSidebarLogo(businessId) ||
+                        AppRouter.authOverrideForTesting == true;
+                    final logoUrl = canReadLogo && businessId != null
+                        ? AppPreferencesService.instance.getCompanyLogoUrl(
+                            businessId,
+                          )
+                        : null;
+                    return SafeImage(
+                      source: logoUrl ?? 'Assets/logo_mark.png',
+                      height: context.isCompactDesktop ? 30 : 34,
+                      width: context.isCompactDesktop ? 30 : 34,
+                      fit: BoxFit.contain,
+                      borderRadius: BorderRadius.circular(4),
+                    );
+                  },
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1236,182 +2728,12 @@ class _AppShellState extends State<AppShell> {
 
           // Navigation Links
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildSectionHeader('WORKSPACE'),
-                  _buildNavItem(
-                    index: 0,
-                    label: 'Overview',
-                    icon: Icons.home_outlined,
+            child: !AuthorizationService.instance.isLoaded
+                ? _buildSidebarSkeleton()
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: _buildSidebarSections(),
                   ),
-                  _buildNavItem(
-                    index: 1,
-                    label: 'Inventory',
-                    icon: Icons.inventory_2_outlined,
-                  ),
-                  if (_selectedIndex == 1 &&
-                      (_inventoryTitle == 'Import Inventory' ||
-                          _inventoryTitle == 'Map & Validate Data' ||
-                          _inventoryTitle == 'Validate Rows' ||
-                          _inventoryTitle == 'Review & Import')) ...[
-                    const SizedBox(height: 3),
-                    _buildInventorySubItem(
-                      label: 'Import Inventory',
-                      id: 'uploadFile',
-                      isSelected: true,
-                    ),
-                    const SizedBox(height: 5),
-                  ],
-                  _buildNavItem(
-                    index: 2,
-                    label: 'Sales',
-                    icon: Icons.trending_up_rounded,
-                  ),
-                  if (_selectedIndex == 2) ...[
-                    const SizedBox(height: 3),
-                    _buildSalesSubItem(
-                      label: 'Analytics',
-                      id: 'analytics',
-                      isSelected: _salesSubSection == 'analytics',
-                    ),
-                    _buildSalesSubItem(
-                      label: 'Customers',
-                      id: 'customers',
-                      isSelected: _salesSubSection == 'customers',
-                    ),
-                    _buildSalesSubItem(
-                      label: 'New Sale',
-                      id: 'newSale',
-                      isSelected: _salesSubSection == 'newSale',
-                    ),
-                    _buildSalesSubItem(
-                      label: 'Return / Exchange',
-                      id: 'returnExchange',
-                      isSelected: _salesSubSection == 'returnExchange',
-                    ),
-                    _buildSalesSubItem(
-                      label: 'Held Sales',
-                      id: 'heldSales',
-                      isSelected: _salesSubSection == 'heldSales',
-                      badgeCount: HeldSalesCount.instance.count,
-                    ),
-                    _buildSalesSubItem(
-                      label: 'Invoice',
-                      id: 'invoice',
-                      isSelected: _salesSubSection == 'invoice',
-                    ),
-                    const SizedBox(height: 5),
-                  ],
-                  const SizedBox(height: 18),
-
-                  _buildSectionHeader('OPERATIONS'),
-                  _buildNavItem(
-                    index: 3,
-                    label: 'Purchasing',
-                    icon: Icons.shopping_bag_outlined,
-                  ),
-                  if (_selectedIndex == 3 &&
-                      _purchasingSubSection != 'overview' &&
-                      _purchasingSubSection != 'returnToSupplier') ...[
-                    const SizedBox(height: 3),
-                    _buildPurchasingSubItem(
-                      label: 'Overview',
-                      id: 'overview',
-                      isSelected: _purchasingSubSection == 'overview',
-                    ),
-                    _buildPurchasingSubItem(
-                      label: 'Create PO',
-                      id: 'createPo',
-                      isSelected: _purchasingSubSection == 'createPo',
-                    ),
-                    const SizedBox(height: 5),
-                  ],
-                  _buildNavItem(
-                    index: 4,
-                    label: 'Transfers',
-                    icon: Icons.sync_alt_rounded,
-                  ),
-                  _buildNavItem(
-                    index: 5,
-                    label: 'Suppliers',
-                    icon: Icons.people_outline_rounded,
-                  ),
-                  const SizedBox(height: 18),
-
-                  _buildSectionHeader('INTELLIGENCE'),
-                  _buildNavItem(
-                    index: 6,
-                    label: 'Insights',
-                    icon: Icons.auto_awesome_rounded,
-                  ),
-                  if (_selectedIndex == 6 &&
-                      _insightsSubSection != 'anomaly_center' &&
-                      _insightsSubSection != 'anomalies' &&
-                      _insightsSubSection != 'shrinkage_investigation') ...[
-                    const SizedBox(height: 3),
-                    _buildInsightsSubItem(
-                      label: 'Dead Stock',
-                      id: 'dead_stock',
-                      isSelected: _insightsSubSection == 'dead_stock',
-                    ),
-                    _buildInsightsSubItem(
-                      label: 'Forecasting',
-                      id: 'forecasting',
-                      isSelected:
-                          _insightsSubSection == 'forecasting' ||
-                          _insightsSubSection == 'forecast_accuracy',
-                    ),
-                    _buildInsightsSubItem(
-                      label: 'Inventory Health',
-                      id: 'inventory_health',
-                      isSelected: _insightsSubSection == 'inventory_health',
-                    ),
-                    _buildInsightsSubItem(
-                      label: 'Category Analysis',
-                      id: 'category_analysis',
-                      isSelected: _insightsSubSection == 'category_analysis',
-                    ),
-                    const SizedBox(height: 5),
-                  ],
-                  _buildNavItem(
-                    index: 7,
-                    label: 'AI Studio',
-                    icon: Icons.center_focus_strong_outlined,
-                  ),
-                  _buildNavItem(
-                    index: 8,
-                    label: 'Automations',
-                    icon: Icons.tune_rounded,
-                  ),
-                  const SizedBox(height: 18),
-
-                  _buildSectionHeader('CATALOG SETUP'),
-                  _buildNavItem(
-                    index: 11,
-                    label: 'Catalog Manager',
-                    icon: Icons.category_outlined,
-                  ),
-                  _buildNavItem(
-                    index: 12,
-                    label: 'Collections',
-                    icon: Icons.collections_bookmark_outlined,
-                  ),
-                  _buildNavItem(
-                    index: 13,
-                    label: 'Brands',
-                    icon: Icons.branding_watermark_outlined,
-                  ),
-                  _buildNavItem(
-                    index: 14,
-                    label: 'Attributes',
-                    icon: Icons.tune_outlined,
-                  ),
-                ],
-              ),
-            ),
           ),
 
           // Bottom Settings & Profile Row
@@ -1424,12 +2746,33 @@ class _AppShellState extends State<AppShell> {
             ),
             child: Column(
               children: [
-                _buildNavItem(
-                  index: 9,
-                  label: 'Settings',
-                  icon: Icons.settings_outlined,
-                ),
-                const SizedBox(height: 8),
+                if (!AuthorizationService.instance.isLoaded) ...[
+                  Container(
+                    height: 36,
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF7F3ED),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ] else ...[
+                  if (AuthorizationService.instance.can('team.view')) ...[
+                    _buildNavItem(
+                      index: 16,
+                      label: 'Team',
+                      icon: Icons.badge_outlined,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  if (AuthorizationService.instance.can('settings.view')) ...[
+                    _buildNavItem(
+                      index: 9,
+                      label: 'Settings',
+                      icon: Icons.settings_outlined,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ],
                 PopupMenuButton<String>(
                   tooltip: 'User menu',
                   offset: const Offset(0, -98),
@@ -1444,37 +2787,54 @@ class _AppShellState extends State<AppShell> {
                     } else if (val == 'shortcuts') {
                       KeyboardShortcutsDialog.show(context);
                     } else if (val == 'switch_business') {
+                      if (_accessibleBusinessesError != null) {
+                        debugPrint(
+                          '[AppShell] Opening switch dialog after load error: $_accessibleBusinessesError',
+                        );
+                      }
+                      if (_selectedIndex == 10 &&
+                          (ProfilePage.checkUnsavedChanges?.call() ?? false)) {
+                        final shouldDiscard =
+                            await ProfilePage.confirmDiscardChanges?.call(context);
+                        if (shouldDiscard != true) return;
+                      }
+                      if (!mounted) return;
                       SwitchBusinessDialog.show(
                         context,
                         onBusinessSelected: _handleBusinessSwitch,
                       );
                     } else if (val == 'sign_out') {
+                      debugPrint('[Logout] tapped');
+                      debugPrint('[Logout] calling Supabase signOut');
                       await AuthService.instance.signOut();
-                      if (mounted) {
-                        await NavigationGuard.safePushNamedAndRemoveUntil(
-                          context,
-                          AppRoutes.login,
-                          (route) => false,
-                          source: 'AppShell.userMenu.signOut',
-                        );
-                      }
+                      debugPrint('[Logout] Supabase signOut returned');
                     }
                   },
                   itemBuilder: (context) => [
-                    if (_accessibleBusinessCount > 1) ...[
+                    if (_accessibleBusinessesState ==
+                            AccessibleBusinessesState.failure ||
+                        (_accessibleBusinessesState ==
+                                AccessibleBusinessesState.success &&
+                            _accessibleBusinessCount > 1)) ...[
                       PopupMenuItem<String>(
                         value: 'switch_business',
                         height: 38,
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.apartment_rounded,
                               size: 17,
-                              color: Color(0xFF8D6433),
+                              color: _accessibleBusinessesState ==
+                                      AccessibleBusinessesState.failure
+                                  ? const Color(0xFFC04438)
+                                  : const Color(0xFF8D6433),
                             ),
                             const SizedBox(width: 10),
                             Text(
-                              'Switch Business',
+                              _accessibleBusinessesState ==
+                                      AccessibleBusinessesState.failure
+                                  ? 'Switch Business (Retry)'
+                                  : 'Switch Business',
                               style: GoogleFonts.inter(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
@@ -1631,247 +2991,39 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _buildInsightsSubItem({
-    required String label,
-    required String id,
-    required bool isSelected,
-  }) {
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _insightsSubSection = id;
-          if (id == 'dead_stock') {
-            _insightsTitle = 'Dead Stock Analysis';
-          } else if (id == 'forecasting' || id == 'forecast_accuracy') {
-            _insightsTitle = 'Forecast Accuracy';
-          } else if (id == 'inventory_health') {
-            _selectedIndex = 1;
-            _inventoryTitle = 'Inventory Analytics';
-          } else if (id == 'profitability') {
-            _insightsTitle = 'Profitability Analysis';
-          } else if (id == 'locations') {
-            _insightsTitle = 'Location Comparison';
-          } else if (id == 'suppliers') {
-            _insightsTitle = 'Supplier Performance';
-          } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '$label view will be available in the next release.',
-                  style: GoogleFonts.inter(fontSize: 13),
-                ),
-                backgroundColor: const Color(0xFF1E1C1A),
-                duration: const Duration(seconds: 1),
-              ),
-            );
-          }
-        });
-      },
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 36, top: 4, bottom: 4, right: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 5,
-              height: 5,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? const Color(0xFF8C5E33)
-                    : const Color(0xFF6E665A),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                color: isSelected
-                    ? const Color(0xFF8C5E33)
-                    : const Color(0xFF5E574E),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildSidebarSections() {
+    final auth = AuthorizationService.instance;
+    final allowedItems = _navItems.where((item) {
+      if (item.permission == null) return true;
+      if (auth.isLoading && !auth.isLoaded) {
+        return true;
+      }
+      return auth.can(item.permission!);
+    }).toList();
 
-  Widget _buildSalesSubItem({
-    required String label,
-    required String id,
-    required bool isSelected,
-    int badgeCount = 0,
-  }) {
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _salesSubSection = id;
-          if (id == 'analytics') {
-            _salesTitle = 'Sales Analytics';
-          } else if (id == 'heldSales') {
-            _salesTitle = 'Held Sales';
-          } else if (id == 'invoice') {
-            _salesTitle = 'Sale Invoice';
-          } else if (id == 'newSale') {
-            _salesTitle = 'New Sale';
-          } else if (id == 'customers') {
-            _salesTitle = 'Customers';
-          } else if (id == 'returnExchange') {
-            _salesTitle = 'Return / Exchange';
-          } else {
-            _salesTitle = 'Sales';
-          }
-        });
-      },
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 36, top: 4, bottom: 4, right: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 5,
-              height: 5,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? const Color(0xFF8C5E33)
-                    : const Color(0xFF6E665A),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                label,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                  color: isSelected
-                      ? const Color(0xFF8C5E33)
-                      : const Color(0xFF5E574E),
-                ),
-              ),
-            ),
-            if (badgeCount > 0)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF8C5E33),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  '$badgeCount',
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+    final Map<String, List<AppNavItemConfig>> grouped = {};
+    for (final item in allowedItems) {
+      grouped.putIfAbsent(item.section, () => []).add(item);
+    }
 
-  Widget _buildPurchasingSubItem({
-    required String label,
-    required String id,
-    required bool isSelected,
-  }) {
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _purchasingSubSection = id;
-          if (id == 'createPo') {
-            _purchasingTitle = 'Create Purchase Order';
-          } else if (id == 'poDetail10482') {
-            _purchasingTitle = 'PO #10482';
-          } else {
-            _purchasingTitle = 'Purchase Orders';
-          }
-        });
-      },
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 36, top: 4, bottom: 4, right: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 5,
-              height: 5,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? const Color(0xFF8C5E33)
-                    : const Color(0xFF6E665A),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                color: isSelected
-                    ? const Color(0xFF8C5E33)
-                    : const Color(0xFF5E574E),
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final entry in grouped.entries) ...[
+          if (entry.key != 'WORKSPACE') ...[
+            const SizedBox(height: 14),
+            _buildSectionHeader(entry.key),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInventorySubItem({
-    required String label,
-    required String id,
-    required bool isSelected,
-  }) {
-    return InkWell(
-      onTap: () {
-        setState(() {
-          if (id == 'uploadFile') {
-            _inventoryTitle = 'Import Inventory';
-          } else if (id == 'mapValidate') {
-            _inventoryTitle = 'Map & Validate Data';
-          } else {
-            _inventoryTitle = 'Stock Ageing Report';
-          }
-        });
-      },
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 36, top: 4, bottom: 4, right: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 5,
-              height: 5,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? const Color(0xFF8C5E33)
-                    : const Color(0xFF6E665A),
-                shape: BoxShape.circle,
-              ),
+          for (final item in entry.value) ...[
+            _buildNavItem(
+              index: item.index,
+              label: item.label,
+              icon: item.icon,
             ),
-            const SizedBox(width: 10),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                color: isSelected
-                    ? const Color(0xFF8C5E33)
-                    : const Color(0xFF5E574E),
-              ),
-            ),
+            const SizedBox(height: 2),
           ],
-        ),
-      ),
+        ],
+      ],
     );
   }
 
@@ -1890,112 +3042,188 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  Future<void> _handleNavSelection(int index) async {
+    if (_selectedIndex == index) return;
+    if (_selectedIndex == 10 &&
+        (ProfilePage.checkUnsavedChanges?.call() ?? false)) {
+      final shouldDiscard =
+          await ProfilePage.confirmDiscardChanges?.call(context);
+      if (shouldDiscard != true) return;
+    }
+    if (!mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _selectedIndex = index;
+      _hoveredNavIndex = null;
+      _focusedNavIndex = null;
+      if (index == 1) {
+        _inventoryTitle = 'Inventory';
+      }
+      if (index == 2) {
+        _salesSubSection = 'overview';
+        _salesTitle = 'Sales';
+      }
+      if (index == 5) {
+        _suppliersTitle = 'Partner Directory';
+      }
+      if (index == 6) {
+        _insightsTitle = 'Report Studio';
+        _insightsSubSection = 'report_studio';
+      }
+      if (index == 9) {
+        _settingsSection = 'settings_search';
+        _settingsTitle = 'Settings Search';
+        _settingsSubtitle = '';
+      }
+      if (index == 15) {
+        _salesSubSection = 'customers';
+        _salesTitle = 'Customers';
+      }
+      if (index == 16) {
+        _settingsSection = 'team_directory';
+        _settingsTitle = 'Team & Access';
+        _settingsSubtitle = '';
+      }
+    });
+  }
+
   Widget _buildNavItem({
     required int index,
     required String label,
     required IconData icon,
   }) {
-    final isSelected =
+    final isActive =
         _selectedIndex == index || (index == 9 && _selectedIndex == 10);
-    return InkWell(
-      onTap: () => setState(() {
-        _selectedIndex = index;
-        if (index == 1) {
-          _inventoryTitle = 'Inventory';
+    final isHovered = !isActive && _hoveredNavIndex == index;
+    final isFocused = !isActive && _focusedNavIndex == index;
+
+    // Visual Hierarchy:
+    // ACTIVE: Warm cream/taupe surface, luxury gold/brown text and icon (FontWeight.w600), distinct border
+    // HOVER: Very subtle warm ivory/neutral tint (NOT gold!), dark neutral text (FontWeight.w500), transparent border (NO card border!)
+    // FOCUSED: Very subtle neutral tint with dedicated focus ring outline (FontWeight.w500)
+    // NORMAL: Transparent background, subdued neutral text/icon (FontWeight.w400), transparent border
+    final Color backgroundColor;
+    final Color textColor;
+    final Color iconColor;
+    final FontWeight fontWeight;
+    final Border border;
+
+    if (isActive) {
+      backgroundColor = AppShell.navActiveBackgroundColor;
+      textColor = AppShell.navActiveTextColor;
+      iconColor = AppShell.navActiveIconColor;
+      fontWeight = FontWeight.w600;
+      border = Border.all(color: AppShell.navActiveBorderColor, width: 1.0);
+    } else if (isHovered) {
+      backgroundColor = AppShell.navHoverBackgroundColor;
+      textColor = const Color(0xFF2A231A);
+      iconColor = const Color(0xFF4C453C);
+      fontWeight = FontWeight.w500;
+      border = Border.all(color: Colors.transparent, width: 1.0);
+    } else if (isFocused) {
+      backgroundColor = const Color(0x33EDE6DA);
+      textColor = const Color(0xFF2A231A);
+      iconColor = const Color(0xFF4C453C);
+      fontWeight = FontWeight.w500;
+      border = Border.all(color: AppShell.navFocusBorderColor, width: 1.0);
+    } else {
+      backgroundColor = Colors.transparent;
+      textColor = const Color(0xFF4C453C);
+      iconColor = const Color(0xFF635C53);
+      fontWeight = FontWeight.w400;
+      border = Border.all(color: Colors.transparent, width: 1.0);
+    }
+
+    return Focus(
+      onFocusChange: (hasFocus) {
+        if (!mounted) return;
+        setState(() {
+          if (hasFocus) {
+            _focusedNavIndex = index;
+          } else if (_focusedNavIndex == index) {
+            _focusedNavIndex = null;
+          }
+        });
+      },
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+             event.logicalKey == LogicalKeyboardKey.space)) {
+          _handleNavSelection(index);
+          return KeyEventResult.handled;
         }
-        if (index == 2) {
-          _salesSubSection = 'overview';
-          _salesTitle = 'Sales';
-        }
-        if (index == 9) {
-          _settingsSection = 'settings_search';
-          _settingsTitle = 'Settings Search';
-          _settingsSubtitle = '';
-        }
-      }),
-      borderRadius: BorderRadius.circular(8),
-      canRequestFocus: false,
-      focusColor: Colors.transparent,
-      hoverColor: Colors.transparent,
-      splashColor: Colors.transparent,
-      highlightColor: Colors.transparent,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? ((index == 0 ||
-                        index == 7 ||
-                        index == 6 ||
-                        index == 8 ||
-                        index == 3 ||
-                        index == 4)
-                    ? const Color(0xFFFAF3E8)
-                    : const Color(0xFFF1E9DE))
-              : Colors.transparent,
+        return KeyEventResult.ignored;
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) {
+          if (!mounted) return;
+          if (_hoveredNavIndex != index) {
+            setState(() => _hoveredNavIndex = index);
+          }
+        },
+        onExit: (_) {
+          if (!mounted) return;
+          if (_hoveredNavIndex == index) {
+            setState(() => _hoveredNavIndex = null);
+          }
+        },
+        child: InkWell(
+          key: ValueKey('nav_item_$index'),
+          onTap: () => _handleNavSelection(index),
           borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            if (index == 7)
-              Container(
-                width: 20,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? const Color(0xFFB37B42)
-                      : const Color(0xFF8E867B),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  'AI',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
+          canRequestFocus: false,
+          focusColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          splashColor: const Color(0x10B37B42),
+          highlightColor: const Color(0x08B37B42),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: backgroundColor,
+              border: border,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                if (index == 7)
+                  Container(
+                    width: 20,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? AppShell.navActiveIconColor
+                          : const Color(0xFF8E867B),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      'AI',
+                      style: GoogleFonts.inter(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  )
+                else
+                  Icon(icon, size: 19, color: iconColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 14.5,
+                      fontWeight: fontWeight,
+                      color: textColor,
+                    ),
                   ),
                 ),
-              )
-            else
-              Icon(
-                icon,
-                size: 19,
-                color: isSelected
-                    ? ((index == 9 ||
-                              index == 6 ||
-                              index == 0 ||
-                              index == 7 ||
-                              index == 8 ||
-                              index == 3 ||
-                              index == 4)
-                          ? const Color(0xFFB37B42)
-                          : const Color(0xFF1E1C1A))
-                    : const Color(0xFF635C53),
-              ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                  fontSize: 14.5,
-                  fontWeight: isSelected ? FontWeight.w500 : FontWeight.w400,
-                  color: isSelected
-                      ? ((index == 0 ||
-                                index == 7 ||
-                                index == 6 ||
-                                index == 8 ||
-                                index == 3 ||
-                                index == 4)
-                            ? const Color(0xFFB37B42)
-                            : const Color(0xFF1E1C1A))
-                      : const Color(0xFF4C453C),
-                ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -2036,47 +3264,166 @@ class _AppShellState extends State<AppShell> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (_selectedIndex == 3 &&
-                          (_purchasingTitle == 'Return to Supplier' ||
-                              _purchasingTitle == 'POs / Returns'))
+                          (_purchasingSubSection == 'returnToSupplier' ||
+                              _purchasingTitle == 'Return to Supplier'))
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              'Purchasing',
-                              style: GoogleFonts.inter(
-                                fontSize: context.isCompactDesktop ? 13 : 13.5,
-                                fontWeight: FontWeight.w400,
-                                color: const Color(0xFF64748B),
+                            Semantics(
+                              button: true,
+                              label: 'Navigate to Purchasing',
+                              child: InkWell(
+                                key: const ValueKey('breadcrumb_purchasing'),
+                                mouseCursor: SystemMouseCursors.click,
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () => _safeSetState(() {
+                                  _purchasingSubSection = 'overview';
+                                  _purchasingTitle = 'Purchase Orders';
+                                }),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    'Purchasing',
+                                    style: GoogleFonts.inter(
+                                      fontSize: context.isCompactDesktop
+                                          ? 13
+                                          : 13.5,
+                                      fontWeight: FontWeight.w400,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             const Icon(
                               Icons.chevron_right_rounded,
                               size: 16,
                               color: Color(0xFF94A3B8),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'POs / Returns',
-                              style: GoogleFonts.inter(
-                                fontSize: context.isCompactDesktop ? 13 : 13.5,
-                                fontWeight: FontWeight.w400,
-                                color: const Color(0xFF64748B),
+                            const SizedBox(width: 4),
+                            Semantics(
+                              button: true,
+                              label: 'Navigate to POs and Returns',
+                              child: InkWell(
+                                key: const ValueKey('breadcrumb_pos_returns'),
+                                mouseCursor: SystemMouseCursors.click,
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () => _safeSetState(() {
+                                  _purchasingSubSection = 'overview';
+                                  _purchasingTitle = 'Purchase Orders';
+                                }),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    'POs / Returns',
+                                    style: GoogleFonts.inter(
+                                      fontSize: context.isCompactDesktop
+                                          ? 13
+                                          : 13.5,
+                                      fontWeight: FontWeight.w400,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             const Icon(
                               Icons.chevron_right_rounded,
                               size: 16,
                               color: Color(0xFF94A3B8),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Return to Supplier',
-                              style: GoogleFonts.inter(
-                                fontSize: context.isCompactDesktop ? 13 : 14,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF181513),
+                            const SizedBox(width: 4),
+                            Semantics(
+                              label: 'Current page: Return to Supplier',
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  'Return to Supplier',
+                                  key: const ValueKey(
+                                    'breadcrumb_return_to_supplier',
+                                  ),
+                                  style: GoogleFonts.inter(
+                                    fontSize: context.isCompactDesktop
+                                        ? 13
+                                        : 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF181513),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      else if (_selectedIndex == 3 &&
+                          _purchasingTitle == 'POs / Returns')
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Semantics(
+                              button: true,
+                              label: 'Navigate to Purchasing',
+                              child: InkWell(
+                                key: const ValueKey('breadcrumb_purchasing'),
+                                mouseCursor: SystemMouseCursors.click,
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () => _safeSetState(() {
+                                  _purchasingSubSection = 'overview';
+                                  _purchasingTitle = 'Purchase Orders';
+                                }),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    'Purchasing',
+                                    style: GoogleFonts.inter(
+                                      fontSize: context.isCompactDesktop
+                                          ? 13
+                                          : 13.5,
+                                      fontWeight: FontWeight.w400,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: Color(0xFF94A3B8),
+                            ),
+                            const SizedBox(width: 4),
+                            Semantics(
+                              label: 'Current page: POs / Returns',
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  'POs / Returns',
+                                  key: const ValueKey('breadcrumb_pos_returns'),
+                                  style: GoogleFonts.inter(
+                                    fontSize: context.isCompactDesktop
+                                        ? 13
+                                        : 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF181513),
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -2088,7 +3435,7 @@ class _AppShellState extends State<AppShell> {
                           children: [
                             InkWell(
                               onTap: () {
-                                setState(() => _transfersTitle = 'Receiving');
+                                setState(() => _transfersTitle = 'Stock Transfers');
                               },
                               child: Text(
                                 'Transfers',
@@ -2161,7 +3508,7 @@ class _AppShellState extends State<AppShell> {
                           children: [
                             InkWell(
                               onTap: () {
-                                setState(() => _transfersTitle = 'Receiving');
+                                setState(() => _transfersTitle = 'Stock Transfers');
                               },
                               child: Text(
                                 'Transfers',
@@ -2354,9 +3701,7 @@ class _AppShellState extends State<AppShell> {
                             ),
                           ],
                         )
-                      else if (_selectedIndex == 8 &&
-                          (_automationsSubSection == 'create_automation' ||
-                              _automationsTitle == 'Create Automation'))
+                      else if (_selectedIndex == 8)
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -2376,7 +3721,7 @@ class _AppShellState extends State<AppShell> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              'Create Automation',
+                              _automationsTitle,
                               style: GoogleFonts.inter(
                                 fontSize: context.isCompactDesktop ? 13 : 14,
                                 fontWeight: FontWeight.w600,
@@ -2705,62 +4050,13 @@ class _AppShellState extends State<AppShell> {
                           ],
                         )
                       else if (_selectedIndex == 1 &&
-                          _inventoryTitle == 'Inventory')
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Inventory',
-                              style: GoogleFonts.inter(
-                                fontSize: context.isCompactDesktop ? 13 : 14,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF181513),
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: const Color(0xFFE2E8F0),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _currentLocationDisplay,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: const Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 16,
-                                    color: Color(0xFF64748B),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      else if (_selectedIndex == 1 &&
                           _inventoryTitle == 'Variant Matrix Configurator')
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -2820,9 +4116,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -2858,9 +4153,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -2929,9 +4223,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -3096,7 +4389,13 @@ class _AppShellState extends State<AppShell> {
                             ),
                             const SizedBox(width: 14),
                             InkWell(
-                              onTap: () {},
+                              onTap: () {
+                                setState(() {
+                                  _selectedIndex = 9;
+                                  _settingsSection = 'locations';
+                                  _settingsTitle = 'Locations';
+                                });
+                              },
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -3125,9 +4424,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -3260,9 +4558,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -3339,9 +4636,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -3433,9 +4729,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -3471,9 +4766,8 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _inventoryTitle = 'Inventory',
-                              ),
+                              onTap: () =>
+                                  setState(() => _inventoryTitle = 'Inventory'),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
                                 'Inventory',
@@ -3647,7 +4941,47 @@ class _AppShellState extends State<AppShell> {
                           ],
                         )
                       else if (_selectedIndex == 1 &&
-                          _inventoryTitle == 'Stock Ageing Report')
+                          (_inventoryTitle == 'Damaged Stock & Quarantine' ||
+                              _inventoryTitle == 'Damaged Stock'))
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            InkWell(
+                              onTap: () => setState(() {
+                                _inventoryTitle = 'Inventory';
+                              }),
+                              borderRadius: BorderRadius.circular(4),
+                              child: Text(
+                                'Inventory',
+                                style: GoogleFonts.inter(
+                                  fontSize: context.isCompactDesktop
+                                      ? 13
+                                      : 13.5,
+                                  fontWeight: FontWeight.w400,
+                                  color: const Color(0xFF2563EB),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: Color(0xFF94A3B8),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Damaged Stock & Quarantine',
+                              style: GoogleFonts.inter(
+                                fontSize: context.isCompactDesktop ? 13 : 14,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF181513),
+                              ),
+                            ),
+                          ],
+                        )
+                      else if (_selectedIndex == 1 &&
+                          (_inventoryTitle == 'Stock Ageing Report' ||
+                              _inventoryTitle == 'Inventory Ageing'))
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -4003,7 +5337,7 @@ class _AppShellState extends State<AppShell> {
                           ],
                         )
                       else if (_selectedIndex == 3 &&
-                          _purchasingSubSection == 'poDetail10482')
+                          _purchasingSubSection == 'poDetail')
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -4042,6 +5376,71 @@ class _AppShellState extends State<AppShell> {
                           ],
                         )
                       else if (_selectedIndex == 6 &&
+                          (_insightsSubSection == 'weekly_sales_summary' ||
+                              _insightsTitle == 'Weekly Sales Summary'))
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            InkWell(
+                              key: const ValueKey('breadcrumb_insights_to_report_studio'),
+                              onTap: () => setState(() {
+                                _insightsSubSection = 'report_studio';
+                                _insightsTitle = 'Report Studio';
+                              }),
+                              borderRadius: BorderRadius.circular(4),
+                              child: Text(
+                                'Report Studio',
+                                style: GoogleFonts.inter(
+                                  fontSize: context.isCompactDesktop ? 13 : 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF2563EB),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: Color(0xFF94A3B8),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Weekly Sales Summary',
+                              style: GoogleFonts.inter(
+                                fontSize: context.isCompactDesktop ? 13 : 14,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF181513),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            _buildInsightsViewSelector(),
+                          ],
+                        )
+                      else if (_selectedIndex == 6 &&
+                          (_insightsSubSection == 'report_studio' ||
+                              _insightsTitle == 'Report Studio'))
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Report Studio',
+                              style: GoogleFonts.inter(
+                                fontSize: context.isCompactDesktop ? 15 : 17,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF181512),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Container(
+                              width: 1,
+                              height: 18,
+                              color: const Color(0xFFDCD2C3),
+                            ),
+                            const SizedBox(width: 14),
+                            _buildInsightsViewSelector(),
+                          ],
+                        )
+                      else if (_selectedIndex == 6 &&
                           _insightsSubSection == 'dead_stock')
                         Row(
                           mainAxisSize: MainAxisSize.min,
@@ -4069,6 +5468,8 @@ class _AppShellState extends State<AppShell> {
                                 color: const Color(0xFF355E82),
                               ),
                             ),
+                            const SizedBox(width: 14),
+                            _buildInsightsViewSelector(),
                           ],
                         )
                       else if (_selectedIndex == 6 &&
@@ -4078,18 +5479,20 @@ class _AppShellState extends State<AppShell> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () => setState(
-                                () => _insightsSubSection = 'forecast_accuracy',
-                              ),
+                              key: const ValueKey('breadcrumb_restock_to_report_studio'),
+                              onTap: () => setState(() {
+                                _insightsSubSection = 'report_studio';
+                                _insightsTitle = 'Report Studio';
+                              }),
                               borderRadius: BorderRadius.circular(4),
                               child: Text(
-                                'AI Insights',
+                                'Report Studio',
                                 style: GoogleFonts.inter(
                                   fontSize: context.isCompactDesktop
                                       ? 13
                                       : 13.5,
-                                  fontWeight: FontWeight.w400,
-                                  color: const Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF2563EB),
                                 ),
                               ),
                             ),
@@ -4109,38 +5512,9 @@ class _AppShellState extends State<AppShell> {
                               ),
                             ),
                             const SizedBox(width: 14),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: const Color(0xFFE2E8F0),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _currentLocationDisplay,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: const Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 16,
-                                    color: Color(0xFF64748B),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            _buildInsightsViewSelector(),
+                            const SizedBox(width: 10),
+                            _buildLocationDropdown(),
                           ],
                         )
                       else if (_selectedIndex == 6 &&
@@ -4188,36 +5562,98 @@ class _AppShellState extends State<AppShell> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            InkWell(
-                              onTap: () => setState(() {
-                                _purchasingSubSection = 'overview';
-                                _purchasingTitle = 'Purchase Orders';
-                              }),
-                              borderRadius: BorderRadius.circular(4),
-                              child: Text(
-                                'Purchasing',
-                                style: GoogleFonts.inter(
-                                  fontSize: context.isCompactDesktop
-                                      ? 13
-                                      : 13.5,
-                                  fontWeight: FontWeight.w400,
-                                  color: const Color(0xFF2563EB),
+                            Semantics(
+                              button: true,
+                              label: 'Navigate to Purchasing',
+                              child: InkWell(
+                                key: const ValueKey('breadcrumb_purchasing_alt'),
+                                mouseCursor: SystemMouseCursors.click,
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () => _safeSetState(() {
+                                  _purchasingSubSection = 'overview';
+                                  _purchasingTitle = 'Purchase Orders';
+                                }),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    'Purchasing',
+                                    style: GoogleFonts.inter(
+                                      fontSize: context.isCompactDesktop
+                                          ? 13
+                                          : 13.5,
+                                      fontWeight: FontWeight.w400,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             const Icon(
                               Icons.chevron_right_rounded,
                               size: 16,
                               color: Color(0xFF94A3B8),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Return to Supplier',
-                              style: GoogleFonts.inter(
-                                fontSize: context.isCompactDesktop ? 13 : 14,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF181513),
+                            const SizedBox(width: 4),
+                            Semantics(
+                              button: true,
+                              label: 'Navigate to POs and Returns',
+                              child: InkWell(
+                                key: const ValueKey('breadcrumb_pos_returns_alt'),
+                                mouseCursor: SystemMouseCursors.click,
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () => _safeSetState(() {
+                                  _purchasingSubSection = 'overview';
+                                  _purchasingTitle = 'Purchase Orders';
+                                }),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    'POs / Returns',
+                                    style: GoogleFonts.inter(
+                                      fontSize: context.isCompactDesktop
+                                          ? 13
+                                          : 13.5,
+                                      fontWeight: FontWeight.w400,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: Color(0xFF94A3B8),
+                            ),
+                            const SizedBox(width: 4),
+                            Semantics(
+                              label: 'Current page: Return to Supplier',
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  'Return to Supplier',
+                                  key: const ValueKey(
+                                    'breadcrumb_return_to_supplier_alt',
+                                  ),
+                                  style: GoogleFonts.inter(
+                                    fontSize: context.isCompactDesktop
+                                        ? 13
+                                        : 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF181513),
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -4349,35 +5785,9 @@ class _AppShellState extends State<AppShell> {
                                     : _getPageTitle(),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style:
-                                    (_selectedIndex == 8 ||
-                                        (_selectedIndex == 1 &&
-                                            (_inventoryTitle ==
-                                                    'Stock Ageing Report' ||
-                                                _inventoryTitle ==
-                                                    'Inventory Analytics')) ||
-                                        (_selectedIndex == 6 &&
-                                            (_insightsSubSection ==
-                                                    'dead_stock' ||
-                                                _insightsSubSection ==
-                                                    'forecast_accuracy' ||
-                                                _insightsSubSection ==
-                                                    'forecasting')))
-                                    ? GoogleFonts.inter(
-                                        fontSize: context.isCompactDesktop
-                                            ? 18
-                                            : 21,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFF181614),
-                                        letterSpacing: -0.3,
-                                      )
-                                    : GoogleFonts.cormorantGaramond(
-                                        fontSize: context.isCompactDesktop
-                                            ? 26
-                                            : 32,
-                                        fontWeight: FontWeight.w500,
-                                        color: const Color(0xFF181614),
-                                      ),
+                                style: ThreadStockTypography.shellTitle(
+                                  context,
+                                ),
                               ),
                         if (!(_selectedIndex == 9 &&
                             _settingsTitle.contains(' > '))) ...[
@@ -4744,22 +6154,6 @@ class _AppShellState extends State<AppShell> {
                             }
                           },
                         )
-                      else if (_selectedIndex == 8 &&
-                          (_automationsTitle == 'Run History' ||
-                              _automationsTitle.contains('RUN-1847') ||
-                              _automationsTitle.contains('Failed')))
-                        Text(
-                          _automationsTitle.contains('RUN-1847')
-                              ? 'Automations > Run History > RUN-1847'
-                              : 'Automations > Run History',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            fontSize: context.isCompactDesktop ? 13 : 14.5,
-                            fontWeight: FontWeight.w400,
-                            color: const Color(0xFF355E82),
-                          ),
-                        )
                       else if (!(_selectedIndex == 0) &&
                           !(_selectedIndex == 7) &&
                           !(_selectedIndex == 3 &&
@@ -4780,7 +6174,6 @@ class _AppShellState extends State<AppShell> {
                               _salesTitle == 'Sales Analytics') &&
                           !(_selectedIndex == 1 &&
                               (_inventoryTitle == 'Product details' ||
-                                  _inventoryTitle == 'Inventory' ||
                                   _inventoryTitle ==
                                       'Variant Matrix Configurator' ||
                                   _inventoryTitle == 'Create New Product' ||
@@ -4791,6 +6184,9 @@ class _AppShellState extends State<AppShell> {
                                   _inventoryTitle == 'Location Details' ||
                                   _inventoryTitle == 'SoHo Flagship Store' ||
                                   _inventoryTitle == 'Locations' ||
+                                  _inventoryTitle ==
+                                      'Damaged Stock & Quarantine' ||
+                                  _inventoryTitle == 'Damaged Stock' ||
                                   _inventoryTitle == 'Stock Ageing Report')) &&
                           !(_selectedIndex == 6 &&
                               (_insightsSubSection ==
@@ -4814,241 +6210,345 @@ class _AppShellState extends State<AppShell> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Search Bar with ⌘ K badge
-                  InkWell(
-                    key: const ValueKey('top_bar_search_action'),
-                    onTap: _openCommandPalette,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      width: context.isCompactDesktop ? 220 : 290,
-                      height: 38,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.85),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFDFD4C5)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.search_rounded,
-                            size: 18,
-                            color: Color(0xFF8C8478),
+                  Focus(
+                    onFocusChange: (hasFocus) {
+                      if (mounted) setState(() => _isSearchFocused = hasFocus);
+                    },
+                    onKeyEvent: (node, event) {
+                      if (event is KeyDownEvent &&
+                          (event.logicalKey == LogicalKeyboardKey.enter ||
+                           event.logicalKey == LogicalKeyboardKey.space)) {
+                        _openCommandPalette();
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: InkWell(
+                      key: const ValueKey('top_bar_search_action'),
+                      onTap: _openCommandPalette,
+                      canRequestFocus: false, // Single focus stop on parent Focus widget
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: context.screenWidth < 900
+                            ? 160
+                            : (context.isCompactDesktop ? 220 : 290),
+                        height: 38,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.85),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _isSearchFocused
+                                ? AppShell.navFocusBorderColor
+                                : const Color(0xFFDFD4C5),
+                            width: _isSearchFocused ? 1.5 : 1.0,
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              readOnly: true,
-                              controller:
-                                  (_selectedIndex == 9 &&
-                                      _settingsSection == 'settings_search')
-                                  ? TextEditingController(text: 'tax')
-                                  : null,
-                              onTap: _openCommandPalette,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w400,
-                                color: const Color(0xFF181513),
-                              ),
-                              decoration: InputDecoration(
-                                hintText: _getSearchHint(),
-                                hintStyle: GoogleFonts.inter(
-                                  fontSize: 12.5,
-                                  color: const Color(0xFF9E958A),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: Color(0xFF8C8478),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                readOnly: true,
+                                canRequestFocus: false, // Prevent duplicate focus stop inside search bar
+                                controller:
+                                    (_selectedIndex == 9 &&
+                                        _settingsSection == 'settings_search')
+                                    ? TextEditingController(text: 'tax')
+                                    : null,
+                                onTap: _openCommandPalette,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w400,
+                                  color: const Color(0xFF181513),
                                 ),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
+                                decoration: InputDecoration(
+                                  hintText: _getSearchHint(),
+                                  hintStyle: GoogleFonts.inter(
+                                    fontSize: 12.5,
+                                    color: const Color(0xFF9E958A),
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
                               ),
                             ),
-                          ),
-                          if (_selectedIndex == 9 &&
-                              _settingsSection == 'settings_search')
-                            InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _settingsSection = 'system_settings';
-                                  _settingsTitle = 'System Settings';
-                                });
-                              },
-                              borderRadius: BorderRadius.circular(12),
-                              child: const Padding(
-                                padding: EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.close_rounded,
-                                  size: 15,
-                                  color: Color(0xFF7A7267),
+                            if (_selectedIndex == 9 &&
+                                _settingsSection == 'settings_search')
+                              InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _settingsSection = 'system_settings';
+                                    _settingsTitle = 'System Settings';
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 15,
+                                    color: Color(0xFF7A7267),
+                                  ),
                                 ),
-                              ),
-                            )
-                          else
-                            InkWell(
-                              onTap: _openCommandPalette,
-                              borderRadius: BorderRadius.circular(4),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF3ECE1),
+                              )
+                            else
+                              ThreadStockTooltip.fromKey(
+                                TooltipKey.searchShortcut,
+                                child: InkWell(
+                                  onTap: _openCommandPalette,
+                                  canRequestFocus: false,
                                   borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(
-                                    color: const Color(0xFFDCCFBD),
-                                  ),
-                                ),
-                                child: Text(
-                                  defaultTargetPlatform == TargetPlatform.macOS
-                                      ? '⌘ K'
-                                      : 'Ctrl K',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF7A7267),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF3ECE1),
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color: const Color(0xFFDCCFBD),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      defaultTargetPlatform ==
+                                              TargetPlatform.macOS
+                                          ? '⌘ K'
+                                          : 'Ctrl K',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF7A7267),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
 
-                  // Dark Mode / Theme Toggle
-                  InkWell(
-                    onTap: () {},
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.85),
+                  // Dark Mode / Theme Toggle (Inactive - do not introduce dummy focus stop)
+                  ThreadStockTooltip.fromKey(
+                    TooltipKey.themeToggle,
+                    child: Focus(
+                      canRequestFocus: false,
+                      child: InkWell(
+                        onTap: () {
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Dark mode is not yet enabled for this workspace.',
+                              ),
+                            ),
+                          );
+                        },
+                        canRequestFocus: false,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFDFD4C5)),
-                      ),
-                      child: const Icon(
-                        Icons.dark_mode_outlined,
-                        size: 18,
-                        color: Color(0xFF3A352F),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.85),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFDFD4C5)),
+                          ),
+                          child: const Icon(
+                            Icons.dark_mode_outlined,
+                            size: 18,
+                            color: Color(0xFF3A352F),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
 
                   // ThreadStock AI Action Button
-                  Container(
-                    height: 38,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: context.isCompactDesktop ? 10 : 14,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF7EFE4).withOpacity(0.9),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFDECDB9)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.auto_awesome_outlined,
-                          size: 16,
-                          color: Color(0xFFBA8A55),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          context.isCompactDesktop
-                              ? 'AI'
-                              : (_selectedIndex == 7 &&
-                                        (_aiStudioSubSection ==
-                                                'demand_forecast' ||
-                                            _aiStudioTitle ==
-                                                'Demand Forecast' ||
-                                            _aiStudioSubSection ==
-                                                'ai_history' ||
-                                            _aiStudioTitle == 'AI History' ||
-                                            _aiStudioSubSection ==
-                                                'ai_actions' ||
-                                            _aiStudioSubSection ==
-                                                'proposal_detail' ||
-                                            _aiStudioTitle ==
-                                                'Proposal Detail' ||
-                                            _aiStudioTitle == 'AI Actions' ||
-                                            _aiStudioTitle == 'AI Studio')
-                                    ? 'AI Studio Active'
-                                    : (_selectedIndex == 6 &&
-                                              (_insightsSubSection ==
-                                                      'profitability' ||
-                                                  _insightsSubSection ==
-                                                      'locations' ||
-                                                  _insightsSubSection ==
-                                                      'suppliers' ||
-                                                  _insightsSubSection ==
-                                                      'forecast_accuracy')
-                                          ? 'AI Agent'
-                                          : 'ThreadStock AI')),
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color:
-                                (_selectedIndex == 6 &&
-                                    (_insightsSubSection == 'profitability' ||
-                                        _insightsSubSection == 'locations' ||
-                                        _insightsSubSection == 'suppliers' ||
-                                        _insightsSubSection ==
-                                            'forecast_accuracy'))
-                                ? const Color(0xFF1E1C1A)
-                                : const Color(0xFF946A36),
+                  ThreadStockTooltip.fromKey(
+                    TooltipKey.threadStockAi,
+                    child: Focus(
+                      onFocusChange: (hasFocus) {
+                        if (mounted) setState(() => _isAiButtonFocused = hasFocus);
+                      },
+                      onKeyEvent: (node, event) {
+                        if (event is KeyDownEvent &&
+                            (event.logicalKey == LogicalKeyboardKey.enter ||
+                             event.logicalKey == LogicalKeyboardKey.space)) {
+                          setState(() {
+                            _selectedIndex = 7;
+                            _aiStudioTitle = 'AI Studio';
+                          });
+                          return KeyEventResult.handled;
+                        }
+                        return KeyEventResult.ignored;
+                      },
+                      child: InkWell(
+                        key: const ValueKey('top_bar_ai_action'),
+                        onTap: () {
+                          setState(() {
+                            _selectedIndex = 7;
+                            _aiStudioTitle = 'AI Studio';
+                          });
+                        },
+                        canRequestFocus: false,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          height: 38,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: context.isCompactDesktop ? 10 : 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF7EFE4).withOpacity(0.9),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: _isAiButtonFocused
+                                  ? AppShell.navFocusBorderColor
+                                  : const Color(0xFFDECDB9),
+                              width: _isAiButtonFocused ? 1.5 : 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.auto_awesome_outlined,
+                                size: 16,
+                                color: Color(0xFFBA8A55),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                context.isCompactDesktop
+                                    ? 'AI'
+                                    : (_selectedIndex == 7 &&
+                                              (_aiStudioSubSection ==
+                                                      'demand_forecast' ||
+                                                  _aiStudioTitle ==
+                                                      'Demand Forecast' ||
+                                                  _aiStudioSubSection ==
+                                                      'ai_history' ||
+                                                  _aiStudioTitle == 'AI History' ||
+                                                  _aiStudioSubSection ==
+                                                      'ai_actions' ||
+                                                  _aiStudioSubSection ==
+                                                      'proposal_detail' ||
+                                                  _aiStudioTitle ==
+                                                      'Proposal Detail' ||
+                                                  _aiStudioTitle == 'AI Actions' ||
+                                                  _aiStudioTitle == 'AI Studio')
+                                          ? 'AI Studio Active'
+                                          : (_selectedIndex == 6 &&
+                                                    (_insightsSubSection ==
+                                                            'profitability' ||
+                                                        _insightsSubSection ==
+                                                            'locations' ||
+                                                        _insightsSubSection ==
+                                                            'suppliers' ||
+                                                        _insightsSubSection ==
+                                                            'forecast_accuracy')
+                                                ? 'AI Agent'
+                                                : 'ThreadStock AI')),
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color:
+                                      (_selectedIndex == 6 &&
+                                          (_insightsSubSection == 'profitability' ||
+                                              _insightsSubSection == 'locations' ||
+                                              _insightsSubSection == 'suppliers' ||
+                                              _insightsSubSection ==
+                                                  'forecast_accuracy'))
+                                      ? const Color(0xFF1E1C1A)
+                                      : const Color(0xFF946A36),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
 
                   // Bell Notification Icon with Toggle & Unread Dot
-                  InkWell(
-                    onTap: () {
-                      setState(() {
-                        _isActivityDrawerOpen = !_isActivityDrawerOpen;
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: _isActivityDrawerOpen
-                            ? const Color(0xFFF3ECE2)
-                            : Colors.white.withOpacity(0.85),
+                  ThreadStockTooltip.fromKey(
+                    TooltipKey.notifications,
+                    child: Focus(
+                      onFocusChange: (hasFocus) {
+                        if (mounted) setState(() => _isNotificationsFocused = hasFocus);
+                      },
+                      onKeyEvent: (node, event) {
+                        if (event is KeyDownEvent &&
+                            (event.logicalKey == LogicalKeyboardKey.enter ||
+                             event.logicalKey == LogicalKeyboardKey.space)) {
+                          setState(() {
+                            _isActivityDrawerOpen = !_isActivityDrawerOpen;
+                          });
+                          return KeyEventResult.handled;
+                        }
+                        return KeyEventResult.ignored;
+                      },
+                      child: InkWell(
+                        key: const ValueKey('top_bar_notifications_action'),
+                        onTap: () {
+                          setState(() {
+                            _isActivityDrawerOpen = !_isActivityDrawerOpen;
+                          });
+                        },
+                        canRequestFocus: false,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _isActivityDrawerOpen
-                              ? const Color(0xFFBA8A55)
-                              : const Color(0xFFDFD4C5),
-                        ),
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          const Icon(
-                            Icons.notifications_none_rounded,
-                            size: 18,
-                            color: Color(0xFF3A352F),
-                          ),
-                          Positioned(
-                            top: 8,
-                            right: 8,
-                            child: Container(
-                              width: 6.5,
-                              height: 6.5,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFBA8A55),
-                                shape: BoxShape.circle,
-                              ),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: _isActivityDrawerOpen
+                                ? const Color(0xFFF3ECE2)
+                                : Colors.white.withOpacity(0.85),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: _isNotificationsFocused
+                                  ? AppShell.navFocusBorderColor
+                                  : (_isActivityDrawerOpen
+                                      ? const Color(0xFFBA8A55)
+                                      : const Color(0xFFDFD4C5)),
+                              width: _isNotificationsFocused ? 1.5 : 1.0,
                             ),
                           ),
-                        ],
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              const Icon(
+                                Icons.notifications_none_rounded,
+                                size: 18,
+                                color: Color(0xFF3A352F),
+                              ),
+                              Positioned(
+                                top: 8,
+                                right: 8,
+                                child: Container(
+                                  width: 6.5,
+                                  height: 6.5,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFBA8A55),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -5083,32 +6583,37 @@ class _AppShellState extends State<AppShell> {
                         } else if (val == 'shortcuts') {
                           KeyboardShortcutsDialog.show(context);
                         } else if (val == 'sign_out') {
+                          debugPrint('[Logout] tapped');
+                          debugPrint('[Logout] calling Supabase signOut');
                           await AuthService.instance.signOut();
-                          if (mounted) {
-                            await NavigationGuard.safePushNamedAndRemoveUntil(
-                              context,
-                              AppRoutes.login,
-                              (route) => false,
-                              source: 'AppShell.mobileMenu.signOut',
-                            );
-                          }
+                          debugPrint('[Logout] Supabase signOut returned');
                         }
                       },
                       itemBuilder: (context) => [
-                        if (_accessibleBusinessCount > 1) ...[
+                        if (_accessibleBusinessesState ==
+                                AccessibleBusinessesState.failure ||
+                            (_accessibleBusinessesState ==
+                                    AccessibleBusinessesState.success &&
+                                _accessibleBusinessCount > 1)) ...[
                           PopupMenuItem<String>(
                             value: 'switch_business',
                             height: 38,
                             child: Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.apartment_rounded,
                                   size: 17,
-                                  color: Color(0xFF8D6433),
+                                  color: _accessibleBusinessesState ==
+                                          AccessibleBusinessesState.failure
+                                      ? const Color(0xFFC04438)
+                                      : const Color(0xFF8D6433),
                                 ),
                                 const SizedBox(width: 10),
                                 Text(
-                                  'Switch Business',
+                                  _accessibleBusinessesState ==
+                                          AccessibleBusinessesState.failure
+                                      ? 'Switch Business (Retry)'
+                                      : 'Switch Business',
                                   style: GoogleFonts.inter(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -5256,6 +6761,12 @@ class _AppShellState extends State<AppShell> {
         return 'Brands';
       case 14:
         return 'Attributes';
+      case 15:
+        return 'Customers';
+      case 16:
+        return _settingsTitle.isNotEmpty && _settingsTitle != 'Settings'
+            ? _settingsTitle
+            : 'Team & Access';
       default:
         return 'Operational Overview';
     }

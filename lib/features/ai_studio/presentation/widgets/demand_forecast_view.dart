@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/business/current_business_service.dart';
+import '../../../insights/presentation/widgets/insights_state_widgets.dart';
 import '../../data/demand_forecast_repository.dart';
 
 class DemandForecastProductRow {
@@ -30,6 +32,55 @@ class DemandForecastProductRow {
   final Color riskColor;
   final String suggestedAction;
   final String? imageAsset;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'sku': sku,
+    'currentStock': currentStock,
+    'forecastDemand': forecastDemand,
+    'incoming': incoming,
+    'coverage': coverage,
+    'riskLevel': riskLevel,
+    'suggestedAction': suggestedAction,
+    if (imageAsset != null) 'imageAsset': imageAsset,
+  };
+
+  factory DemandForecastProductRow.fromJson(Map<String, dynamic> json) {
+    final risk = json['riskLevel'] as String? ?? 'Adequate';
+    Color bg;
+    Color fg;
+    switch (risk) {
+      case 'Critical':
+        bg = const Color(0xFFFEE2E2);
+        fg = const Color(0xFFDC2626);
+        break;
+      case 'Moderate':
+        bg = const Color(0xFFFEF3C7);
+        fg = const Color(0xFFD97706);
+        break;
+      case 'Adequate':
+        bg = const Color(0xFFECFDF5);
+        fg = const Color(0xFF059669);
+        break;
+      default:
+        bg = const Color(0xFFF1F5F9);
+        fg = const Color(0xFF64748B);
+    }
+
+    return DemandForecastProductRow(
+      name: json['name'] as String? ?? '',
+      sku: json['sku'] as String? ?? '',
+      currentStock: json['currentStock'] as String? ?? '',
+      forecastDemand: json['forecastDemand'] as String? ?? '',
+      incoming: json['incoming'] as String? ?? '—',
+      coverage: json['coverage'] as String? ?? '',
+      riskLevel: risk,
+      riskBg: bg,
+      riskColor: fg,
+      suggestedAction: json['suggestedAction'] as String? ?? '',
+      imageAsset: json['imageAsset'] as String?,
+    );
+  }
 }
 
 class DemandForecastView extends StatefulWidget {
@@ -40,6 +91,7 @@ class DemandForecastView extends StatefulWidget {
     this.onViewFullForecast,
     this.onCreatePoForRow,
     this.onViewAllProducts,
+    this.initialSummary,
   });
 
   final String? locationId;
@@ -47,6 +99,7 @@ class DemandForecastView extends StatefulWidget {
   final VoidCallback? onViewFullForecast;
   final ValueChanged<DemandForecastProductRow>? onCreatePoForRow;
   final VoidCallback? onViewAllProducts;
+  final DemandForecastSummary? initialSummary;
 
   @override
   State<DemandForecastView> createState() => _DemandForecastViewState();
@@ -56,35 +109,189 @@ class _DemandForecastViewState extends State<DemandForecastView> {
   int _selectedDateFilterIndex =
       1; // 0: 7 Days, 1: 30 Days, 2: 60 Days, 3: 90 Days
   bool _isLoading = true;
+  String? _errorMessage;
+  InsightsErrorKind? _errorKind;
   DemandForecastSummary? _summary;
   final DemandForecastRepository _repository = DemandForecastRepository();
+
+  int _requestGeneration = 0;
+  String? _inFlightRequestKey;
+  String? _lastObservedBusinessId;
+  String? _lastObservedLocationId;
 
   @override
   void initState() {
     super.initState();
-    _loadForecastData();
+    CurrentBusinessService.instance.addListener(_onScopeChanged);
+    _lastObservedBusinessId = CurrentBusinessService.instance.currentBusinessId;
+    _lastObservedLocationId = widget.locationId ?? CurrentBusinessService.instance.currentLocationId;
+
+    if (widget.initialSummary != null) {
+      _summary = widget.initialSummary;
+      _isLoading = false;
+    } else {
+      _loadForecastData();
+    }
+  }
+
+  @override
+  void dispose() {
+    CurrentBusinessService.instance.removeListener(_onScopeChanged);
+    super.dispose();
+  }
+
+  void _onScopeChanged() {
+    final currentBiz = CurrentBusinessService.instance.currentBusinessId;
+    final currentLoc = widget.locationId ?? CurrentBusinessService.instance.currentLocationId;
+    if (currentBiz != _lastObservedBusinessId || currentLoc != _lastObservedLocationId) {
+      _lastObservedBusinessId = currentBiz;
+      _lastObservedLocationId = currentLoc;
+      _requestGeneration++;
+      _inFlightRequestKey = null;
+
+      setState(() {
+        _summary = null;
+        if (currentBiz == null || currentBiz.isEmpty) {
+          _isLoading = false;
+          _errorMessage = null;
+          _errorKind = InsightsErrorKind.missingBusiness;
+        } else {
+          _isLoading = true;
+          _errorMessage = null;
+          _errorKind = null;
+        }
+      });
+
+      if (currentBiz != null && currentBiz.isNotEmpty) {
+        _loadForecastData();
+      }
+    }
   }
 
   @override
   void didUpdateWidget(covariant DemandForecastView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.locationId != widget.locationId) {
-      _loadForecastData();
+      _lastObservedLocationId = widget.locationId;
+      _requestGeneration++;
+      _inFlightRequestKey = null;
+
+      final currentBiz = CurrentBusinessService.instance.currentBusinessId;
+      setState(() {
+        _summary = null;
+        if (currentBiz == null || currentBiz.isEmpty) {
+          _isLoading = false;
+          _errorMessage = null;
+          _errorKind = InsightsErrorKind.missingBusiness;
+        } else {
+          _isLoading = true;
+          _errorMessage = null;
+          _errorKind = null;
+        }
+      });
+
+      if (currentBiz != null && currentBiz.isNotEmpty) {
+        _loadForecastData();
+      }
     }
   }
 
   Future<void> _loadForecastData() async {
-    if (mounted) {
-      setState(() => _isLoading = true);
-    }
-    final summary = await _repository.loadDemandForecast(
-      locationId: widget.locationId,
-    );
-    if (mounted) {
+    final businessId = CurrentBusinessService.instance.currentBusinessId;
+    final effectiveLoc = widget.locationId ?? CurrentBusinessService.instance.currentLocationId;
+    final dateFilter = _selectedDateFilterIndex;
+
+    if (businessId == null || businessId.isEmpty) {
+      _requestGeneration++;
+      _inFlightRequestKey = null;
       setState(() {
-        _summary = summary;
+        _summary = null;
         _isLoading = false;
+        _errorMessage = null;
+        _errorKind = InsightsErrorKind.missingBusiness;
       });
+      return;
+    }
+
+    final requestKey = '$businessId::$effectiveLoc::$dateFilter';
+    if (_inFlightRequestKey == requestKey) {
+      return;
+    }
+
+    final int currentGen = ++_requestGeneration;
+    final String capturedBiz = businessId;
+    final String? capturedLoc = effectiveLoc;
+    _inFlightRequestKey = requestKey;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _errorKind = null;
+    });
+
+    try {
+      final summary = await _repository.loadDemandForecast(
+        locationId: effectiveLoc,
+        businessId: businessId,
+      );
+
+      if (!mounted ||
+          currentGen != _requestGeneration ||
+          CurrentBusinessService.instance.currentBusinessId != capturedBiz ||
+          (widget.locationId ?? CurrentBusinessService.instance.currentLocationId) != capturedLoc) {
+        return;
+      }
+
+      if (summary.state == ForecastUiState.error) {
+        final err = summary.errorMessage ?? 'Failed to compute demand forecast.';
+        final errorKind = classifyInsightsError(err);
+        setState(() {
+          _summary = summary;
+          _isLoading = false;
+          _errorMessage = err;
+          _errorKind = errorKind;
+        });
+      } else {
+        setState(() {
+          _summary = summary;
+          _isLoading = false;
+          _errorMessage = null;
+          _errorKind = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted ||
+          currentGen != _requestGeneration ||
+          CurrentBusinessService.instance.currentBusinessId != capturedBiz ||
+          (widget.locationId ?? CurrentBusinessService.instance.currentLocationId) != capturedLoc) {
+        return;
+      }
+
+      final errorKind = classifyInsightsError(e);
+      setState(() {
+        if (errorKind == InsightsErrorKind.missingBusiness ||
+            errorKind == InsightsErrorKind.authRequired ||
+            errorKind == InsightsErrorKind.permissionDenied) {
+          _summary = null;
+        }
+        _isLoading = false;
+        _errorMessage = e.toString();
+        _errorKind = errorKind;
+      });
+    } finally {
+      if (_inFlightRequestKey == requestKey && currentGen == _requestGeneration) {
+        _inFlightRequestKey = null;
+      }
+      if (mounted &&
+          currentGen == _requestGeneration &&
+          CurrentBusinessService.instance.currentBusinessId == capturedBiz &&
+          (widget.locationId ?? CurrentBusinessService.instance.currentLocationId) == capturedLoc) {
+        if (_isLoading) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
+      }
     }
   }
 
@@ -98,6 +305,38 @@ class _DemandForecastViewState extends State<DemandForecastView> {
             strokeWidth: 2,
             valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFBA8A55)),
           ),
+        ),
+      );
+    }
+
+    if (_errorKind == InsightsErrorKind.missingBusiness) {
+      return const Padding(
+        padding: EdgeInsets.all(24.0),
+        child: InsightsMissingBusinessCard(featureName: 'Demand Forecast'),
+      );
+    }
+
+    if (_errorKind == InsightsErrorKind.authRequired) {
+      return const Padding(
+        padding: EdgeInsets.all(24.0),
+        child: InsightsAuthRequiredCard(),
+      );
+    }
+
+    if (_errorKind == InsightsErrorKind.permissionDenied) {
+      return const Padding(
+        padding: EdgeInsets.all(24.0),
+        child: InsightsPermissionDeniedCard(featureName: 'Demand Forecast'),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: InsightsTransientErrorCard(
+          title: 'Unable to Load Demand Forecast',
+          errorMessage: _errorMessage!,
+          onRetry: _loadForecastData,
         ),
       );
     }
@@ -120,6 +359,14 @@ class _DemandForecastViewState extends State<DemandForecastView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _buildHeader(),
+                      if (_summary?.cachedAt != null) ...[
+                        const SizedBox(height: 14),
+                        InsightsCacheSnapshotBanner(
+                          cachedAt: _summary!.cachedAt!,
+                          scopeLabel: _summary!.cacheScope ?? 'Scoped Forecast',
+                          isCoverageQualified: _summary!.isCoverageQualified,
+                        ),
+                      ],
                       if (!isReady) ...[
                         const SizedBox(height: 18),
                         _buildReadinessBanner(),
@@ -147,6 +394,14 @@ class _DemandForecastViewState extends State<DemandForecastView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHeader(),
+              if (_summary?.cachedAt != null) ...[
+                const SizedBox(height: 14),
+                InsightsCacheSnapshotBanner(
+                  cachedAt: _summary!.cachedAt!,
+                  scopeLabel: _summary!.cacheScope ?? 'Scoped Forecast',
+                  isCoverageQualified: _summary!.isCoverageQualified,
+                ),
+              ],
               if (!isReady) ...[
                 const SizedBox(height: 18),
                 _buildReadinessBanner(),
@@ -171,7 +426,12 @@ class _DemandForecastViewState extends State<DemandForecastView> {
   // 1. Header with Title & Date Range Pills
   // ===========================================================================
   Widget _buildHeader() {
-    final dateFilters = ['7 Days', '30 Days', '60 Days', '90 Days'];
+    final dateFilters = [
+      ('7 Days', false),
+      ('30 Days', true),
+      ('60 Days', false),
+      ('90 Days', false),
+    ];
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -212,35 +472,52 @@ class _DemandForecastViewState extends State<DemandForecastView> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: List.generate(dateFilters.length, (idx) {
-              final isSelected = _selectedDateFilterIndex == idx;
-              return InkWell(
-                onTap: () {
-                  setState(() {
-                    _selectedDateFilterIndex = idx;
-                  });
-                },
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? const Color(0xFF181513)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    dateFilters[idx],
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
+              final item = dateFilters[idx];
+              final label = item.$1;
+              final isSupported = item.$2;
+              final isSelected = isSupported && _selectedDateFilterIndex == idx;
+
+              return Tooltip(
+                message: isSupported
+                    ? 'Active 30-Day Run-Rate Forecast'
+                    : '$label horizon is unsupported in deterministic run-rate mode (30-day projection contract supported)',
+                child: InkWell(
+                  onTap: isSupported
+                      ? () {
+                          setState(() {
+                            _selectedDateFilterIndex = idx;
+                          });
+                          _loadForecastData();
+                        }
+                      : null,
+                  borderRadius: BorderRadius.circular(16),
+                  mouseCursor: isSupported
+                      ? SystemMouseCursors.click
+                      : SystemMouseCursors.basic,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
                       color: isSelected
-                          ? Colors.white
-                          : const Color(0xFF64748B),
+                          ? const Color(0xFF181513)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      label,
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: isSelected
+                            ? Colors.white
+                            : (isSupported
+                                ? const Color(0xFF64748B)
+                                : const Color(0xFF94A3B8)),
+                      ),
                     ),
                   ),
                 ),
@@ -624,8 +901,10 @@ class _DemandForecastViewState extends State<DemandForecastView> {
                   color: const Color(0xFF181513),
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _buildLegendItem(
                     shape: BoxShape.circle,
@@ -634,7 +913,6 @@ class _DemandForecastViewState extends State<DemandForecastView> {
                         : const Color(0xFFCBD5E1),
                     label: 'Actual Sales',
                   ),
-                  const SizedBox(width: 14),
                   _buildLegendItem(
                     shape: BoxShape.circle,
                     color: isReady
@@ -642,7 +920,6 @@ class _DemandForecastViewState extends State<DemandForecastView> {
                         : const Color(0xFFE2E8F0),
                     label: 'AI Forecast Model',
                   ),
-                  const SizedBox(width: 14),
                   _buildLegendItem(
                     shape: BoxShape.rectangle,
                     color: isReady
@@ -757,10 +1034,14 @@ class _DemandForecastViewState extends State<DemandForecastView> {
           // Header Row
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
               children: [
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       'Products Requiring Attention',
@@ -795,6 +1076,7 @@ class _DemandForecastViewState extends State<DemandForecastView> {
                   onTap: widget.onViewAllProducts,
                   borderRadius: BorderRadius.circular(4),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         'View All',
@@ -853,237 +1135,252 @@ class _DemandForecastViewState extends State<DemandForecastView> {
                 ],
               ),
             )
-          else ...[
-            // Column Headers
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              color: const Color(0xFFF8FAFC),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Text(
-                      'Product',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 90,
-                    child: Text(
-                      'Current Stock',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 95,
-                    child: Text(
-                      'Forecast Demand',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 70,
-                    child: Text(
-                      'Incoming',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 80,
-                    child: Text(
-                      'Coverage',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 120,
-                    child: Text(
-                      'Risk Level',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 95,
-                    child: Text(
-                      'Suggested Action',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 24),
-                ],
-              ),
-            ),
-            // Real products rows
-            ...List.generate(products.length, (index) {
-              final item = products[index];
-              final isLast = index == products.length - 1;
-
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  border: isLast
-                      ? null
-                      : const Border(
-                          bottom: BorderSide(color: Color(0xFFF1F5F9)),
-                        ),
-                ),
-                child: Row(
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: 680,
+                child: Column(
                   children: [
-                    Expanded(
-                      flex: 3,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    // Column Headers
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      color: const Color(0xFFF8FAFC),
+                      child: Row(
                         children: [
-                          Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF181513),
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              'Product',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.sku,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w400,
-                              color: const Color(0xFF64748B),
+                          SizedBox(
+                            width: 90,
+                            child: Text(
+                              'Current Stock',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
                             ),
                           ),
+                          SizedBox(
+                            width: 95,
+                            child: Text(
+                              'Forecast Demand',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 70,
+                            child: Text(
+                              'Incoming',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 80,
+                            child: Text(
+                              'Coverage',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 120,
+                            child: Text(
+                              'Risk Level',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 95,
+                            child: Text(
+                              'Suggested Action',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 24),
                         ],
                       ),
                     ),
-                    SizedBox(
-                      width: 90,
-                      child: Text(
-                        item.currentStock,
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF181513),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 95,
-                      child: Text(
-                        item.forecastDemand,
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF181513),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 70,
-                      child: Text(
-                        item.incoming,
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 80,
-                      child: Text(
-                        item.coverage,
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF181513),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 120,
-                      child: Container(
+                    // Real products rows
+                    ...List.generate(products.length, (index) {
+                      final item = products[index];
+                      final isLast = index == products.length - 1;
+
+                      return Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
+                          horizontal: 18,
+                          vertical: 12,
                         ),
                         decoration: BoxDecoration(
-                          color: item.riskBg,
-                          borderRadius: BorderRadius.circular(6),
+                          border: isLast
+                              ? null
+                              : const Border(
+                                  bottom: BorderSide(color: Color(0xFFF1F5F9)),
+                                ),
                         ),
-                        child: Text(
-                          item.riskLevel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: item.riskColor,
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 95,
-                      child: InkWell(
-                        onTap: () => widget.onCreatePoForRow?.call(item),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFCBD5E1)),
-                          ),
-                          child: Text(
-                            item.suggestedAction,
-                            style: GoogleFonts.inter(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF181513),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFF181513),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.sku,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w400,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
+                            SizedBox(
+                              width: 90,
+                              child: Text(
+                                item.currentStock,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  color: const Color(0xFF181513),
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 95,
+                              child: Text(
+                                item.forecastDemand,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  color: const Color(0xFF181513),
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 70,
+                              child: Text(
+                                item.incoming,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  color: const Color(0xFF94A3B8),
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 80,
+                              child: Text(
+                                item.coverage,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  color: const Color(0xFF181513),
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 120,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: item.riskBg,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  item.riskLevel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: item.riskColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 95,
+                              child: InkWell(
+                                onTap: () {
+                                  if (widget.onCreatePoForRow != null) {
+                                    widget.onCreatePoForRow!(item);
+                                  } else if (widget.onPreparePo != null) {
+                                    widget.onPreparePo!(item.sku);
+                                  }
+                                },
+                                borderRadius: BorderRadius.circular(6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                                  ),
+                                  child: Text(
+                                    item.suggestedAction,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFF181513),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 24),
+                          ],
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 24),
+                      );
+                    }),
                   ],
                 ),
-              );
-            }),
-          ],
+              ),
+            ),
         ],
       ),
     );

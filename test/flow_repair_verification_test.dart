@@ -37,31 +37,32 @@ void main() {
   });
 
   group('NewSaleView No-Location Guarding', () {
-    testWidgets('Displays warning banner and blocks add to cart when no location exists', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1400, 900));
+    testWidgets(
+      'Displays warning banner and blocks add to cart when no location exists',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
 
-      final service = CurrentBusinessService.instance;
-      service.setCurrentBusinessId('biz_with_no_locations');
-      service.setCurrentLocationId(null);
+        final service = CurrentBusinessService.instance;
+        service.setCurrentBusinessId('biz_with_no_locations');
+        service.setCurrentLocationId(null);
 
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: NewSaleView(),
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: NewSaleView())),
+        );
+        await tester.pumpAndSettle();
+
+        // Banner should be visible
+        expect(find.text('No Location Configured'), findsOneWidget);
+        expect(
+          find.text(
+            'This business has no active inventory locations. Sales and stock tracking require at least one location.',
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+          findsOneWidget,
+        );
 
-      // Banner should be visible
-      expect(find.text('No Location Configured'), findsOneWidget);
-      expect(
-        find.text('This business has no active inventory locations. Sales and stock tracking require at least one location.'),
-        findsOneWidget,
-      );
-
-      // Complete Sale button should still exist but cannot be triggered without a location
-      expect(find.text('Complete Sale'), findsOneWidget);
-    });
+        // Complete Sale button should still exist but cannot be triggered without a location
+        expect(find.text('Complete Sale'), findsOneWidget);
+      },
+    );
   });
 }

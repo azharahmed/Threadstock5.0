@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:threadstock/core/business/current_business_service.dart';
 import 'package:threadstock/features/ai_studio/data/demand_forecast_repository.dart';
 import 'package:threadstock/features/ai_studio/presentation/widgets/demand_forecast_view.dart';
 
@@ -55,6 +56,8 @@ void main() {
     testWidgets('Renders empty/readiness state without demo data', (
       WidgetTester tester,
     ) async {
+      CurrentBusinessService.instance.setCurrentBusinessId('00000000-0000-0000-0000-000000000001');
+      addTearDown(() => CurrentBusinessService.instance.setCurrentBusinessId(null));
       await tester.binding.setSurfaceSize(const Size(1400, 900));
 
       await tester.pumpWidget(

@@ -1,0 +1,9 @@
+{
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "C_Cpp.errorSquiggles": "disabled",
+  "java.configuration.updateBuildConfiguration": "automatic",
+  "java.jdt.ls.java.home": "C:\\Program Files\\Android\\Android Studio1\\jbr",
+  "gradle.java.home": "C:\\Program Files\\Android\\Android Studio1\\jbr",
+  "java.import.gradle.java.home": "C:\\Program Files\\Android\\Android Studio1\\jbr",
+  "java.compile.nullAnalysis.mode": "automatic"
+}

@@ -9,7 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:threadstock/app/router/app_router.dart';
 import 'package:threadstock/core/auth/auth_service.dart';
+import 'package:threadstock/core/business/app_bootstrap_service.dart';
 import 'package:threadstock/features/inventory/presentation/widgets/upload_file_view.dart';
 import 'package:threadstock/features/onboarding/data/onboarding_repository.dart';
 import 'package:threadstock/main.dart';
@@ -17,6 +19,7 @@ import 'package:threadstock/main.dart';
 void main() {
   setUp(() {
     OnboardingRepository.instance.reset();
+    AppRouter.setAuthOverrideForTesting(true);
     AuthService.instance.setAuthenticatedForTesting(
       user: const User(
         id: 'widget-test-user',
@@ -29,14 +32,25 @@ void main() {
   });
 
   tearDown(() {
+    AppRouter.setAuthOverrideForTesting(null);
+    AppBootstrapService.resetForTesting();
     AuthService.instance.setUnauthenticatedForTesting();
     OnboardingRepository.instance.reset();
   });
 
   testWidgets('ThreadStock app boots with onboarding shell', (tester) async {
+    AppBootstrapService.setLastResultForTesting(
+      const BootstrapResult(
+        initialRoute: '/onboarding/welcome',
+        businessId: null,
+        isOnboardingCompleted: false,
+        resumeStep: 0,
+      ),
+    );
     await tester.pumpWidget(
       const ThreadStockApp(initialRoute: '/onboarding/welcome'),
     );
+    await tester.pumpAndSettle();
 
     expect(find.text('Welcome to ThreadStock'), findsOneWidget);
     expect(find.textContaining('ThreadStock'), findsWidgets);

@@ -20,6 +20,7 @@ class ActiveCartLine {
     this.costPriceMinor = 0,
     this.taxCategory,
     this.imageAsset = '',
+    this.isCustom = false,
   });
 
   final String productId;
@@ -34,6 +35,7 @@ class ActiveCartLine {
   final int costPriceMinor;
   final String? taxCategory;
   final String imageAsset;
+  final bool isCustom;
 }
 
 /// In-memory cashier cart. Survives leaving New Sale so Resume can detect a conflict.
@@ -45,6 +47,8 @@ class ActiveSaleSession extends ChangeNotifier {
   List<ActiveCartLine> lines = const [];
   String discountType = 'percentage';
   double discountInput = 0;
+  String? businessId;
+  String? operationId;
   String? note;
   String? customerId;
   String? customerName;
@@ -89,11 +93,32 @@ class ActiveSaleSession extends ChangeNotifier {
           ? ((lineSubtotalMinor / subtotalMinor) * discountMinor).round()
           : 0;
       final taxableMinor = lineSubtotalMinor - lineDiscountMinor;
+      if (line.isCustom) {
+        return {
+          'line_type': 'custom',
+          'product_id': null,
+          'variant_id': null,
+          'sku_snapshot': 'CUSTOM',
+          'product_name_snapshot': line.title,
+          'name': line.title,
+          'variant_title_snapshot': null,
+          'quantity': line.quantity,
+          'unit_price_minor': line.unitPriceMinor,
+          'unit_cost_minor': 0,
+          'discount_minor': lineDiscountMinor,
+          'taxable_amount_minor': taxableMinor,
+          'tax_minor': 0,
+          'line_total_minor': taxableMinor,
+          'tax_category_snapshot': line.taxCategory ?? 'standard',
+        };
+      }
       return {
+        'line_type': 'catalog',
         'product_id': line.productId,
         'variant_id': line.variantId,
         'sku_snapshot': line.sku,
         'product_name_snapshot': line.title,
+        'name': line.title,
         'variant_title_snapshot': line.variantSubtitle,
         'quantity': line.quantity,
         'unit_price_minor': line.unitPriceMinor,
@@ -118,6 +143,8 @@ class ActiveSaleSession extends ChangeNotifier {
     String? heldSaleId,
     String? locationId,
     String? locationName,
+    String? businessId,
+    String? operationId,
     List<HeldStockWarning> stockWarnings = const [],
     CartPaymentState? paymentState,
   }) {
@@ -131,6 +158,8 @@ class ActiveSaleSession extends ChangeNotifier {
     this.heldSaleId = heldSaleId;
     this.locationId = locationId;
     this.locationName = locationName;
+    if (businessId != null) this.businessId = businessId;
+    if (operationId != null) this.operationId = operationId;
     this.stockWarnings = List<HeldStockWarning>.from(stockWarnings);
     if (paymentState != null) {
       this.paymentState = paymentState;
@@ -143,28 +172,30 @@ class ActiveSaleSession extends ChangeNotifier {
     List<HeldStockWarning> stockWarnings = const [],
     Map<String, int> availableQtyByVariant = const {},
   }) {
-    lines = sale.items
-        .map(
-          (item) {
-            final available = item.variantId == null
-                ? null
-                : availableQtyByVariant[item.variantId!];
-            return ActiveCartLine(
-              productId: item.productId ?? item.skuSnapshot,
-              variantId: item.variantId,
-              title: item.productNameSnapshot,
-              sku: item.skuSnapshot,
-              variantSubtitle: item.variantTitleSnapshot ?? item.skuSnapshot,
-              unitPriceMinor: item.unitPriceMinor,
-              quantity: item.quantity,
-              stockCount: available ?? item.quantity,
-              availableQty: available,
-              costPriceMinor: item.unitCostMinor,
-              taxCategory: item.taxCategorySnapshot,
-            );
-          },
-        )
-        .toList();
+    lines = sale.items.map((item) {
+      final isItemCustom = item.isCustom;
+      final available = isItemCustom
+          ? null
+          : (item.variantId == null
+              ? null
+              : availableQtyByVariant[item.variantId!]);
+      return ActiveCartLine(
+        productId: item.productId ?? item.skuSnapshot,
+        variantId: item.variantId,
+        title: item.productNameSnapshot,
+        sku: item.skuSnapshot,
+        variantSubtitle: isItemCustom
+            ? 'Custom item'
+            : (item.variantTitleSnapshot ?? item.skuSnapshot),
+        unitPriceMinor: item.unitPriceMinor,
+        quantity: item.quantity,
+        stockCount: isItemCustom ? 999999 : (available ?? item.quantity),
+        availableQty: isItemCustom ? null : available,
+        costPriceMinor: item.unitCostMinor,
+        taxCategory: item.taxCategorySnapshot,
+        isCustom: isItemCustom,
+      );
+    }).toList();
     discountType = (sale.discountType == null || sale.discountType == 'none')
         ? 'percentage'
         : sale.discountType!;
@@ -190,9 +221,11 @@ class ActiveSaleSession extends ChangeNotifier {
     customerName = null;
     customerPhone = null;
     heldSaleId = null;
+    operationId = null;
     if (!preserveLocation) {
       locationId = null;
       locationName = null;
+      businessId = null;
     }
     stockWarnings = const [];
     paymentState = const CartPaymentState();

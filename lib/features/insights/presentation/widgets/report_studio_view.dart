@@ -71,8 +71,8 @@ class _ReportStudioViewState extends State<ReportStudioView> {
       categoryBg: Color(0xFFFDF4E7),
       categoryBorder: Color(0xFFF6E3C5),
       categoryColor: Color(0xFFA86718),
-      pages: '4 pages',
-      date: 'Generated on Sep 14, 2024',
+      pages: 'Interactive report',
+      date: 'Available report template',
       icon: Icons.bar_chart_rounded,
       iconColor: Color(0xFF8D6433),
       iconBg: Color(0xFFFAF4EC),
@@ -83,8 +83,8 @@ class _ReportStudioViewState extends State<ReportStudioView> {
       categoryBg: Color(0xFFEBF3EC),
       categoryBorder: Color(0xFFD5E8D8),
       categoryColor: Color(0xFF2E6E38),
-      pages: '12 pages',
-      date: 'Generated on Sep 01, 2024',
+      pages: 'Report template',
+      date: 'Automated generation unconfigured',
       icon: Icons.inventory_2_outlined,
       iconColor: Color(0xFF8D6433),
       iconBg: Color(0xFFFAF4EC),
@@ -95,8 +95,8 @@ class _ReportStudioViewState extends State<ReportStudioView> {
       categoryBg: Color(0xFFEDF3FA),
       categoryBorder: Color(0xFFD4E4F7),
       categoryColor: Color(0xFF2662A6),
-      pages: '8 pages',
-      date: 'Generated on Aug 15, 2024',
+      pages: 'Report template',
+      date: 'Automated generation unconfigured',
       icon: Icons.pie_chart_outline_rounded,
       iconColor: Color(0xFF2662A6),
       iconBg: Color(0xFFEDF3FA),
@@ -107,57 +107,25 @@ class _ReportStudioViewState extends State<ReportStudioView> {
       categoryBg: Color(0xFFF2ECF7),
       categoryBorder: Color(0xFFE2D5EE),
       categoryColor: Color(0xFF6D38A4),
-      pages: '6 pages',
-      date: 'Generated on Aug 10, 2024',
+      pages: 'Report template',
+      date: 'Automated generation unconfigured',
       icon: Icons.description_outlined,
       iconColor: Color(0xFF8D6433),
       iconBg: Color(0xFFFAF4EC),
     ),
   ];
 
-  final List<AutomationPipelineItem> _pipelines = const [
-    AutomationPipelineItem(
-      name: 'Weekly Performance Summary',
-      frequency: 'Weekly (Mon)',
-      nextDelivery: 'Sep 16, 2024',
-      recipients: 'Alex, Sarah, Exec-list',
-      status: 'Active',
-      isActive: true,
-    ),
-    AutomationPipelineItem(
-      name: 'Monthly Inventory Health Audit',
-      frequency: 'Monthly (1st)',
-      nextDelivery: 'Oct 01, 2024',
-      recipients: 'Alex, Inventory-HQ',
-      status: 'Active',
-      isActive: true,
-    ),
-    AutomationPipelineItem(
-      name: 'Quarterly P&L Projection',
-      frequency: 'Quarterly',
-      nextDelivery: 'Oct 01, 2024',
-      recipients: 'Alex, Finance-Team',
-      status: 'Paused',
-      isActive: false,
-    ),
-    AutomationPipelineItem(
-      name: 'Supplier Performance & Sourcing Audit',
-      frequency: 'Bi-Weekly (Wed)',
-      nextDelivery: 'Sep 25, 2024',
-      recipients: 'Alex, Sourcing-Group',
-      status: 'Active',
-      isActive: true,
-    ),
-  ];
+  final List<AutomationPipelineItem> _pipelines = const [];
 
-  void _showNotification(String message) {
+  void _showNotification(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(
-              Icons.check_circle_rounded,
-              color: Color(0xFFBA8A55),
+            Icon(
+              isError ? Icons.error_outline_rounded : Icons.check_circle_rounded,
+              color: isError ? const Color(0xFFDC2626) : const Color(0xFFBA8A55),
               size: 18,
             ),
             const SizedBox(width: 10),
@@ -178,14 +146,7 @@ class _ReportStudioViewState extends State<ReportStudioView> {
   }
 
   void _openScheduleDialog() {
-    ScheduleAutomatedReportDialog.show(
-      context,
-      onScheduled: () {
-        _showNotification(
-          'New recurring delivery schedule activated for Weekly Sales Summary.',
-        );
-      },
-    );
+    ScheduleAutomatedReportDialog.show(context);
   }
 
   void _openCreateCustomReportDialog() {
@@ -216,7 +177,7 @@ class _ReportStudioViewState extends State<ReportStudioView> {
             const SizedBox(width: 12),
             Text(
               'Create Custom Report',
-              style: GoogleFonts.cormorantGaramond(
+              style: GoogleFonts.inter(
                 fontSize: 22,
                 fontWeight: FontWeight.w600,
                 color: const Color(0xFF181513),
@@ -381,7 +342,8 @@ class _ReportStudioViewState extends State<ReportStudioView> {
             onPressed: () {
               Navigator.of(ctx).pop();
               _showNotification(
-                'Custom report generated successfully! Preparing download...',
+                'Export unavailable: Custom report generation is not yet supported in this release.',
+                isError: true,
               );
             },
             child: Text(
@@ -396,25 +358,27 @@ class _ReportStudioViewState extends State<ReportStudioView> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 1. Header Banner
-        _buildHeaderBanner(),
-        const SizedBox(height: 28),
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. Header Banner
+          _buildHeaderBanner(),
+          const SizedBox(height: 28),
 
-        // 2. Recent Generated Reports Section
-        _buildRecentGeneratedReportsSection(),
-        const SizedBox(height: 32),
+          // 2. Recent Generated Reports Section
+          _buildRecentGeneratedReportsSection(),
+          const SizedBox(height: 32),
 
-        // 3. Scheduled Automation Pipelines Section
-        _buildScheduledAutomationPipelinesSection(),
-        const SizedBox(height: 32),
+          // 3. Scheduled Automation Pipelines Section
+          _buildScheduledAutomationPipelinesSection(),
+          const SizedBox(height: 32),
 
-        // 4. Bottom Row: Quote on Left + Custom Report Card on Right
-        _buildBottomRow(),
-        const SizedBox(height: 24),
-      ],
+          // 4. Bottom Row: Quote on Left + Custom Report Card on Right
+          _buildBottomRow(),
+          const SizedBox(height: 24),
+        ],
+      ),
     );
   }
 
@@ -478,7 +442,7 @@ class _ReportStudioViewState extends State<ReportStudioView> {
             children: [
               Text(
                 'Report Studio',
-                style: GoogleFonts.cormorantGaramond(
+                style: GoogleFonts.inter(
                   fontSize: 32,
                   fontWeight: FontWeight.w600,
                   color: const Color(0xFF181513),
@@ -509,7 +473,7 @@ class _ReportStudioViewState extends State<ReportStudioView> {
         Text(
           'Turn your data\ninto smarter decisions.',
           textAlign: TextAlign.end,
-          style: GoogleFonts.cormorantGaramond(
+          style: GoogleFonts.inter(
             fontSize: 15.5,
             fontStyle: FontStyle.italic,
             fontWeight: FontWeight.w500,
@@ -520,8 +484,11 @@ class _ReportStudioViewState extends State<ReportStudioView> {
         const SizedBox(height: 12),
 
         // Action Buttons Row
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             // Schedule Report Button
             InkWell(
@@ -568,7 +535,6 @@ class _ReportStudioViewState extends State<ReportStudioView> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
 
             // Create Custom Report Button
             InkWell(
@@ -625,11 +591,14 @@ class _ReportStudioViewState extends State<ReportStudioView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Section Header
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             Text(
-              'Recent Generated Reports',
+              'Available Report Templates',
               style: GoogleFonts.inter(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -640,7 +609,8 @@ class _ReportStudioViewState extends State<ReportStudioView> {
               onTap:
                   widget.onViewAllReports ??
                   () => _showNotification(
-                    'Showing all 24 generated reports archive.',
+                    'Report archive is unavailable: Historical archive is not configured.',
+                    isError: true,
                   ),
               borderRadius: BorderRadius.circular(6),
               child: Padding(
@@ -674,7 +644,7 @@ class _ReportStudioViewState extends State<ReportStudioView> {
         LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            if (width >= 1050) {
+            if (width >= 1200) {
               return Row(
                 children: _recentReports.map((report) {
                   return Expanded(
@@ -721,7 +691,8 @@ class _ReportStudioViewState extends State<ReportStudioView> {
           widget.onSelectReport!(report.title);
         } else {
           _showNotification(
-            'Opening detailed report view for "${report.title}"...',
+            'Detailed view for "${report.title}" is not configured in this view.',
+            isError: true,
           );
         }
       },
@@ -792,12 +763,16 @@ class _ReportStudioViewState extends State<ReportStudioView> {
                 const Spacer(),
 
                 // Pages indicator
-                Text(
-                  report.pages,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w400,
-                    color: const Color(0xFF8C8377),
+                Flexible(
+                  child: Text(
+                    report.pages,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: const Color(0xFF8C8377),
+                    ),
                   ),
                 ),
               ],
@@ -829,7 +804,9 @@ class _ReportStudioViewState extends State<ReportStudioView> {
             const SizedBox(height: 16),
 
             // Action Buttons Row: PDF, Share, Re-run
-            Row(
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
               children: [
                 // PDF Button
                 _buildPillButton(
@@ -837,10 +814,10 @@ class _ReportStudioViewState extends State<ReportStudioView> {
                   icon: Icons.download_rounded,
                   isHighlight: false,
                   onTap: () => _showNotification(
-                    'Downloading PDF for "${report.title}"...',
+                    'PDF export unavailable: Document generation is not configured for "${report.title}".',
+                    isError: true,
                   ),
                 ),
-                const SizedBox(width: 6),
 
                 // Share Button
                 _buildPillButton(
@@ -848,10 +825,10 @@ class _ReportStudioViewState extends State<ReportStudioView> {
                   icon: Icons.ios_share_rounded,
                   isHighlight: false,
                   onTap: () => _showNotification(
-                    'Share link copied to clipboard for "${report.title}".',
+                    'Share link unavailable: Collaborative report sharing is not configured.',
+                    isError: true,
                   ),
                 ),
-                const SizedBox(width: 6),
 
                 // Re-run Button
                 _buildPillButton(
@@ -859,7 +836,8 @@ class _ReportStudioViewState extends State<ReportStudioView> {
                   icon: Icons.refresh_rounded,
                   isHighlight: true,
                   onTap: () => _showNotification(
-                    'Re-running operational intelligence query for "${report.title}"...',
+                    'Query execution unavailable: Interactive re-run is not configured for "${report.title}".',
+                    isError: true,
                   ),
                 ),
               ],
@@ -926,8 +904,11 @@ class _ReportStudioViewState extends State<ReportStudioView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Section Header
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             Text(
               'Scheduled Automation Pipelines',
@@ -987,14 +968,13 @@ class _ReportStudioViewState extends State<ReportStudioView> {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final double tableWidth = constraints.maxWidth > 860
+                  ? constraints.maxWidth
+                  : 860.0;
               return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: constraints.maxWidth > 860
-                        ? constraints.maxWidth
-                        : 860,
-                  ),
+                child: SizedBox(
+                  width: tableWidth,
                   child: Column(
                     children: [
                       // Header Row
@@ -1085,7 +1065,24 @@ class _ReportStudioViewState extends State<ReportStudioView> {
                       ),
 
                       // Rows
-                      ..._pipelines.asMap().entries.map((entry) {
+                      if (_pipelines.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 32,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            'Automated scheduled report distribution service is currently unavailable. Recurring delivery pipelines require backend scheduler integration.',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              color: const Color(0xFF8C8377),
+                            ),
+                          ),
+                        )
+                      else
+                        ..._pipelines.asMap().entries.map((entry) {
                         final index = entry.key;
                         final item = entry.value;
                         final isLast = index == _pipelines.length - 1;
@@ -1300,7 +1297,7 @@ class _ReportStudioViewState extends State<ReportStudioView> {
   Widget _buildBottomRow() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 900;
+        final isWide = constraints.maxWidth >= 1050;
 
         if (!isWide) {
           return Column(
@@ -1319,7 +1316,7 @@ class _ReportStudioViewState extends State<ReportStudioView> {
           children: [
             Expanded(child: _buildQuote()),
             const SizedBox(width: 24),
-            _buildCustomReportBanner(),
+            Flexible(child: _buildCustomReportBanner()),
           ],
         );
       },
@@ -1334,30 +1331,32 @@ class _ReportStudioViewState extends State<ReportStudioView> {
         // Gold vertical bar
         Container(width: 2.5, height: 38, color: const Color(0xFFBA8A55)),
         const SizedBox(width: 14),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '“Reports don’t just show what happened,\nthey help you decide what’s next.”',
-              style: GoogleFonts.cormorantGaramond(
-                fontSize: 15.5,
-                fontStyle: FontStyle.italic,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF362B21),
-                height: 1.25,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '“Reports don’t just show what happened,\nthey help you decide what’s next.”',
+                style: GoogleFonts.inter(
+                  fontSize: 15.5,
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF362B21),
+                  height: 1.25,
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '— ThreadStock',
-              style: GoogleFonts.inter(
-                fontSize: 11,
-                fontWeight: FontWeight.w400,
-                color: const Color(0xFF7E766B),
-                letterSpacing: 0.3,
+              const SizedBox(height: 4),
+              Text(
+                '— ThreadStock',
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF7E766B),
+                  letterSpacing: 0.3,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -1401,27 +1400,29 @@ class _ReportStudioViewState extends State<ReportStudioView> {
           const SizedBox(width: 14),
 
           // Text details
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Need a custom report?',
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF181513),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Need a custom report?',
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF181513),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Create a tailored report with specific fields, filters, and schedules.',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
-                  color: const Color(0xFF6B6357),
+                const SizedBox(height: 2),
+                Text(
+                  'Create a tailored report with specific fields, filters, and schedules.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                    color: const Color(0xFF6B6357),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(width: 20),
 

@@ -715,7 +715,26 @@ class _MapValidateViewState extends State<MapValidateView> {
 
   Widget _buildAutoMapButton() {
     return InkWell(
-      onTap: () {},
+      onTap: () {
+        final draft = widget.draft;
+        if (draft == null) return;
+        setState(() {
+          for (final header in draft.headers) {
+            _mappings[header] = InventoryImportColumnMapper.suggest(header);
+          }
+        });
+        widget.onMappingsChanged?.call(
+          Map<String, InventoryImportTargetField>.from(_mappings),
+        );
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Auto-mapped $_mappedCount of ${draft.headers.length} columns.',
+            ),
+          ),
+        );
+      },
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -972,7 +991,20 @@ class _MapValidateViewState extends State<MapValidateView> {
                 ),
               ),
               InkWell(
-                onTap: () {},
+                onTap: () {
+                  if (widget.onContinue != null) {
+                    widget.onContinue!();
+                  } else {
+                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Continue to Step 3 to review row-level validation details.',
+                        ),
+                      ),
+                    );
+                  }
+                },
                 borderRadius: BorderRadius.circular(6),
                 child: Container(
                   padding: const EdgeInsets.symmetric(

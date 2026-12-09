@@ -1,12 +1,37 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/auth/authorization_service.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/network/postgrest_filter_sanitizer.dart';
 import '../domain/models/product.dart';
 import '../domain/models/product_image_item.dart';
 import '../domain/models/product_variant.dart';
 import '../domain/inventory_change_notifier.dart';
 import 'product_media_repository.dart';
+
+class OptimisticLockException implements Exception {
+  final String message;
+  final Product? latestProduct;
+  final ProductVariant? latestVariant;
+
+  const OptimisticLockException(
+    this.message, {
+    this.latestProduct,
+    this.latestVariant,
+  });
+
+  @override
+  String toString() => message;
+}
+
+typedef ProductImageUploadStartedCallback = void Function(
+  ProductImageItem image,
+);
+typedef ProductImageUploadCompletedCallback = void Function(
+  ProductImageItem stagedImage,
+  ProductImageItem savedImage,
+);
 
 class ProductRepository {
   final SupabaseClient? _client;
@@ -31,6 +56,8 @@ class ProductRepository {
   // In-memory local fallback stores for testing / offline preview
   static final Map<String, Product> _localFallbackProducts = {};
   static final Map<String, List<ProductVariant>> _localFallbackVariants = {};
+  static int _variantCounter = 0;
+  static int _productCounter = 0;
 
   Future<String?> resolveCurrentBusinessId() async {
     final centralId = CurrentBusinessService.instance.currentBusinessId;
@@ -81,6 +108,7 @@ class ProductRepository {
     String? description,
     String? brandId,
     String? categoryId,
+    String? collectionId,
     String? supplierId,
     String? taxCategory,
     List<String> tags = const [],
@@ -92,6 +120,8 @@ class ProductRepository {
     String? locationId,
     int? lowStockThreshold,
     List<ProductImageItem> images = const [],
+    ProductImageUploadStartedCallback? onImageUploadStarted,
+    ProductImageUploadCompletedCallback? onImageUploadCompleted,
   }) async {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
@@ -114,18 +144,23 @@ class ProductRepository {
     final resolvedBusinessId =
         businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
     final sb = client;
+    final normalizedTags = normalizeTags(tags);
 
     if (sb != null && sb.auth.currentUser != null) {
       try {
         final payload = {
           'business_id': resolvedBusinessId,
-          'id': ?productId,
+          'id': productId,
+          'product_id': productId,
+          'intent': 'save_draft',
           'name': trimmedName,
           'description': description,
           'brand_id': brandId,
           'category_id': categoryId,
+          'collection_id': collectionId,
           'supplier_id': supplierId,
           'tax_category': taxCategory,
+          'tags': normalizedTags,
           'status': 'draft',
           'track_stock_levels': trackStockLevels,
           'location_id': locationId,
@@ -143,30 +178,70 @@ class ProductRepository {
             params: {'payload': payload},
           );
           if (rpcRes != null && rpcRes is Map && rpcRes['product'] != null) {
-            final savedProduct = Product.fromJson(
+            var savedProduct = Product.fromJson(
               Map<String, dynamic>.from(rpcRes['product'] as Map),
             );
+
+            // Explicitly persist tags and collection_id
+            try {
+              final updateData = <String, dynamic>{'tags': normalizedTags};
+              if (collectionId != null) {
+                updateData['collection_id'] = collectionId;
+              }
+              final postRows = await sb
+                  .from('products')
+                  .update(updateData)
+                  .eq('id', savedProduct.id)
+                  .select();
+              if ((postRows as List).isNotEmpty) {
+                savedProduct = Product.fromJson(postRows.first);
+              }
+            } catch (_) {}
 
             // Upload images
             for (int i = 0; i < images.length; i++) {
               final img = images[i];
               if (img.storagePath == null && img.bytes != null) {
-                await _mediaRepository.uploadImage(
+                onImageUploadStarted?.call(img);
+                final uploaded = await _mediaRepository.uploadImage(
                   item: img,
                   businessId: resolvedBusinessId,
                   productId: savedProduct.id,
                   isPrimary:
                       img.isPrimary ||
                       (i == 0 && !images.any((x) => x.isPrimary)),
+                  colorOptionValueId: img.colorOptionValueId,
+                  isColorPrimary: img.isColorPrimary,
+                  sortOrder: img.sortOrder != 0 ? img.sortOrder : i,
                 );
+                images[i] = uploaded;
+                onImageUploadCompleted?.call(img, uploaded);
               }
             }
 
-            return savedProduct;
+            final finalProduct = savedProduct.copyWith(
+              tags: normalizedTags,
+              collectionId: collectionId,
+            );
+            _localFallbackProducts[finalProduct.id] = finalProduct;
+            return finalProduct;
           }
-        } catch (rpcErr) {
+        } on PostgrestException catch (rpcErr) {
+          final isMissingRpc =
+              rpcErr.code == 'PGRST202' ||
+              rpcErr.code == '42883' ||
+              rpcErr.message.toLowerCase().contains(
+                'could not find the function',
+              );
+          if (!isMissingRpc) {
+            rethrow;
+          }
           debugPrint(
             'save_or_publish_product RPC not available, falling back to direct table queries: $rpcErr',
+          );
+        } catch (rpcErr) {
+          debugPrint(
+            'save_or_publish_product RPC error, falling back to direct table queries: $rpcErr',
           );
         }
 
@@ -180,12 +255,14 @@ class ProductRepository {
                 'description': description,
                 'brand_id': brandId,
                 'category_id': categoryId,
+                'collection_id': collectionId,
                 'supplier_id': supplierId,
                 'tax_category': taxCategory,
-                'tags': tags,
+                'tags': normalizedTags,
                 'status': 'draft',
                 'track_stock_levels': trackStockLevels,
                 'low_stock_threshold': lowStockThreshold,
+                'updated_at': DateTime.now().toIso8601String(),
               })
               .eq('id', productId)
               .eq('business_id', resolvedBusinessId)
@@ -200,9 +277,10 @@ class ProductRepository {
                 'description': description,
                 'brand_id': brandId,
                 'category_id': categoryId,
+                'collection_id': collectionId,
                 'supplier_id': supplierId,
                 'tax_category': taxCategory,
-                'tags': tags,
+                'tags': normalizedTags,
                 'status': 'draft',
                 'track_stock_levels': trackStockLevels,
                 'low_stock_threshold': lowStockThreshold,
@@ -212,18 +290,25 @@ class ProductRepository {
         }
 
         final savedProduct = Product.fromJson(productRow);
+        _localFallbackProducts[savedProduct.id] = savedProduct;
 
         // Upload images if any
         for (int i = 0; i < images.length; i++) {
           final img = images[i];
           if (img.storagePath == null && img.bytes != null) {
-            await _mediaRepository.uploadImage(
+            onImageUploadStarted?.call(img);
+            final uploaded = await _mediaRepository.uploadImage(
               item: img,
               businessId: resolvedBusinessId,
               productId: savedProduct.id,
               isPrimary:
                   img.isPrimary || (i == 0 && !images.any((x) => x.isPrimary)),
+              colorOptionValueId: img.colorOptionValueId,
+              isColorPrimary: img.isColorPrimary,
+              sortOrder: img.sortOrder != 0 ? img.sortOrder : i,
             );
+            images[i] = uploaded;
+            onImageUploadCompleted?.call(img, uploaded);
           }
         }
 
@@ -236,7 +321,26 @@ class ProductRepository {
 
     // In-memory fallback
     final targetId =
-        productId ?? 'prod_${DateTime.now().millisecondsSinceEpoch}';
+        productId ??
+        'prod_${DateTime.now().microsecondsSinceEpoch}_${++_productCounter}';
+
+    // Enforce business unique constraint on product name
+    final duplicate = _localFallbackProducts.values.any(
+      (p) =>
+          p.id != targetId &&
+          p.businessId == resolvedBusinessId &&
+          p.name.trim().toLowerCase() == trimmedName.toLowerCase(),
+    );
+    if (duplicate) {
+      throw PostgrestException(
+        code: '23505',
+        message:
+            'duplicate key value violates unique constraint "products_business_id_name_key"',
+        details:
+            'Key (business_id, name)=($resolvedBusinessId, $trimmedName) already exists',
+      );
+    }
+
     final existing = _localFallbackProducts[targetId];
 
     final updated = Product(
@@ -246,9 +350,10 @@ class ProductRepository {
       description: description,
       brandId: brandId,
       categoryId: categoryId,
+      collectionId: collectionId,
       supplierId: supplierId,
       taxCategory: taxCategory,
-      tags: tags,
+      tags: normalizedTags,
       status: 'draft',
       trackStockLevels: trackStockLevels,
       lowStockThreshold: lowStockThreshold,
@@ -258,6 +363,25 @@ class ProductRepository {
     );
 
     _localFallbackProducts[targetId] = updated;
+
+    for (int i = 0; i < images.length; i++) {
+      final image = images[i];
+      if (image.storagePath == null && image.bytes != null) {
+        onImageUploadStarted?.call(image);
+        final uploaded = await _mediaRepository.uploadImage(
+          item: image,
+          businessId: resolvedBusinessId,
+          productId: targetId,
+          isPrimary:
+              image.isPrimary || (i == 0 && !images.any((entry) => entry.isPrimary)),
+          colorOptionValueId: image.colorOptionValueId,
+          isColorPrimary: image.isColorPrimary,
+          sortOrder: image.sortOrder != 0 ? image.sortOrder : i,
+        );
+        images[i] = uploaded;
+        onImageUploadCompleted?.call(image, uploaded);
+      }
+    }
 
     if (sku != null && sku.trim().isNotEmpty) {
       final variants = _localFallbackVariants.putIfAbsent(targetId, () => []);
@@ -292,6 +416,7 @@ class ProductRepository {
     String? description,
     required String? brandId,
     required String? categoryId,
+    String? collectionId,
     required String? supplierId,
     required String? taxCategory,
     List<String> tags = const [],
@@ -305,6 +430,8 @@ class ProductRepository {
     int openingStock = 0,
     int? lowStockThreshold,
     List<ProductImageItem> images = const [],
+    ProductImageUploadStartedCallback? onImageUploadStarted,
+    ProductImageUploadCompletedCallback? onImageUploadCompleted,
   }) async {
     // 1. Strict Contract Validation
     final trimmedName = name.trim();
@@ -340,19 +467,23 @@ class ProductRepository {
     final resolvedBusinessId =
         businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
     final sb = client;
+    final normalizedTags = normalizeTags(tags);
 
     if (sb != null && sb.auth.currentUser != null) {
       try {
         final payload = {
           'business_id': resolvedBusinessId,
-          'id': ?productId,
+          'id': productId,
+          'product_id': productId,
+          'intent': 'publish',
           'name': trimmedName,
           'description': description,
           'brand_id': brandId,
           'category_id': categoryId,
+          'collection_id': collectionId,
           'supplier_id': supplierId,
           'tax_category': taxCategory,
-          'tags': tags,
+          'tags': normalizedTags,
           'status': 'active',
           'track_stock_levels': trackStockLevels,
           'low_stock_threshold': lowStockThreshold,
@@ -371,27 +502,67 @@ class ProductRepository {
             params: {'payload': payload},
           );
           if (rpcRes != null && rpcRes is Map && rpcRes['product'] != null) {
-            final publishedProduct = Product.fromJson(
+            var publishedProduct = Product.fromJson(
               Map<String, dynamic>.from(rpcRes['product'] as Map),
             );
 
-            // Upload images
+            // Explicitly persist tags and collection_id
+            try {
+              final updateData = <String, dynamic>{'tags': normalizedTags};
+              if (collectionId != null) {
+                updateData['collection_id'] = collectionId;
+              }
+              final postRows = await sb
+                  .from('products')
+                  .update(updateData)
+                  .eq('id', publishedProduct.id)
+                  .select();
+              if ((postRows as List).isNotEmpty) {
+                publishedProduct = Product.fromJson(postRows.first);
+              }
+            } catch (_) {}
+
+            // Upload images (only if not already uploaded)
             for (int i = 0; i < images.length; i++) {
               final img = images[i];
               if (img.storagePath == null && img.bytes != null) {
-                await _mediaRepository.uploadImage(
+                onImageUploadStarted?.call(img);
+                final uploaded = await _mediaRepository.uploadImage(
                   item: img,
                   businessId: resolvedBusinessId,
                   productId: publishedProduct.id,
                   isPrimary:
                       img.isPrimary ||
                       (i == 0 && !images.any((x) => x.isPrimary)),
+                  colorOptionValueId: img.colorOptionValueId,
+                  isColorPrimary: img.isColorPrimary,
+                  sortOrder: img.sortOrder != 0 ? img.sortOrder : i,
                 );
+                images[i] = uploaded;
+                onImageUploadCompleted?.call(img, uploaded);
               }
             }
 
-            return publishedProduct;
+            final finalProduct = publishedProduct.copyWith(
+              tags: normalizedTags,
+              collectionId: collectionId,
+            );
+            _localFallbackProducts[finalProduct.id] = finalProduct;
+            return finalProduct;
           }
+        } on PostgrestException catch (rpcErr) {
+          final isMissingRpc =
+              rpcErr.code == 'PGRST202' ||
+              rpcErr.code == '42883' ||
+              rpcErr.message.toLowerCase().contains(
+                'could not find the function',
+              );
+          if (!isMissingRpc) {
+            rethrow;
+          }
+          debugPrint(
+            'save_or_publish_product RPC not available, falling back to direct table queries: $rpcErr',
+          );
         } catch (rpcErr) {
           debugPrint('save_or_publish_product RPC fallback: $rpcErr');
         }
@@ -407,13 +578,15 @@ class ProductRepository {
                 'description': description,
                 'brand_id': brandId,
                 'category_id': categoryId,
+                'collection_id': collectionId,
                 'supplier_id': supplierId,
                 'tax_category': taxCategory,
-                'tags': tags,
+                'tags': normalizedTags,
                 'status': 'active',
                 'track_stock_levels': trackStockLevels,
                 'low_stock_threshold': lowStockThreshold,
                 'published_at': nowIso,
+                'updated_at': nowIso,
               })
               .eq('id', productId)
               .eq('business_id', resolvedBusinessId)
@@ -428,9 +601,10 @@ class ProductRepository {
                 'description': description,
                 'brand_id': brandId,
                 'category_id': categoryId,
+                'collection_id': collectionId,
                 'supplier_id': supplierId,
                 'tax_category': taxCategory,
-                'tags': tags,
+                'tags': normalizedTags,
                 'status': 'active',
                 'track_stock_levels': trackStockLevels,
                 'low_stock_threshold': lowStockThreshold,
@@ -441,18 +615,25 @@ class ProductRepository {
         }
 
         final publishedProduct = Product.fromJson(productRow);
+        _localFallbackProducts[publishedProduct.id] = publishedProduct;
 
         // Upload images
         for (int i = 0; i < images.length; i++) {
           final img = images[i];
           if (img.storagePath == null && img.bytes != null) {
-            await _mediaRepository.uploadImage(
+            onImageUploadStarted?.call(img);
+            final uploaded = await _mediaRepository.uploadImage(
               item: img,
               businessId: resolvedBusinessId,
               productId: publishedProduct.id,
               isPrimary:
                   img.isPrimary || (i == 0 && !images.any((x) => x.isPrimary)),
+              colorOptionValueId: img.colorOptionValueId,
+              isColorPrimary: img.isColorPrimary,
+              sortOrder: img.sortOrder != 0 ? img.sortOrder : i,
             );
+            images[i] = uploaded;
+            onImageUploadCompleted?.call(img, uploaded);
           }
         }
 
@@ -502,7 +683,26 @@ class ProductRepository {
 
     // In-memory fallback
     final targetId =
-        productId ?? 'prod_${DateTime.now().millisecondsSinceEpoch}';
+        productId ??
+        'prod_${DateTime.now().microsecondsSinceEpoch}_${++_productCounter}';
+
+    // Enforce business unique constraint on product name
+    final duplicate = _localFallbackProducts.values.any(
+      (p) =>
+          p.id != targetId &&
+          p.businessId == resolvedBusinessId &&
+          p.name.trim().toLowerCase() == trimmedName.toLowerCase(),
+    );
+    if (duplicate) {
+      throw PostgrestException(
+        code: '23505',
+        message:
+            'duplicate key value violates unique constraint "products_business_id_name_key"',
+        details:
+            'Key (business_id, name)=($resolvedBusinessId, $trimmedName) already exists',
+      );
+    }
+
     final existing = _localFallbackProducts[targetId];
 
     final published = Product(
@@ -512,15 +712,16 @@ class ProductRepository {
       description: description,
       brandId: brandId,
       categoryId: categoryId,
+      collectionId: collectionId,
       supplierId: supplierId,
       taxCategory: taxCategory,
-      tags: tags,
+      tags: normalizedTags,
       status: 'active',
       trackStockLevels: trackStockLevels,
       lowStockThreshold: lowStockThreshold,
       createdAt: existing?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
-      publishedAt: DateTime.now(),
+      publishedAt: existing?.publishedAt ?? DateTime.now(),
     );
 
     _localFallbackProducts[targetId] = published;
@@ -528,7 +729,7 @@ class ProductRepository {
     final variant = ProductVariant(
       id: variants.isNotEmpty
           ? variants.first.id
-          : 'var_${DateTime.now().microsecondsSinceEpoch}_$targetId',
+          : 'var_${DateTime.now().microsecondsSinceEpoch}_${++_variantCounter}_$targetId',
       productId: targetId,
       sku: trimmedSku,
       barcode: barcode?.trim(),
@@ -545,8 +746,14 @@ class ProductRepository {
     }
 
     if (locationId != null && trackStockLevels && openingStock > 0) {
-      _testFallbackInventory['${targetId}_$locationId'] = openingStock;
-      _testFallbackInventory['${variant.id}_$locationId'] = openingStock;
+      _testFallbackInventory.putIfAbsent(
+        '${targetId}_$locationId',
+        () => openingStock,
+      );
+      _testFallbackInventory.putIfAbsent(
+        '${variant.id}_$locationId',
+        () => openingStock,
+      );
     }
     InventoryChangeNotifier.instance.notifyInventoryChanged();
     return published;
@@ -556,7 +763,8 @@ class ProductRepository {
     final resolvedBusinessId =
         businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
     final sb = client;
-    if (sb != null && sb.auth.currentUser != null) {
+    if (sb != null) {
+      if (sb.auth.currentUser == null) return [];
       try {
         final rows = await sb
             .from('products')
@@ -570,13 +778,23 @@ class ProductRepository {
         debugPrint('Supabase getProducts error: $e');
       }
     }
-    return _localFallbackProducts.values
+    final localList = _localFallbackProducts.values
         .where((p) => p.businessId == resolvedBusinessId)
         .toList();
+    localList.sort((a, b) {
+      final aDate = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bDate = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bDate.compareTo(aDate);
+    });
+    return localList;
   }
 
-  Future<Map<String, dynamic>?> getProductDetails(String productId) async {
-    final prod = await getProduct(productId);
+  Future<Map<String, dynamic>?> getProductDetails(
+    String productId, {
+    String? businessId,
+    String? locationId,
+  }) async {
+    final prod = await getProduct(productId, businessId: businessId);
     if (prod == null) return null;
 
     final sb = client;
@@ -596,13 +814,27 @@ class ProductRepository {
 
         final variantIds = variants.map((v) => v.id).toList();
         List<Map<String, dynamic>> locationBalances = [];
-        final Map<String, int> variantBalances = {for (final v in variants) v.id: 0};
+        final Map<String, int> variantBalances = {
+          for (final v in variants) v.id: 0,
+        };
         if (variantIds.isNotEmpty) {
           try {
-            final bRows = await sb
+            var balanceQuery = sb
                 .from('inventory_balances')
-                .select('variant_id, location_id, available_qty, committed_qty, damaged_qty, last_counted_at, locations(name)')
+                .select(
+                  'variant_id, location_id, available_qty, committed_qty, damaged_qty, last_counted_at, locations(name)',
+                )
                 .inFilter('variant_id', variantIds);
+            if (businessId != null && businessId.isNotEmpty) {
+              balanceQuery = balanceQuery.eq('business_id', businessId);
+            }
+            if (locationId != null &&
+                locationId.isNotEmpty &&
+                locationId != 'all' &&
+                locationId != 'All Locations') {
+              balanceQuery = balanceQuery.eq('location_id', locationId);
+            }
+            final bRows = await balanceQuery;
             for (final b in bRows as List) {
               final vid = b['variant_id'] as String?;
               final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
@@ -614,7 +846,9 @@ class ProductRepository {
                 variantBalances[vid] = (variantBalances[vid] ?? 0) + qty;
               }
               final locData = b['locations'];
-              final locName = (locData is Map) ? locData['name'] as String? : null;
+              final locName = (locData is Map)
+                  ? locData['name'] as String?
+                  : null;
               locationBalances.add({
                 'variantId': vid,
                 'locationId': b['location_id'] as String?,
@@ -626,11 +860,29 @@ class ProductRepository {
               });
             }
           } catch (_) {
-            final bRows = await sb
+            var fallbackBalanceQuery = sb
                 .from('inventory_balances')
-                .select('variant_id, available_qty, committed_qty, damaged_qty, last_counted_at')
+                .select(
+                  'variant_id, available_qty, committed_qty, damaged_qty, last_counted_at',
+                )
                 .inFilter('variant_id', variantIds);
-            for (final b in bRows as List) {
+            if (businessId != null && businessId.isNotEmpty) {
+              fallbackBalanceQuery = fallbackBalanceQuery.eq(
+                'business_id',
+                businessId,
+              );
+            }
+            if (locationId != null &&
+                locationId.isNotEmpty &&
+                locationId != 'all' &&
+                locationId != 'All Locations') {
+              fallbackBalanceQuery = fallbackBalanceQuery.eq(
+                'location_id',
+                locationId,
+              );
+            }
+            final fallbackRows = await fallbackBalanceQuery;
+            for (final b in fallbackRows as List) {
               final vid = b['variant_id'] as String?;
               final qty = (b['available_qty'] as num?)?.toInt() ?? 0;
               totalStock += qty;
@@ -641,17 +893,26 @@ class ProductRepository {
           }
         }
 
-        final mRows = await sb
+        var mediaQuery = sb
             .from('product_media')
             .select()
-            .eq('product_id', productId)
-            .order('is_primary', ascending: false);
+            .eq('product_id', productId);
+        if (businessId != null && businessId.isNotEmpty) {
+          mediaQuery = mediaQuery.eq('business_id', businessId);
+        }
+        final mRows = await mediaQuery.order('is_primary', ascending: false);
         media = (mRows as List).map((r) {
-          final item = ProductImageItem.fromStorageJson(r as Map<String, dynamic>);
+          final item = ProductImageItem.fromStorageJson(
+            r as Map<String, dynamic>,
+          );
           final sp = r['storage_path'] as String?;
-          if (sp != null && sp.isNotEmpty && (item.remoteUrl == null || item.remoteUrl!.isEmpty)) {
+          if (sp != null &&
+              sp.isNotEmpty &&
+              (item.remoteUrl == null || item.remoteUrl!.isEmpty)) {
             try {
-              final publicUrl = sb.storage.from('product-media').getPublicUrl(sp);
+              final publicUrl = sb.storage
+                  .from('product-media')
+                  .getPublicUrl(sp);
               return item.copyWith(remoteUrl: publicUrl);
             } catch (_) {}
           }
@@ -659,11 +920,15 @@ class ProductRepository {
         }).toList();
 
         if (media.isEmpty) {
-          media = ProductMediaRepository.instance.getMediaForProduct(productId);
+          media = ProductMediaRepository.instance.getMediaForProduct(
+            productId,
+            businessId: businessId,
+          );
         }
 
         String? categoryName;
         String? brandName;
+        String? collectionName;
         String? supplierName;
 
         if (prod.categoryId != null) {
@@ -686,6 +951,16 @@ class ProductRepository {
             brandName = bRow?['name'] as String?;
           } catch (_) {}
         }
+        if (prod.collectionId != null) {
+          try {
+            final colRow = await sb
+                .from('collections')
+                .select('name')
+                .eq('id', prod.collectionId!)
+                .maybeSingle();
+            collectionName = colRow?['name'] as String?;
+          } catch (_) {}
+        }
         if (prod.supplierId != null) {
           try {
             final sRow = await sb
@@ -706,14 +981,19 @@ class ProductRepository {
           'media': media,
           'categoryName': categoryName,
           'brandName': brandName,
+          'collectionName': collectionName,
           'supplierName': supplierName,
         };
       } catch (e) {
         debugPrint('Supabase getProductDetails error: $e');
+        rethrow;
       }
     } else {
       variants = _localFallbackVariants[productId] ?? [];
-      final Map<String, int> variantBalances = {for (final v in variants) v.id: 0};
+      final Map<String, int> variantBalances = {
+        for (final v in variants) v.id: 0,
+      };
+      final List<Map<String, dynamic>> locationBalances = [];
       int sumStock = 0;
       for (final v in variants) {
         int vStock = 0;
@@ -724,22 +1004,45 @@ class ProductRepository {
         }
         variantBalances[v.id] = vStock;
         sumStock += vStock;
+        if (vStock > 0) {
+          locationBalances.add(<String, dynamic>{
+            'variantId': v.id,
+            'locationId': locationId ?? 'loc_main',
+            'locationName': 'Main Boutique',
+            'availableQty': vStock,
+            'committedQty': 0,
+            'damagedQty': 0,
+            'lastCountedAt': DateTime.now().toIso8601String(),
+          });
+        }
       }
       if (sumStock == 0) {
         for (final entry in _testFallbackInventory.entries) {
           if (entry.key.startsWith('${productId}_')) {
             sumStock += entry.value;
+            locationBalances.add(<String, dynamic>{
+              'variantId': null,
+              'locationId': locationId ?? 'loc_main',
+              'locationName': 'Main Boutique',
+              'availableQty': entry.value,
+              'committedQty': 0,
+              'damagedQty': 0,
+              'lastCountedAt': DateTime.now().toIso8601String(),
+            });
           }
         }
       }
       totalStock = sumStock;
-      media = ProductMediaRepository.instance.getMediaForProduct(productId);
+      media = ProductMediaRepository.instance.getMediaForProduct(
+        productId,
+        businessId: businessId,
+      );
       return {
         'product': prod,
         'variants': variants,
         'totalStock': totalStock,
         'variantBalances': variantBalances,
-        'locationBalances': const <Map<String, dynamic>>[],
+        'locationBalances': locationBalances,
         'media': media,
         'categoryName': null,
         'brandName': null,
@@ -747,94 +1050,327 @@ class ProductRepository {
       };
     }
 
-    return {
-      'product': prod,
-      'variants': variants,
-      'totalStock': totalStock,
-      'variantBalances': const <String, int>{},
-      'locationBalances': const <Map<String, dynamic>>[],
-      'media': media,
-      'categoryName': null,
-      'brandName': null,
-      'supplierName': null,
-    };
-  }
-
-  Future<Product?> getProduct(String id) async {
-    final sb = client;
-    if (sb != null && sb.auth.currentUser != null) {
-      try {
-        final row = await sb
-            .from('products')
-            .select()
-            .eq('id', id)
-            .maybeSingle();
-        if (row != null) {
-          return Product.fromJson(row);
-        }
-      } catch (e) {
-        debugPrint('Supabase getProduct error: $e');
-      }
-    }
-    return _localFallbackProducts[id];
-  }
-
-  Future<Product> updateProduct(Product product) async {
-    final sb = client;
-    if (sb != null && sb.auth.currentUser != null) {
-      try {
-        final row = await sb
-            .from('products')
-            .update({
-              'track_stock_levels': product.trackStockLevels,
-              'low_stock_threshold': product.lowStockThreshold,
-              'name': product.name,
-              'description': product.description,
-              'updated_at': DateTime.now().toIso8601String(),
-            })
-            .eq('id', product.id)
-            .select()
-            .single();
-        final updated = Product.fromJson(row);
-        _localFallbackProducts[product.id] = updated;
-        InventoryChangeNotifier.instance.notifyInventoryChanged();
-        return updated;
-      } catch (e) {
-        debugPrint('Supabase updateProduct error: $e');
-      }
-    }
-    _localFallbackProducts[product.id] = product;
-    InventoryChangeNotifier.instance.notifyInventoryChanged();
-    return product;
   }
 
   Future<List<ProductVariant>> getProductVariants(String productId) async {
     final sb = client;
-    if (sb != null) {
+    if (sb != null && sb.auth.currentUser != null) {
       try {
         final rows = await sb
             .from('product_variants')
             .select()
             .eq('product_id', productId)
             .order('created_at', ascending: true);
-        return (rows as List<dynamic>)
+        return (rows as List)
             .map((r) => ProductVariant.fromJson(r as Map<String, dynamic>))
             .toList();
-      } catch (e) {
-        debugPrint('[ProductRepository] getProductVariants error: $e');
-      }
+      } catch (_) {}
     }
     return _localFallbackVariants[productId] ?? [];
   }
 
+  Future<Product?> getProduct(String id, {String? businessId}) async {
+    final sb = client;
+    if (sb != null) {
+      if (sb.auth.currentUser == null) return null;
+      try {
+        var query = sb
+            .from('products')
+            .select()
+            .eq('id', id);
+        if (businessId != null && businessId.isNotEmpty) {
+          query = query.eq('business_id', businessId);
+        }
+        final row = await query.maybeSingle();
+        return row == null ? null : Product.fromJson(row);
+      } catch (e) {
+        debugPrint('Supabase getProduct error: $e');
+        rethrow;
+      }
+    }
+    final localProduct = _localFallbackProducts[id];
+    if (businessId != null && localProduct?.businessId != businessId) {
+      return null;
+    }
+    return localProduct;
+  }
+
+  Future<Product?> findProductByName(String name, {String? businessId}) async {
+    final resolvedBusinessId =
+        businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
+    final sb = client;
+    if (sb != null) {
+      if (sb.auth.currentUser == null) return null;
+      try {
+        final row = await sb
+            .from('products')
+            .select()
+            .eq('business_id', resolvedBusinessId)
+            .eq('name', name.trim())
+            .maybeSingle();
+        return row == null ? null : Product.fromJson(row);
+      } catch (e) {
+        debugPrint('Supabase findProductByName error: $e');
+        return null;
+      }
+    }
+    return _localFallbackProducts.values.firstWhereOrNull(
+      (p) => p.businessId == resolvedBusinessId && p.name == name.trim(),
+    );
+  }
+
+  Future<Product> updateProduct(Product product) async {
+    final normalizedTags = normalizeTags(product.tags);
+    final sb = client;
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        var query = sb.from('products').update({
+          'track_stock_levels': product.trackStockLevels,
+          'low_stock_threshold': product.lowStockThreshold,
+          'name': product.name,
+          'description': product.description,
+          'brand_id': product.brandId,
+          'category_id': product.categoryId,
+          'collection_id': product.collectionId,
+          'tags': normalizedTags,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('id', product.id);
+
+        if (product.businessId.isNotEmpty) {
+          query = query.eq('business_id', product.businessId);
+        }
+
+        if (product.updatedAt != null) {
+          query = query.eq(
+            'updated_at',
+            product.updatedAt!.toUtc().toIso8601String(),
+          );
+        }
+
+        final rows = await query.select();
+        if ((rows as List).isEmpty) {
+          final existing = await getProduct(
+            product.id,
+            businessId: product.businessId,
+          );
+          if (existing == null) {
+            throw StateError('Product not found or not authorized to update.');
+          }
+          throw OptimisticLockException(
+            'This product was updated by someone else. Refresh to review the latest changes.',
+            latestProduct: existing,
+          );
+        }
+
+        final updated = Product.fromJson(rows.first);
+        _localFallbackProducts[product.id] = updated;
+        InventoryChangeNotifier.instance.notifyInventoryChanged();
+        return updated;
+      } catch (e) {
+        debugPrint('Supabase updateProduct error: $e');
+        rethrow;
+      }
+    }
+
+    final existing = _localFallbackProducts[product.id];
+    if (existing != null && product.updatedAt != null && existing.updatedAt != null) {
+      if (existing.updatedAt!.isAfter(product.updatedAt!)) {
+        throw OptimisticLockException(
+          'This product was updated by someone else. Refresh to review the latest changes.',
+          latestProduct: existing,
+        );
+      }
+    }
+
+    final updated = product.copyWith(tags: normalizedTags, updatedAt: DateTime.now());
+    _localFallbackProducts[product.id] = updated;
+    InventoryChangeNotifier.instance.notifyInventoryChanged();
+    return updated;
+  }
+
+  /// Normalizes a list of product tags:
+  /// trims spaces, rejects blank tags, deduplicates case-insensitively,
+  /// preserves clean display casing, and caps at [maxTags] (default 15).
+  static List<String> normalizeTags(List<String> rawTags, {int maxTags = 15}) {
+    final List<String> result = [];
+    final Set<String> seenLower = {};
+    for (final raw in rawTags) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      final lower = trimmed.toLowerCase();
+      if (!seenLower.contains(lower)) {
+        seenLower.add(lower);
+        result.add(trimmed);
+        if (result.length >= maxTags) break;
+      }
+    }
+    return result;
+  }
+
+  /// Retrieves the most used product tags for the current business,
+  /// aggregated across products in this business only.
+  Future<List<String>> getMostUsedTags({
+    String? businessId,
+    int limit = 8,
+  }) async {
+    final resolvedBusinessId =
+        businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
+    final sb = client;
+
+    if (sb != null && sb.auth.currentUser != null) {
+      // 1. Try server-side aggregation RPC if available
+      try {
+        final rpcRes = await sb.rpc(
+          'get_most_used_product_tags',
+          params: {'p_business_id': resolvedBusinessId, 'p_limit': limit},
+        );
+        if (rpcRes is List && rpcRes.isNotEmpty) {
+          final tags = <String>[];
+          for (final item in rpcRes) {
+            if (item is Map) {
+              final display =
+                  item['display_tag'] ?? item['tag'] ?? item['normalized_tag'];
+              if (display != null && display.toString().trim().isNotEmpty) {
+                tags.add(display.toString().trim());
+              }
+            } else if (item is String && item.trim().isNotEmpty) {
+              tags.add(item.trim());
+            }
+          }
+          if (tags.isNotEmpty) {
+            return tags;
+          }
+        }
+      } catch (_) {
+        // RPC not deployed yet, proceed to lightweight query aggregation
+      }
+
+      // 2. Query only tags column for this business
+      try {
+        final rows = await sb
+            .from('products')
+            .select('tags')
+            .eq('business_id', resolvedBusinessId)
+            .not('tags', 'is', null);
+
+        final List<List<String>> allProductTags = [];
+        for (final row in rows as List) {
+          if (row is Map && row['tags'] != null) {
+            final raw = row['tags'];
+            if (raw is List) {
+              allProductTags.add(raw.map((t) => t.toString()).toList());
+            } else if (raw is String) {
+              final s = raw.trim();
+              if (s.startsWith('{') && s.endsWith('}')) {
+                final inner = s.substring(1, s.length - 1).trim();
+                if (inner.isNotEmpty) {
+                  allProductTags.add(
+                    inner
+                        .split(',')
+                        .map((t) => t.replaceAll('"', '').trim())
+                        .where((t) => t.isNotEmpty)
+                        .toList(),
+                  );
+                }
+              }
+            }
+          }
+        }
+        return _calculateMostUsedTags(allProductTags, limit: limit);
+      } catch (e) {
+        debugPrint('Supabase getMostUsedTags query error: $e');
+      }
+    }
+
+    // 3. In-memory local fallback store
+    final localProducts = _localFallbackProducts.values.where(
+      (p) => p.businessId == resolvedBusinessId,
+    );
+    return _calculateMostUsedTags(
+      localProducts.map((p) => p.tags).toList(),
+      limit: limit,
+    );
+  }
+
+  static List<String> _calculateMostUsedTags(
+    List<List<String>> productTagLists, {
+    int limit = 8,
+  }) {
+    final Map<String, int> usageCount = {};
+    final Map<String, String> displayNames = {};
+
+    for (final tagList in productTagLists) {
+      final seenInProduct = <String>{};
+      for (final raw in tagList) {
+        final trimmed = raw.trim();
+        if (trimmed.isEmpty) continue;
+        final lower = trimmed.toLowerCase();
+        if (seenInProduct.add(lower)) {
+          usageCount[lower] = (usageCount[lower] ?? 0) + 1;
+          displayNames.putIfAbsent(lower, () => trimmed);
+        }
+      }
+    }
+
+    if (usageCount.isEmpty) return const [];
+
+    final sortedKeys = usageCount.keys.toList()
+      ..sort((a, b) {
+        final countCmp = usageCount[b]!.compareTo(usageCount[a]!);
+        if (countCmp != 0) return countCmp;
+        final displayA = displayNames[a] ?? a;
+        final displayB = displayNames[b] ?? b;
+        return displayA.toLowerCase().compareTo(displayB.toLowerCase());
+      });
+
+    return sortedKeys.take(limit).map((k) => displayNames[k] ?? k).toList();
+  }
+
+  /// Returns count of variants grouped by product_id
+  Future<Map<String, int>> getVariantCountsByProductId(
+    List<String> productIds,
+  ) async {
+    final Map<String, int> counts = {for (final id in productIds) id: 0};
+    if (productIds.isEmpty) return counts;
+
+    final sb = client;
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        final rows = await sb
+            .from('product_variants')
+            .select('product_id')
+            .inFilter('product_id', productIds);
+        for (final r in rows as List) {
+          final pid = r['product_id'] as String?;
+          if (pid != null) {
+            counts[pid] = (counts[pid] ?? 0) + 1;
+          }
+        }
+        return counts;
+      } catch (e) {
+        debugPrint('Supabase getVariantCountsByProductId error: $e');
+      }
+    }
+
+    for (final id in productIds) {
+      counts[id] = _localFallbackVariants[id]?.length ?? 0;
+    }
+    return counts;
+  }
+
   Future<ProductVariant?> findVariantBySkuOrBarcode(String query) async {
+    final normalized = PostgrestFilterSanitizer.normalizeInput(query);
+    if (normalized.isEmpty) return null;
     final sb = client;
     if (sb != null) {
       try {
+        final filter = PostgrestFilterSanitizer.buildSkuOrBarcodeFilter(
+          normalized,
+        );
         final row = await sb
             .from('product_variants')
             .select()
-            .or('sku.eq.$query,barcode.eq.$query')
+            .or(filter)
             .limit(1)
             .maybeSingle();
         if (row != null) {
@@ -873,6 +1409,8 @@ class ProductRepository {
     _localFallbackProducts.clear();
     _localFallbackVariants.clear();
     _testFallbackInventory.clear();
+    _variantCounter = 0;
+    _productCounter = 0;
   }
 
   static Map<String, Product> get localFallbackProducts =>
@@ -887,6 +1425,7 @@ class ProductRepository {
     required String sku,
     String? barcode,
     String? color,
+    String? colorOptionValueId,
     String? size,
     String? material,
     required int costPriceCents,
@@ -921,7 +1460,9 @@ class ProductRepository {
     }
 
     if (!AuthorizationService.instance.can('inventory.manage')) {
-      throw StateError('Permission denied: inventory.manage required to create product variants.');
+      throw StateError(
+        'Permission denied: inventory.manage required to create product variants.',
+      );
     }
 
     final sb = client;
@@ -934,7 +1475,9 @@ class ProductRepository {
           .maybeSingle();
 
       if (existingWithSku != null) {
-        throw ArgumentError('SKU "$trimmedSku" already exists for this product.');
+        throw ArgumentError(
+          'SKU "$trimmedSku" already exists for this product.',
+        );
       }
 
       final insertData = {
@@ -942,6 +1485,7 @@ class ProductRepository {
         'sku': trimmedSku,
         'barcode': barcode?.trim().isEmpty == true ? null : barcode?.trim(),
         'color': color?.trim().isEmpty == true ? null : color?.trim(),
+        'color_option_value_id': colorOptionValueId,
         'size': size?.trim().isEmpty == true ? null : size?.trim(),
         'material': material?.trim().isEmpty == true ? null : material?.trim(),
         'cost_price_cents': costPriceCents,
@@ -959,21 +1503,25 @@ class ProductRepository {
 
       if (initialStock > 0 && locationId != null && locationId.isNotEmpty) {
         try {
-          await sb.rpc('adjust_stock', params: {
-            'payload': {
-              'business_id': resolvedBusinessId,
-              'location_id': locationId,
-              'variant_id': created.id,
-              'quantity_delta': initialStock,
-              'reason': 'Opening Stock',
-              'notes': 'Initial variant stock',
-            }
-          });
+          await sb.rpc(
+            'adjust_stock',
+            params: {
+              'payload': {
+                'business_id': resolvedBusinessId,
+                'location_id': locationId,
+                'variant_id': created.id,
+                'quantity_delta': initialStock,
+                'reason': 'Opening Stock',
+                'notes': 'Initial variant stock',
+              },
+            },
+          );
         } catch (e) {
           debugPrint('[ProductRepository] Opening stock RPC error: $e');
         }
       }
 
+      InventoryChangeNotifier.instance.notifyInventoryChanged();
       return created;
     }
 
@@ -984,11 +1532,12 @@ class ProductRepository {
     }
 
     final variant = ProductVariant(
-      id: 'var_${DateTime.now().microsecondsSinceEpoch}',
+      id: 'var_${DateTime.now().microsecondsSinceEpoch}_${++_variantCounter}_$productId',
       productId: productId,
       sku: trimmedSku,
       barcode: barcode?.trim().isEmpty == true ? null : barcode?.trim(),
       color: color?.trim().isEmpty == true ? null : color?.trim(),
+      colorOptionValueId: colorOptionValueId,
       size: size?.trim().isEmpty == true ? null : size?.trim(),
       material: material?.trim().isEmpty == true ? null : material?.trim(),
       costPriceCents: costPriceCents,
@@ -1003,40 +1552,296 @@ class ProductRepository {
     if (initialStock > 0 && locationId != null && locationId.isNotEmpty) {
       _testFallbackInventory['${variant.id}_$locationId'] = initialStock;
       _testFallbackInventory['${productId}_$locationId'] =
-          (_testFallbackInventory['${productId}_$locationId'] ?? 0) + initialStock;
+          (_testFallbackInventory['${productId}_$locationId'] ?? 0) +
+          initialStock;
     }
 
+    InventoryChangeNotifier.instance.notifyInventoryChanged();
     return variant;
   }
 
-  Future<Product?> archiveProduct(String productId, {String? businessId}) async {
-    if (!AuthorizationService.instance.can('inventory.manage')) {
-      throw StateError('Permission denied: inventory.manage required to archive products.');
-    }
-    final prod = await getProduct(productId);
-    if (prod == null) return null;
+  Future<bool> checkSkuAvailable({
+    required String sku,
+    required String productId,
+    String? excludeVariantId,
+  }) async {
+    final trimmedSku = PostgrestFilterSanitizer.normalizeInput(sku);
+    if (trimmedSku.isEmpty) return false;
+
     final sb = client;
     if (sb != null && sb.auth.currentUser != null) {
       try {
-        final row = await sb
+        final skuPattern = PostgrestFilterSanitizer.buildExactRegexPattern(
+          trimmedSku,
+        );
+        if (skuPattern == null) return false;
+        var query = sb
+            .from('product_variants')
+            .select('id')
+            .eq('product_id', productId)
+            .imatchRegex('sku', skuPattern);
+        if (excludeVariantId != null) {
+          query = query.neq('id', excludeVariantId);
+        }
+        final res = await query;
+        return (res as List).isEmpty;
+      } catch (_) {
+        return true;
+      }
+    }
+
+    final variants = _localFallbackVariants[productId] ?? [];
+    return !variants.any(
+      (v) =>
+          v.id != excludeVariantId &&
+          v.sku.toLowerCase() == trimmedSku.toLowerCase(),
+    );
+  }
+
+  Future<ProductVariant> updateVariant({
+    required String variantId,
+    required String productId,
+    String? businessId,
+    String? sku,
+    String? barcode,
+    String? color,
+    String? colorOptionValueId,
+    String? size,
+    String? material,
+    int? costPriceCents,
+    int? retailPriceCents,
+    String? status,
+    DateTime? expectedUpdatedAt,
+  }) async {
+    if (!AuthorizationService.instance.can('inventory.manage')) {
+      throw StateError(
+        'Permission denied: inventory.manage required to update product variants.',
+      );
+    }
+
+    final trimmedSku = sku?.trim();
+    if (trimmedSku != null && trimmedSku.isEmpty) {
+      throw ArgumentError('SKU cannot be empty.');
+    }
+    if (costPriceCents != null && costPriceCents < 0) {
+      throw ArgumentError('Cost price cannot be negative.');
+    }
+    if (retailPriceCents != null && retailPriceCents < 0) {
+      throw ArgumentError('Selling price cannot be negative.');
+    }
+
+    if (trimmedSku != null) {
+      final isAvail = await checkSkuAvailable(
+        sku: trimmedSku,
+        productId: productId,
+        excludeVariantId: variantId,
+      );
+      if (!isAvail) {
+        throw ArgumentError(
+          'SKU "$trimmedSku" is already used by another variant of this product.',
+        );
+      }
+    }
+
+    final sb = client;
+    if (sb != null && sb.auth.currentUser != null) {
+      final updateData = <String, dynamic>{
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      if (trimmedSku != null) updateData['sku'] = trimmedSku;
+      if (barcode != null) {
+        updateData['barcode'] = barcode.trim().isEmpty ? null : barcode.trim();
+      }
+      if (color != null) {
+        updateData['color'] = color.trim().isEmpty ? null : color.trim();
+      }
+      if (colorOptionValueId != null) {
+        updateData['color_option_value_id'] = colorOptionValueId;
+      }
+      if (size != null) {
+        updateData['size'] = size.trim().isEmpty ? null : size.trim();
+      }
+      if (material != null) {
+        updateData['material'] = material.trim().isEmpty
+            ? null
+            : material.trim();
+      }
+      if (costPriceCents != null)
+        updateData['cost_price_cents'] = costPriceCents;
+      if (retailPriceCents != null)
+        updateData['retail_price_cents'] = retailPriceCents;
+      if (status != null) updateData['status'] = status;
+
+      var query = sb
+          .from('product_variants')
+          .update(updateData)
+          .eq('id', variantId)
+          .eq('product_id', productId);
+
+      if (expectedUpdatedAt != null) {
+        query = query.eq(
+          'updated_at',
+          expectedUpdatedAt.toUtc().toIso8601String(),
+        );
+      }
+
+      final rows = await query.select();
+      if ((rows as List).isEmpty) {
+        final variants = await getProductVariants(productId);
+        final existing = variants.firstWhereOrNull((v) => v.id == variantId);
+        if (existing == null) {
+          throw StateError('Variant not found: $variantId');
+        }
+        throw OptimisticLockException(
+          'This variant was updated by someone else. Refresh to review the latest changes.',
+          latestVariant: existing,
+        );
+      }
+
+      final row = rows.first;
+      InventoryChangeNotifier.instance.notifyInventoryChanged();
+      return ProductVariant.fromJson(row);
+    }
+
+    // In-memory fallback
+    final variants = _localFallbackVariants[productId] ?? [];
+    final idx = variants.indexWhere((v) => v.id == variantId);
+    if (idx < 0) {
+      throw StateError('Variant not found: $variantId');
+    }
+
+    final old = variants[idx];
+    if (expectedUpdatedAt != null && old.updatedAt != null) {
+      if (old.updatedAt!.isAfter(expectedUpdatedAt)) {
+        throw OptimisticLockException(
+          'This variant was updated by someone else. Refresh to review the latest changes.',
+          latestVariant: old,
+        );
+      }
+    }
+
+    final updated = old.copyWith(
+      sku: trimmedSku ?? old.sku,
+      barcode: barcode ?? old.barcode,
+      color: color ?? old.color,
+      colorOptionValueId: colorOptionValueId ?? old.colorOptionValueId,
+      size: size ?? old.size,
+      material: material ?? old.material,
+      costPriceCents: costPriceCents ?? old.costPriceCents,
+      retailPriceCents: retailPriceCents ?? old.retailPriceCents,
+      status: status ?? old.status,
+      updatedAt: DateTime.now(),
+    );
+
+    variants[idx] = updated;
+    InventoryChangeNotifier.instance.notifyInventoryChanged();
+    return updated;
+  }
+
+  Future<ProductVariant> disableVariant(
+    String variantId, {
+    String? productId,
+    String? businessId,
+    bool disable = true,
+  }) async {
+    String resolvedProductId = productId ?? '';
+    if (resolvedProductId.isEmpty) {
+      for (final entry in _localFallbackVariants.entries) {
+        if (entry.value.any((v) => v.id == variantId)) {
+          resolvedProductId = entry.key;
+          break;
+        }
+      }
+    }
+    return updateVariant(
+      variantId: variantId,
+      productId: resolvedProductId,
+      businessId: businessId,
+      status: disable ? 'inactive' : 'active',
+    );
+  }
+
+  Future<Product?> archiveProduct(
+    String productId, {
+    String? businessId,
+  }) async {
+    if (!AuthorizationService.instance.can('inventory.manage')) {
+      throw StateError(
+        'Permission denied: inventory.manage required to archive products.',
+      );
+    }
+    final prod = await getProduct(productId, businessId: businessId);
+    if (prod == null) {
+      throw StateError('Product not found or not authorized for archiving.');
+    }
+    final sb = client;
+    final resolvedBiz = businessId ?? prod.businessId;
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        var query = sb
             .from('products')
             .update({
               'status': 'archived',
               'updated_at': DateTime.now().toIso8601String(),
             })
-            .eq('id', productId)
-            .select()
-            .single();
+            .eq('id', productId);
+        if (resolvedBiz.isNotEmpty) {
+          query = query.eq('business_id', resolvedBiz);
+        }
+        final row = await query.select().single();
         final archived = Product.fromJson(row);
         _localFallbackProducts[productId] = archived;
         return archived;
       } catch (e) {
         debugPrint('Supabase archiveProduct error: $e');
+        rethrow;
       }
     }
     final archived = prod.copyWith(status: 'archived');
     _localFallbackProducts[productId] = archived;
     return archived;
+  }
+
+  Future<Product?> updateProductStatus(
+    String productId,
+    String status, {
+    String? businessId,
+  }) async {
+    if (!AuthorizationService.instance.can('inventory.manage')) {
+      throw StateError(
+        'Permission denied: inventory.manage required to update product status.',
+      );
+    }
+    final prod = await getProduct(productId, businessId: businessId);
+    if (prod == null) {
+      throw StateError('Product not found or not authorized for status update.');
+    }
+    final sb = client;
+    final resolvedBiz = businessId ?? prod.businessId;
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        var query = sb
+            .from('products')
+            .update({
+              'status': status,
+              'updated_at': DateTime.now().toIso8601String(),
+            })
+            .eq('id', productId);
+        if (resolvedBiz.isNotEmpty) {
+          query = query.eq('business_id', resolvedBiz);
+        }
+        final row = await query.select().single();
+        final updated = Product.fromJson(row);
+        _localFallbackProducts[productId] = updated;
+        return updated;
+      } catch (e) {
+        debugPrint('Supabase updateProductStatus error: $e');
+        rethrow;
+      }
+    }
+    final updated = prod.copyWith(status: status);
+    _localFallbackProducts[productId] = updated;
+    return updated;
   }
 
   Future<Product?> toggleTracking(
@@ -1045,32 +1850,156 @@ class ProductRepository {
     String? businessId,
   }) async {
     if (!AuthorizationService.instance.can('inventory.manage')) {
-      throw StateError('Permission denied: inventory.manage required to manage product tracking.');
+      throw StateError(
+        'Permission denied: inventory.manage required to manage product tracking.',
+      );
     }
-    final prod = await getProduct(productId);
-    if (prod == null) return null;
+    final prod = await getProduct(productId, businessId: businessId);
+    if (prod == null) {
+      throw StateError('Product not found or not authorized for tracking change.');
+    }
     final sb = client;
+    final resolvedBiz = businessId ?? prod.businessId;
     if (sb != null && sb.auth.currentUser != null) {
       try {
-        final row = await sb
+        var query = sb
             .from('products')
             .update({
               'track_stock_levels': trackStockLevels,
               'updated_at': DateTime.now().toIso8601String(),
             })
-            .eq('id', productId)
-            .select()
-            .single();
+            .eq('id', productId);
+        if (resolvedBiz.isNotEmpty) {
+          query = query.eq('business_id', resolvedBiz);
+        }
+        final row = await query.select().single();
         final updated = Product.fromJson(row);
         _localFallbackProducts[productId] = updated;
         return updated;
       } catch (e) {
         debugPrint('Supabase toggleTracking error: $e');
+        rethrow;
       }
     }
     final updated = prod.copyWith(trackStockLevels: trackStockLevels);
     _localFallbackProducts[productId] = updated;
     return updated;
+  }
+
+  Future<bool> deleteProduct(String productId, {String? businessId}) async {
+    final sb = client;
+    final resolvedBiz = businessId ?? await resolveCurrentBusinessId();
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        var query = sb.from('products').delete().eq('id', productId);
+        if (resolvedBiz != null && resolvedBiz.isNotEmpty) {
+          query = query.eq('business_id', resolvedBiz);
+        }
+        final deleted = await query.select();
+        if ((deleted as List).isEmpty) {
+          throw StateError('Product not found or not authorized for deletion.');
+        }
+        await sb.from('product_variants').delete().eq('product_id', productId);
+      } catch (e) {
+        debugPrint('Supabase deleteProduct error: $e');
+        rethrow;
+      }
+    }
+    _localFallbackProducts.remove(productId);
+    _localFallbackVariants.remove(productId);
+    InventoryChangeNotifier.instance.notifyInventoryChanged();
+    return true;
+  }
+
+  Future<void> saveLowStockThresholds({
+    required String productId,
+    required int defaultThreshold,
+    required String mode,
+    List<Map<String, dynamic>> overrides = const [],
+    String? businessId,
+  }) async {
+    final resolvedBizId =
+        businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
+    final sb = client;
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        await sb.rpc(
+          'save_low_stock_thresholds',
+          params: {
+            'payload': {
+              'business_id': resolvedBizId,
+              'product_id': productId,
+              'default_threshold': defaultThreshold,
+              'mode': mode,
+              'overrides': overrides,
+            },
+          },
+        );
+      } catch (e) {
+        debugPrint(
+          '[ProductRepository] save_low_stock_thresholds RPC error: $e. Falling back to direct update.',
+        );
+        try {
+          await sb
+              .from('products')
+              .update({
+                'low_stock_threshold': defaultThreshold,
+                'updated_at': DateTime.now().toIso8601String(),
+              })
+              .eq('id', productId);
+
+          if (mode == 'all') {
+            await sb
+                .from('product_variants')
+                .update({'low_stock_threshold': null})
+                .eq('product_id', productId);
+          } else {
+            for (final o in overrides) {
+              final vId = o['variant_id'] as String?;
+              final vVal = o['threshold'] as int?;
+              if (vId != null) {
+                await sb
+                    .from('product_variants')
+                    .update({'low_stock_threshold': vVal})
+                    .eq('id', vId);
+              }
+            }
+          }
+        } catch (inner) {
+          debugPrint(
+            '[ProductRepository] fallback direct update error: $inner',
+          );
+        }
+      }
+    }
+
+    if (_localFallbackProducts.containsKey(productId)) {
+      _localFallbackProducts[productId] = _localFallbackProducts[productId]!
+          .copyWith(lowStockThreshold: defaultThreshold);
+    }
+    if (_localFallbackVariants.containsKey(productId)) {
+      final variants = _localFallbackVariants[productId]!;
+      _localFallbackVariants[productId] = variants.map((v) {
+        if (mode == 'all') {
+          return v.copyWith(clearLowStockThreshold: true);
+        } else {
+          final overrideMatch = overrides.firstWhere(
+            (o) => o['variant_id'] == v.id,
+            orElse: () => <String, dynamic>{},
+          );
+          if (overrideMatch.isNotEmpty &&
+              overrideMatch.containsKey('threshold')) {
+            final t = overrideMatch['threshold'] as int?;
+            if (t == null) {
+              return v.copyWith(clearLowStockThreshold: true);
+            }
+            return v.copyWith(lowStockThreshold: t);
+          }
+          return v;
+        }
+      }).toList();
+    }
+    InventoryChangeNotifier.instance.notifyInventoryChanged();
   }
 
   static List<ProductVariant> getFallbackVariants(String productId) {

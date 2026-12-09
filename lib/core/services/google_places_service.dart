@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'json_response_helper.dart';
 
 class PlacePrediction {
   final String placeId;
@@ -20,12 +21,14 @@ class PlacePrediction {
     return PlacePrediction(
       placeId: json['place_id'] as String? ?? json['placeId'] as String? ?? '',
       description: json['description'] as String? ?? '',
-      mainText: json['main_text'] as String? ??
+      mainText:
+          json['main_text'] as String? ??
           json['mainText'] as String? ??
           json['primaryText'] as String? ??
           structured?['main_text'] as String? ??
           '',
-      secondaryText: json['secondary_text'] as String? ??
+      secondaryText:
+          json['secondary_text'] as String? ??
           json['secondaryText'] as String? ??
           structured?['secondary_text'] as String? ??
           '',
@@ -68,24 +71,22 @@ class PlaceDetails {
     final lat = (json['latitude'] ?? location?['lat']) as num?;
     final lng = (json['longitude'] ?? location?['lng']) as num?;
 
-    var streetAddress = json['street_address'] as String? ??
+    var streetAddress =
+        json['street_address'] as String? ??
         json['streetAddress'] as String? ??
         '';
     var city = json['city'] as String? ?? '';
     var state = json['state'] as String? ?? '';
-    var postalCode = json['postal_code'] as String? ??
-        json['postalCode'] as String? ??
-        '';
-    var countryCode = json['country_code'] as String? ??
-        json['countryCode'] as String? ??
-        '';
-    var countryName = json['country_name'] as String? ??
-        json['countryName'] as String? ??
-        '';
+    var postalCode =
+        json['postal_code'] as String? ?? json['postalCode'] as String? ?? '';
+    var countryCode =
+        json['country_code'] as String? ?? json['countryCode'] as String? ?? '';
+    var countryName =
+        json['country_name'] as String? ?? json['countryName'] as String? ?? '';
 
     if (json['address_components'] is List) {
-      final components =
-          (json['address_components'] as List).cast<Map<String, dynamic>>();
+      final components = (json['address_components'] as List)
+          .cast<Map<String, dynamic>>();
 
       String getComp(String type, [bool short = false]) {
         for (final c in components) {
@@ -116,7 +117,8 @@ class PlaceDetails {
     return PlaceDetails(
       placeId: json['place_id'] as String? ?? json['placeId'] as String? ?? '',
       name: json['name'] as String? ?? json['displayName'] as String? ?? '',
-      formattedAddress: json['formatted_address'] as String? ??
+      formattedAddress:
+          json['formatted_address'] as String? ??
           json['formattedAddress'] as String? ??
           '',
       streetAddress: streetAddress,
@@ -131,11 +133,7 @@ class PlaceDetails {
   }
 }
 
-enum PlacesSearchStatus {
-  success,
-  zeroResults,
-  unavailable,
-}
+enum PlacesSearchStatus { success, zeroResults, unavailable }
 
 class PlacesSearchResult {
   final PlacesSearchStatus status;
@@ -205,11 +203,11 @@ class GooglePlacesService {
   int _failuresCount = 0;
 
   PlacesUsageCounters get usageCounters => PlacesUsageCounters(
-        autocomplete: _autocompleteCount,
-        details: _detailsCount,
-        cacheHits: _cacheHitsCount,
-        failures: _failuresCount,
-      );
+    autocomplete: _autocompleteCount,
+    details: _detailsCount,
+    cacheHits: _cacheHitsCount,
+    failures: _failuresCount,
+  );
 
   void resetUsageCounters() {
     _autocompleteCount = 0;
@@ -278,15 +276,18 @@ class GooglePlacesService {
       _logUsage();
       return const PlacesSearchResult(
         status: PlacesSearchStatus.unavailable,
-        errorMessage: 'Location search is temporarily unavailable. You can enter the address manually.',
+        errorMessage:
+            'Location search is temporarily unavailable. You can enter the address manually.',
       );
     }
 
     if (mockPredictions != null) {
       final matching = mockPredictions!
-          .where((p) =>
-              p.description.toLowerCase().contains(trimmed.toLowerCase()) ||
-              p.mainText.toLowerCase().contains(trimmed.toLowerCase()))
+          .where(
+            (p) =>
+                p.description.toLowerCase().contains(trimmed.toLowerCase()) ||
+                p.mainText.toLowerCase().contains(trimmed.toLowerCase()),
+          )
           .take(5)
           .toList();
       _autocompleteCount++;
@@ -295,7 +296,8 @@ class GooglePlacesService {
         return const PlacesSearchResult(
           status: PlacesSearchStatus.zeroResults,
           predictions: [],
-          errorMessage: 'No matching locations found. Try another search or enter the address manually.',
+          errorMessage:
+              'No matching locations found. Try another search or enter the address manually.',
         );
       }
       _sessionCache[cacheKey] = matching;
@@ -319,19 +321,21 @@ class GooglePlacesService {
     final currentQueryId = ++_activeQueryId;
 
     try {
-      final res = await sb.functions.invoke(
-        'places-search',
-        body: {
-          'action': 'autocomplete',
-          'query': trimmed,
-          'input': trimmed,
-          if (countryCode != null && countryCode.isNotEmpty)
-            'countryCode': countryCode,
-          if (sessionToken != null && sessionToken.isNotEmpty)
-            'sessionToken': sessionToken,
-          if (types != null && types.isNotEmpty) 'types': types,
-        },
-      ).timeout(const Duration(seconds: 8));
+      final res = await sb.functions
+          .invoke(
+            'places-search',
+            body: {
+              'action': 'autocomplete',
+              'query': trimmed,
+              'input': trimmed,
+              if (countryCode != null && countryCode.isNotEmpty)
+                'countryCode': countryCode,
+              if (sessionToken != null && sessionToken.isNotEmpty)
+                'sessionToken': sessionToken,
+              if (types != null && types.isNotEmpty) 'types': types,
+            },
+          )
+          .timeout(const Duration(seconds: 8));
 
       // Discard stale response if a newer query has been dispatched
       if (currentQueryId != _activeQueryId) {
@@ -341,7 +345,14 @@ class GooglePlacesService {
         );
       }
 
-      final data = res.data;
+      dynamic data = res.data;
+      if (data is String) {
+        data = JsonResponseHelper.decodeOptionalJsonResponse<dynamic>(
+          data,
+          source: 'GooglePlacesService.searchPlaces',
+          statusCode: res.status,
+        );
+      }
       if (data is Map) {
         final bool isConfigured =
             data['googleKeyConfigured'] ?? data['configured'] ?? true;
@@ -383,8 +394,8 @@ class GooglePlacesService {
           _logUsage();
           final failureLog = statusStr != null && statusStr.isNotEmpty
               ? (errorStr != null && errorStr.isNotEmpty
-                  ? '$statusStr: $errorStr'
-                  : statusStr)
+                    ? '$statusStr: $errorStr'
+                    : statusStr)
               : (errorStr ?? 'API Failure');
           debugPrint('[GooglePlacesService] Google Places failed: $failureLog');
           return const PlacesSearchResult(
@@ -396,8 +407,11 @@ class GooglePlacesService {
 
         if (data['predictions'] is List) {
           final list = (data['predictions'] as List)
-              .map((p) =>
-                  PlacePrediction.fromJson(Map<String, dynamic>.from(p as Map)))
+              .map(
+                (p) => PlacePrediction.fromJson(
+                  Map<String, dynamic>.from(p as Map),
+                ),
+              )
               .take(5)
               .toList();
 
@@ -484,25 +498,37 @@ class GooglePlacesService {
     }
 
     try {
-      final res = await sb.functions.invoke(
-        'places-search',
-        body: {
-          'action': 'details',
-          'placeId': placeId.trim(),
-          if (sessionToken != null && sessionToken.isNotEmpty)
-            'sessionToken': sessionToken,
-        },
-      ).timeout(const Duration(seconds: 8));
+      final res = await sb.functions
+          .invoke(
+            'places-search',
+            body: {
+              'action': 'details',
+              'placeId': placeId.trim(),
+              if (sessionToken != null && sessionToken.isNotEmpty)
+                'sessionToken': sessionToken,
+            },
+          )
+          .timeout(const Duration(seconds: 8));
 
-      final data = res.data;
+      dynamic data = res.data;
+      if (data is String) {
+        data = JsonResponseHelper.decodeOptionalJsonResponse<dynamic>(
+          data,
+          source: 'GooglePlacesService.getPlaceDetails',
+          statusCode: res.status,
+        );
+      }
       if (data is Map && data['ok'] == true) {
         _detailsCount++;
         _logUsage();
         return PlaceDetails.fromJson(Map<String, dynamic>.from(data));
       }
       final detailError =
-          (data is Map ? (data['error'] ?? data['status']) : null) ?? 'Unknown error';
-      debugPrint('[GooglePlacesService] Google Place Details failed: $detailError');
+          (data is Map ? (data['error'] ?? data['status']) : null) ??
+          'Unknown error';
+      debugPrint(
+        '[GooglePlacesService] Google Place Details failed: $detailError',
+      );
       _failuresCount++;
       _logUsage();
       return null;

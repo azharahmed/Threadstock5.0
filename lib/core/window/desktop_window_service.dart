@@ -5,10 +5,10 @@ class DesktopWindowService {
   DesktopWindowService._();
 
   /// Minimum supported desktop window width (px).
-  static const double minWidth = 1100.0;
+  static const double minWidth = 800.0;
 
   /// Minimum supported desktop window height (px).
-  static const double minHeight = 720.0;
+  static const double minHeight = 600.0;
 
   /// Default initial desktop window width (px).
   static const double defaultWidth = 1440.0;

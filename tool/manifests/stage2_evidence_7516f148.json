@@ -1,0 +1,37 @@
+{
+  "run_id": "7516f148",
+  "created_at": "2026-10-17T02:57:15Z",
+  "businesses": {
+    "tenant_a": "ff840929-9a0d-4870-89b4-035fd34d2365",
+    "tenant_b": "d38f6f70-b6b6-42aa-aabe-6c98eaf10ea2"
+  },
+  "users": {
+    "owner_a": {
+      "id": "a0aefff1-bd66-4391-868c-f401d7e9ed6a",
+      "email": "trf2_own_a_7516f148@test.local"
+    },
+    "cashier_a": {
+      "id": "125ec957-cc4c-4a1d-8ce8-006fc428b52b",
+      "email": "trf2_csh_a_7516f148@test.local"
+    },
+    "owner_b": {
+      "id": "07c7c2e0-8f39-4388-9c8d-d0760202470c",
+      "email": "trf2_own_b_7516f148@test.local"
+    }
+  },
+  "locations": {
+    "src": "10676e10-0a08-4e85-8076-6dcdb2287adc",
+    "dst": "4a5f76f1-6500-4be6-a35a-30c03b0b3244",
+    "b_loc": "9a9f0cdf-604f-433c-aa28-47477bab11e5"
+  },
+  "products": {},
+  "variants": {
+    "a1": "df0aa444-ad12-4e53-bd46-718144d80da0",
+    "a2": "9fd6887e-e9dd-4169-a892-b650a318bc10"
+  },
+  "transfers": {
+    "auth_test_draft": "5b37b0d1-3230-48ae-8f39-8f086414aa6a",
+    "multiline_test": "67833c6d-b6fb-40e2-b996-652c4de019d6"
+  },
+  "evidence": {}
+}

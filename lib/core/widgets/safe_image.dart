@@ -42,7 +42,10 @@ class SafeImage extends StatelessWidget {
         child: Icon(
           fallbackIcon,
           size: (width != null && height != null)
-              ? (width! < height! ? width! * 0.45 : height! * 0.45).clamp(16.0, 48.0)
+              ? (width! < height! ? width! * 0.45 : height! * 0.45).clamp(
+                  16.0,
+                  48.0,
+                )
               : 24,
           color: iconColor,
         ),

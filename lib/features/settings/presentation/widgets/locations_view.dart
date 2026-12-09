@@ -1,10 +1,16 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/theme/threadstock_typography.dart';
 
+import '../../../../core/auth/authorization_service.dart';
+import '../../../../core/network/unconfirmed_write.dart';
 import '../../../../core/responsive/desktop_layout.dart';
 
 import '../../../inventory/data/location_repository.dart';
+import '../../data/team_roles_repository.dart';
+import 'add_location_view.dart';
+import 'settings_read_scope.dart';
 
 class LocationNodeData {
   final String id;
@@ -22,8 +28,11 @@ class LocationNodeData {
   final String timezone;
   final String description;
   final String imagePath;
-  final int totalSkus;
-  final int staffMembers;
+  final int? totalSkus;
+  final int? staffMembers;
+  final String? managerName;
+  final List<String> activeRoles;
+  final List<String> teamMemberNames;
   final List<String> permissions;
 
   const LocationNodeData({
@@ -44,23 +53,42 @@ class LocationNodeData {
     required this.imagePath,
     required this.totalSkus,
     required this.staffMembers,
+    this.managerName,
+    this.activeRoles = const [],
+    this.teamMemberNames = const [],
     required this.permissions,
   });
 }
 
 class LocationsView extends StatefulWidget {
-  const LocationsView({super.key, this.onAddLocation});
+  const LocationsView({
+    super.key,
+    this.onAddLocation,
+    this.onNavigateToSection,
+    this.repository,
+  });
 
   final VoidCallback? onAddLocation;
+  final ValueChanged<String>? onNavigateToSection;
+  final LocationRepository? repository;
 
   @override
   State<LocationsView> createState() => _LocationsViewState();
 }
 
-class _LocationsViewState extends State<LocationsView> {
+class _LocationsViewState extends State<LocationsView>
+    with SettingsReadScope<LocationsView> {
   List<LocationNodeData> _nodes = const [];
   String? _selectedNodeId;
   bool _isLoading = true;
+  bool _readFailed = false;
+  bool _isChangingStatus = false;
+  String? _statusError;
+  bool _statusNeedsRefresh = false;
+  late final _repository = widget.repository ?? LocationRepository();
+  final _authorization = AuthorizationService.instance;
+
+  bool get _canManage => _authorization.can('settings.manage');
 
   @override
   void initState() {
@@ -68,227 +96,224 @@ class _LocationsViewState extends State<LocationsView> {
     _loadLocations();
   }
 
-  Future<void> _loadLocations() async {
+  @override
+  void reloadSettingsScope() {
+    _statusNeedsRefresh = false;
+    _loadLocations();
+  }
+
+  Future<void> _loadLocations({String? preferredNodeId}) async {
+    final revision = beginSettingsRead();
+    final bizId = settingsBusinessId;
+    setState(() {
+      _nodes = [];
+      _selectedNodeId = null;
+      _isLoading = bizId != null;
+      _readFailed = false;
+      _isChangingStatus = false;
+      _statusError = null;
+    });
+    if (bizId == null) return;
     try {
-      final repo = LocationRepository();
-      final bizId = await repo.resolveCurrentBusinessId();
-      final locs = await repo.getLocations(businessId: bizId);
-      if (!mounted) return;
-      if (locs.isNotEmpty) {
-        setState(() {
-          _nodes = locs.map((l) {
-            final addr = [
-              l.streetAddress,
-              l.city,
-              l.postalCode,
-            ].where((s) => s != null && s.isNotEmpty).join(', ');
-            return LocationNodeData(
-              id: l.id,
-              name: l.name,
-              isPrimary: false,
-              type: l.locationType.isNotEmpty ? l.locationType : 'Storage Node',
-              cityRegion: (l.city != null && l.city!.isNotEmpty)
-                  ? l.city!
-                  : 'Regional',
-              inventory: '1 SKU',
-              staff: '1 member',
-              status: l.status.isNotEmpty
-                  ? (l.status[0].toUpperCase() + l.status.substring(1))
-                  : 'Active',
-              code: l.id.length > 8
-                  ? l.id.substring(0, 8).toUpperCase()
-                  : l.id.toUpperCase(),
-              currency: 'INR (₹)',
-              taxClass: 'GST (18%)',
-              fullAddress: addr.isNotEmpty ? addr : 'Address not specified',
-              timezone: 'IST (GMT+5:30)',
-              description: 'Operational inventory node.',
-              imagePath: '',
-              totalSkus: 1,
-              staffMembers: 1,
-              permissions: const [
-                'Allow direct point-of-sale checkout',
-                'Allow internal stock replenishment',
-                'Allow receiving from outside suppliers',
-              ],
-            );
-          }).toList();
-          _selectedNodeId = _nodes.first.id;
-          _isLoading = false;
-        });
-        return;
+      final locs = await _repository.getLocations(
+        businessId: bizId,
+        onlyActive: false,
+        requireFresh: true,
+      );
+      if (!isCurrentSettingsRead(revision)) return;
+      List<TeamMemberRecord>? members;
+      if (AuthorizationService.instance.canAny(const [
+        'team.view',
+        'team.manage',
+      ])) {
+        try {
+          members = await TeamRolesRepository.instance.getTeamMembers(
+            businessId: bizId,
+          );
+        } catch (_) {
+          // The location directory remains readable even if staff details are unavailable.
+        }
       }
-    } catch (_) {}
-    if (mounted) {
+      if (!isCurrentSettingsRead(revision)) return;
       setState(() {
-        _nodes = const [];
-        _selectedNodeId = null;
+        _nodes = [
+          for (final l in locs)
+            if (l.businessId == bizId)
+              (() {
+                final address = [l.streetAddress, l.city, l.postalCode]
+                    .whereType<String>()
+                    .where((piece) => piece.isNotEmpty)
+                    .join(', ');
+                final assigned = members
+                    ?.where(
+                      (m) =>
+                          m.locationId == l.id &&
+                          m.status.toLowerCase() == 'active',
+                    )
+                    .toList();
+                final timezone = l.timezone?.trim();
+                return LocationNodeData(
+                  id: l.id,
+                  name: l.name,
+                  isPrimary: false,
+                  type: l.locationType,
+                  cityRegion: l.city ?? 'Unavailable',
+                  inventory: 'Unavailable',
+                  staff: assigned == null
+                      ? 'Unavailable'
+                      : '${assigned.length} assigned',
+                  status: l.status,
+                  code: 'Unavailable',
+                  currency: 'Unavailable',
+                  taxClass: 'Unavailable',
+                  fullAddress: address.isEmpty
+                      ? 'Address not specified'
+                      : address,
+                  timezone: timezone == null || timezone.isEmpty
+                      ? 'Not configured'
+                      : timezone,
+                  description: 'Workspace location',
+                  imagePath: '',
+                  totalSkus: null,
+                  staffMembers: assigned?.length,
+                  activeRoles:
+                      assigned?.map((m) => m.roleName).toSet().toList() ?? [],
+                  teamMemberNames:
+                      assigned?.map((m) => m.fullName).toList() ?? [],
+                  permissions: const [],
+                );
+              })(),
+        ];
+        _selectedNodeId = _nodes.any((node) => node.id == preferredNodeId)
+            ? preferredNodeId
+            : _nodes.firstOrNull?.id;
+        _statusNeedsRefresh = false;
         _isLoading = false;
+      });
+    } catch (_) {
+      if (!isCurrentSettingsRead(revision)) return;
+      setState(() {
+        _isLoading = false;
+        _readFailed = true;
       });
     }
   }
 
-  void _showFeedback(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(
-              Icons.check_circle_rounded,
-              color: Color(0xFFBA8A55),
-              size: 18,
+  Future<void> _showAddLocationDialog() async {
+    if (!_canManage || _isChangingStatus) return;
+    final created = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => Dialog(
+        child: SizedBox(
+          width: 720,
+          height: 640,
+          child: AddLocationView(
+            repository: _repository,
+            onCancel: () => Navigator.of(dialogContext).pop(false),
+            onCreated: (_) => Navigator.of(dialogContext).pop(true),
+          ),
+        ),
+      ),
+    );
+    if (created == true && mounted) {
+      await _loadLocations();
+    }
+  }
+
+  Future<void> _changeStatus(LocationNodeData node) async {
+    final businessId = settingsBusinessId;
+    if (!_canManage || _isChangingStatus || _statusNeedsRefresh || businessId == null) return;
+    final deactivating = node.status == 'active';
+    final action = deactivating ? 'Deactivate' : 'Reactivate';
+    final revision = beginSettingsRead();
+    setState(() {
+      _isChangingStatus = true;
+      _statusError = null;
+    });
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('$action location?'),
+          content: Text(
+            deactivating
+                ? 'Deactivate "${node.name}" and remove it from active location lists?'
+                : 'Reactivate "${node.name}" and return it to active location lists?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
-              ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(action),
             ),
           ],
         ),
-        backgroundColor: const Color(0xFF1E1C1A),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  void _showAddLocationDialog() {
-    final nameController = TextEditingController();
-    final cityController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFAF7F2),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: Color(0xFFDFD4C5)),
-        ),
-        title: Text(
-          'Add Operational Node',
-          style: GoogleFonts.cormorantGaramond(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF181513),
-          ),
-        ),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Location Name',
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF474035),
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: nameController,
-                decoration: InputDecoration(
-                  hintText: 'e.g. Bandra Boutique',
-                  hintStyle: GoogleFonts.inter(
-                    fontSize: 13,
-                    color: const Color(0xFF9E958A),
-                  ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Color(0xFFDFD4C5)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Color(0xFFDFD4C5)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'City / Region',
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF474035),
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: cityController,
-                decoration: InputDecoration(
-                  hintText: 'e.g. Downtown Flagship, State',
-                  hintStyle: GoogleFonts.inter(
-                    fontSize: 13,
-                    color: const Color(0xFF9E958A),
-                  ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Color(0xFFDFD4C5)),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Color(0xFFDFD4C5)),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Cancel',
-              style: GoogleFonts.inter(
-                color: const Color(0xFF6E665B),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _showFeedback('Location node provision request submitted.');
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF382718),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Create Node',
-              style: GoogleFonts.inter(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+      );
+      if (confirmed != true ||
+          !isCurrentSettingsRead(revision) ||
+          !_canManage) {
+        return;
+      }
+      final location = await _repository.changeConfirmedLocationStatus(
+        businessId: businessId,
+        locationId: node.id,
+        previousStatus: node.status,
+        isCurrentRequest: () => isCurrentSettingsRead(revision) && _canManage,
+      );
+      if (!mounted || !isCurrentSettingsRead(revision) || !_canManage) return;
+      final result = location.status == 'inactive'
+          ? 'deactivated'
+          : 'reactivated';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Location "${location.name}" $result.')),
+      );
+      await _loadLocations(preferredNodeId: node.id);
+    } catch (e) {
+      if (isCurrentSettingsRead(revision) && _canManage) {
+        setState(() {
+          _statusError = e is StateError
+              ? e.message
+              : LocationRepository.unconfirmedLocationWrite;
+          _statusNeedsRefresh = e is UnconfirmedWrite || e is! StateError;
+        });
+      }
+    } finally {
+      if (isCurrentSettingsRead(revision)) {
+        setState(() => _isChangingStatus = false);
+      }
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _authorization,
+    builder: (context, _) => _buildLocations(),
+  );
+
+  Widget _buildLocations() {
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_readFailed || settingsBusinessId == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _readFailed
+                  ? 'Could not load locations.'
+                  : 'Select a business to view locations.',
+            ),
+            if (_readFailed)
+              TextButton(onPressed: _loadLocations, child: const Text('Retry')),
+          ],
+        ),
+      );
     }
 
     if (_nodes.isEmpty) {
@@ -349,6 +374,10 @@ class _LocationsViewState extends State<LocationsView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.onNavigateToSection != null) ...[
+                _buildTopTabs(),
+                const SizedBox(height: 20),
+              ],
               // Header Row: Operational Nodes + SYSTEM NODES pill + [+ Add Location]
               _buildHeader(),
               const SizedBox(height: 24),
@@ -373,6 +402,54 @@ class _LocationsViewState extends State<LocationsView> {
     );
   }
 
+  Widget _buildTopTabs() {
+    final tabs = ['Team', 'Roles & Permissions', 'Locations'];
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1)),
+      ),
+      child: Row(
+        children: [
+          for (int i = 0; i < tabs.length; i++) ...[
+            InkWell(
+              onTap: () {
+                if (i == 0) {
+                  widget.onNavigateToSection?.call('team_directory');
+                } else if (i == 1) {
+                  widget.onNavigateToSection?.call('roles_permissions');
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: i == 2
+                          ? const Color(0xFFD97706)
+                          : Colors.transparent,
+                      width: 2,
+                    ),
+                  ),
+                ),
+                child: Text(
+                  tabs[i],
+                  style: GoogleFonts.inter(
+                    fontSize: 13.5,
+                    fontWeight: i == 2 ? FontWeight.w700 : FontWeight.w500,
+                    color: i == 2
+                        ? const Color(0xFF181513)
+                        : const Color(0xFF6B7280),
+                  ),
+                ),
+              ),
+            ),
+            if (i < tabs.length - 1) const SizedBox(width: 26),
+          ],
+        ],
+      ),
+    );
+  }
+
   // ========================================================
   // HEADER ROW
   // ========================================================
@@ -391,12 +468,7 @@ class _LocationsViewState extends State<LocationsView> {
                 children: [
                   Text(
                     'Operational Nodes',
-                    style: GoogleFonts.cormorantGaramond(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF181513),
-                      letterSpacing: -0.5,
-                    ),
+                    style: ThreadStockTypography.pageTitle(context),
                   ),
                   const SizedBox(width: 14),
                   Container(
@@ -435,43 +507,49 @@ class _LocationsViewState extends State<LocationsView> {
         ),
         const SizedBox(width: 20),
 
-        // [+ Add Location] Button
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onAddLocation ?? _showAddLocationDialog,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF382718),
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF1E1C1A).withOpacity(0.12),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.add, size: 17, color: Colors.white),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Add Location',
-                    style: GoogleFonts.inter(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
+        // [+ Add Location] Button — requires settings.manage
+        if (_canManage)
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: _isChangingStatus
+                  ? null
+                  : widget.onAddLocation ?? _showAddLocationDialog,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF382718),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF1E1C1A).withOpacity(0.12),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.add, size: 17, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Add Location',
+                      style: GoogleFonts.inter(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -588,9 +666,12 @@ class _LocationsViewState extends State<LocationsView> {
                 final isLast = index == _nodes.length - 1;
 
                 return InkWell(
-                  onTap: () {
-                    setState(() => _selectedNodeId = node.id);
-                  },
+                  onTap: _isChangingStatus
+                      ? null
+                      : () => setState(() {
+                          _selectedNodeId = node.id;
+                          if (!_statusNeedsRefresh) _statusError = null;
+                        }),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -780,7 +861,9 @@ class _LocationsViewState extends State<LocationsView> {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFE8F5E9),
+                                  color: node.status == 'active'
+                                      ? const Color(0xFFE8F5E9)
+                                      : const Color(0xFFF2EEE8),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Row(
@@ -789,8 +872,8 @@ class _LocationsViewState extends State<LocationsView> {
                                     Container(
                                       width: 6,
                                       height: 6,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFF2E7D32),
+                                      decoration: BoxDecoration(
+                                        color: _statusColor(node.status),
                                         shape: BoxShape.circle,
                                       ),
                                     ),
@@ -800,7 +883,7 @@ class _LocationsViewState extends State<LocationsView> {
                                       style: GoogleFonts.inter(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
-                                        color: const Color(0xFF2E7D32),
+                                        color: _statusColor(node.status),
                                       ),
                                     ),
                                   ],
@@ -860,7 +943,7 @@ class _LocationsViewState extends State<LocationsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: SELECTED LOCATION pill + [✏ Edit] button
+          // Selected location label
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -881,41 +964,6 @@ class _LocationsViewState extends State<LocationsView> {
                   ),
                 ),
               ),
-              InkWell(
-                onTap: () =>
-                    _showFeedback('Editing location details for ${node.name}.'),
-                borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFDFD4C5)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.edit_outlined,
-                        size: 13,
-                        color: Color(0xFF5C5449),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Edit',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF382718),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -923,8 +971,8 @@ class _LocationsViewState extends State<LocationsView> {
           // Title & Description
           Text(
             node.name,
-            style: GoogleFonts.cormorantGaramond(
-              fontSize: 26,
+            style: GoogleFonts.inter(
+              fontSize: 20,
               fontWeight: FontWeight.w700,
               color: const Color(0xFF181513),
               letterSpacing: -0.3,
@@ -972,19 +1020,19 @@ class _LocationsViewState extends State<LocationsView> {
           ),
           const SizedBox(height: 9),
           _buildDetailRow(
-            'Core Currency',
-            node.currency,
-            valueColor: const Color(0xFF9A6A2F),
-          ),
-          const SizedBox(height: 9),
-          _buildDetailRow(
-            'Assigned Tax Class',
-            node.taxClass,
+            'Location Type',
+            node.type,
             valueColor: const Color(0xFF181513),
           ),
           const SizedBox(height: 9),
           _buildDetailRow(
-            'City / Region',
+            'Status',
+            node.status,
+            valueColor: _statusColor(node.status),
+          ),
+          const SizedBox(height: 9),
+          _buildDetailRow(
+            'Address',
             node.fullAddress,
             valueColor: const Color(0xFF181513),
           ),
@@ -992,6 +1040,26 @@ class _LocationsViewState extends State<LocationsView> {
           _buildDetailRow(
             'Time Zone',
             node.timezone,
+            valueColor: const Color(0xFF181513),
+          ),
+          const SizedBox(height: 9),
+          _buildDetailRow('Store Manager', node.managerName ?? 'Unavailable'),
+          const SizedBox(height: 9),
+          _buildDetailRow(
+            'Team Members',
+            node.staffMembers == null
+                ? 'Unavailable'
+                : '${node.staffMembers} assigned${node.teamMemberNames.isNotEmpty ? " (${node.teamMemberNames.join(", ")})" : ""}',
+            valueColor: const Color(0xFF181513),
+          ),
+          const SizedBox(height: 9),
+          _buildDetailRow(
+            'Assigned Roles',
+            node.staffMembers == null
+                ? 'Unavailable'
+                : node.activeRoles.isEmpty
+                ? 'None'
+                : node.activeRoles.join(', '),
             valueColor: const Color(0xFF181513),
           ),
           const SizedBox(height: 16),
@@ -1028,31 +1096,9 @@ class _LocationsViewState extends State<LocationsView> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                ...node.permissions.map((perm) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.check_rounded,
-                          size: 15,
-                          color: Color(0xFF2E7D32),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            perm,
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w400,
-                              color: const Color(0xFF382718),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
+                const Text(
+                  'Location visibility does not grant operational access. See the assigned role for access.',
+                ),
               ],
             ),
           ),
@@ -1086,10 +1132,7 @@ class _LocationsViewState extends State<LocationsView> {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              node.totalSkus.toString().replaceAllMapped(
-                                RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-                                (Match m) => '${m[1]},',
-                              ),
+                              node.totalSkus?.toString() ?? 'Unavailable',
                               overflow: TextOverflow.ellipsis,
                               maxLines: 1,
                               style: GoogleFonts.inter(
@@ -1140,7 +1183,7 @@ class _LocationsViewState extends State<LocationsView> {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              '${node.staffMembers}',
+                              node.staffMembers?.toString() ?? 'Unavailable',
                               overflow: TextOverflow.ellipsis,
                               maxLines: 1,
                               style: GoogleFonts.inter(
@@ -1186,8 +1229,8 @@ class _LocationsViewState extends State<LocationsView> {
                           Container(
                             width: 6,
                             height: 6,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF2E7D32),
+                            decoration: BoxDecoration(
+                              color: _statusColor(node.status),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -1197,7 +1240,7 @@ class _LocationsViewState extends State<LocationsView> {
                             style: GoogleFonts.inter(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF2E7D32),
+                              color: _statusColor(node.status),
                             ),
                           ),
                         ],
@@ -1218,94 +1261,49 @@ class _LocationsViewState extends State<LocationsView> {
           ),
           const SizedBox(height: 16),
 
-          // [⚙ Edit Location Settings] Full-width Button
-          InkWell(
-            onTap: () => _showFeedback(
-              'Opening settings configuration for ${node.name}...',
-            ),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              height: 40,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFDFD4C5)),
+          if (_canManage) ...[
+            const Text('Editing location details is unavailable.'),
+            const SizedBox(height: 10),
+            if (!node.isPrimary &&
+                (node.status == 'active' || node.status == 'inactive'))
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _isChangingStatus || _statusNeedsRefresh
+                      ? null
+                      : () => _changeStatus(node),
+                  icon: const Icon(Icons.power_settings_new_rounded),
+                  label: Text(
+                    node.status == 'active'
+                        ? 'Deactivate Location'
+                        : 'Reactivate Location',
+                  ),
+                ),
+              )
+            else
+              const Text('Changing this location’s status is unavailable.'),
+            if (_statusError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _statusError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.settings_outlined,
-                    size: 15,
-                    color: Color(0xFF1E1C1A),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Edit Location Settings',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF1E1C1A),
-                    ),
-                  ),
-                ],
+              TextButton(
+                onPressed: () => _loadLocations(preferredNodeId: node.id),
+                child: const Text('Refresh locations'),
               ),
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // [⏻ Deactivate Node] Full-width Danger Button
-          InkWell(
-            onTap: () {
-              if (node.isPrimary) {
-                _showFeedback(
-                  'Primary node cannot be deactivated while operational.',
-                );
-              } else {
-                _showFeedback('${node.name} node decommission queued.');
-              }
-            },
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              height: 40,
-              decoration: BoxDecoration(
-                color: const Color(0xFFDE4A4A),
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFDE4A4A).withOpacity(0.20),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.power_settings_new_rounded,
-                    size: 16,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Deactivate Node',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+            ],
+          ],
         ],
       ),
     );
   }
+
+  Color _statusColor(String status) => switch (status) {
+    'active' => const Color(0xFF2E7D32),
+    'maintenance' => const Color(0xFF9A6A2F),
+    _ => const Color(0xFF6E665B),
+  };
 
   Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
     return Row(

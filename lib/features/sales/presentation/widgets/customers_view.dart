@@ -2,44 +2,64 @@
 // ignore_for_file: unused_field, unused_element_parameter
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/theme/threadstock_typography.dart';
 
 import '../../../../core/business/current_business_service.dart';
+import '../../../../core/events/reporting_refresh_coordinator.dart';
+import '../../../../core/widgets/threadstock_tooltip.dart';
 import '../../data/sales_repository.dart';
 import '../../domain/models/customer.dart';
+import '../../domain/models/customer_metrics.dart';
+import 'customer_purchase_history_dialog.dart';
 
 /// Customers — Sales sub-section showing the full customer list + profile panel.
 /// Data comes from public.customers via SalesRepository, scoped to the current business.
 class CustomersView extends StatefulWidget {
-  const CustomersView({super.key});
+  final List<Customer>? preloadedCustomers;
+  const CustomersView({super.key, this.preloadedCustomers});
 
   @override
-  State<CustomersView> createState() => _CustomersViewState();
+  State<CustomersView> createState() => CustomersViewState();
 }
 
-class _CustomersViewState extends State<CustomersView> {
+class CustomersViewState extends State<CustomersView> {
   // Search / filter
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
 
   // Data state
   List<Customer> _customers = [];
+  CustomerMetrics _metrics = CustomerMetrics.empty;
   bool _isLoading = true;
   String? _error;
 
   // Selected row for profile panel
   Customer? _selected;
 
+  // Single active hovered customer ID for hover exclusivity
+  String? _hoveredCustomerId;
+  String? get hoveredCustomerId => _hoveredCustomerId;
+
   @override
   void initState() {
     super.initState();
-    _loadCustomers();
+    if (widget.preloadedCustomers != null) {
+      _customers = widget.preloadedCustomers!;
+      _isLoading = false;
+    } else {
+      _loadCustomers();
+    }
     CustomerChangeNotifier.instance.addListener(_onCustomerChanged);
+    SalesChangeNotifier.instance.addListener(_onCustomerChanged);
+    ReportingRefreshCoordinator.instance.addListener(_onCustomerChanged);
   }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     CustomerChangeNotifier.instance.removeListener(_onCustomerChanged);
+    SalesChangeNotifier.instance.removeListener(_onCustomerChanged);
+    ReportingRefreshCoordinator.instance.removeListener(_onCustomerChanged);
     super.dispose();
   }
 
@@ -55,14 +75,20 @@ class _CustomersViewState extends State<CustomersView> {
     });
     try {
       final businessId = CurrentBusinessService.instance.currentBusinessId;
-      if (businessId == null || businessId.isEmpty || businessId.startsWith('biz_')) {
+      if (businessId == null || businessId.isEmpty) {
         if (mounted) setState(() => _isLoading = false);
         return;
       }
-      final list = await SalesRepository.instance.getCustomers(businessId: businessId);
+      final list = await SalesRepository.instance.getCustomers(
+        businessId: businessId,
+      );
+      final metrics = await SalesRepository.instance.getCustomerMetrics(
+        businessId: businessId,
+      );
       if (mounted) {
         setState(() {
           _customers = list;
+          _metrics = metrics;
           _isLoading = false;
         });
       }
@@ -146,22 +172,11 @@ class _CustomersViewState extends State<CustomersView> {
         final titleSection = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Customers',
-              style: GoogleFonts.inter(
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF181614),
-                letterSpacing: -0.3,
-              ),
-            ),
+            Text('Customers', style: ThreadStockTypography.pageTitle(context)),
             const SizedBox(height: 3),
             Text(
               'Manage your customers, purchase history and relationships.',
-              style: GoogleFonts.inter(
-                fontSize: 14,
-                color: const Color(0xFF6B6358),
-              ),
+              style: ThreadStockTypography.pageSubtitle(context),
             ),
           ],
         );
@@ -175,7 +190,10 @@ class _CustomersViewState extends State<CustomersView> {
               onTap: _loadCustomers,
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 11,
+                ),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: const Color(0xFFD5C9BC)),
@@ -183,7 +201,11 @@ class _CustomersViewState extends State<CustomersView> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.refresh_rounded, size: 15, color: Color(0xFF5C4F44)),
+                    const Icon(
+                      Icons.refresh_rounded,
+                      size: 15,
+                      color: Color(0xFF5C4F44),
+                    ),
                     const SizedBox(width: 7),
                     Text(
                       'Refresh',
@@ -228,33 +250,43 @@ class _CustomersViewState extends State<CustomersView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 840;
+        final currencySymbol = _currencySymbol;
+        final totalCustomersCount = _metrics.totalCustomers > 0
+            ? _metrics.totalCustomers
+            : _customers.length;
         final card1 = _buildMetricCard(
           icon: Icons.people_outline_rounded,
           label: 'Total Customers',
-          value: '${_customers.length}',
-          trend: '—',
-          trendColor: const Color(0xFF7E766B),
+          value: '$totalCustomersCount',
+          tooltipKey: TooltipKey.totalCustomers,
         );
         final card2 = _buildMetricCard(
           icon: Icons.shopping_cart_outlined,
           label: 'Repeat Purchase Rate',
-          value: '—',
-          trend: '—',
-          trendColor: const Color(0xFF7E766B),
+          value: _metrics.repeatPurchaseRate != null
+              ? '${_metrics.repeatPurchaseRate!.toStringAsFixed(0)}%'
+              : '0%',
+          tooltipKey: TooltipKey.repeatPurchaseRate,
         );
         final card3 = _buildMetricCard(
           icon: Icons.payments_outlined,
           label: 'Avg. Lifetime Spend',
-          value: '—',
-          trend: '—',
-          trendColor: const Color(0xFF7E766B),
+          value: _metrics.avgLifetimeSpendMinor > 0
+              ? '$currencySymbol${_formatMoney(_metrics.avgLifetimeSpend)}'
+              : '${currencySymbol}0',
+          tooltipKey: TooltipKey.lifetimeSpend,
         );
         final card4 = _buildMetricCard(
           icon: Icons.inventory_2_outlined,
           label: 'Total Orders',
-          value: '—',
-          trend: '—',
-          trendColor: const Color(0xFF7E766B),
+          value: '${_metrics.totalOrders}',
+          tooltipContent: const TooltipContent(
+            title: 'Total Orders',
+            description:
+                'Cumulative number of orders placed across all customer profiles.',
+            icon: Icons.receipt_long_rounded,
+            accent: TooltipAccent.sales,
+          ),
         );
 
         if (isCompact) {
@@ -298,10 +330,20 @@ class _CustomersViewState extends State<CustomersView> {
     required IconData icon,
     required String label,
     required String value,
-    required String trend,
-    required Color trendColor,
+    String? trend,
+    Color? trendColor,
+    TooltipKey? tooltipKey,
+    TooltipContent? tooltipContent,
   }) {
-    return Container(
+    final hasMeaningfulTrend =
+        trend != null &&
+        trend.isNotEmpty &&
+        trend != '—' &&
+        trend != 'N/A' &&
+        trend != 'null';
+
+    final cardWidget = Container(
+      constraints: const BoxConstraints(minHeight: 96),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -310,6 +352,7 @@ class _CustomersViewState extends State<CustomersView> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             children: [
@@ -348,20 +391,36 @@ class _CustomersViewState extends State<CustomersView> {
               color: const Color(0xFF1A1816),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            trend,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: trendColor,
+          if (hasMeaningfulTrend) ...[
+            const SizedBox(height: 4),
+            Text(
+              trend,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: trendColor ?? const Color(0xFF7E766B),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
+
+    if (tooltipKey != null) {
+      return ThreadStockTooltip.fromKey(tooltipKey, child: cardWidget);
+    }
+    if (tooltipContent != null) {
+      return ThreadStockTooltip(
+        title: tooltipContent.title,
+        description: tooltipContent.description,
+        icon: tooltipContent.icon,
+        accent: tooltipContent.accent,
+        child: cardWidget,
+      );
+    }
+    return cardWidget;
   }
 
   // ---------------------------------------------------------------------------
@@ -396,11 +455,21 @@ class _CustomersViewState extends State<CustomersView> {
             child: TextField(
               controller: _searchCtrl,
               onChanged: (v) => setState(() => _searchQuery = v),
-              style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF1A1816)),
+              style: GoogleFonts.inter(
+                fontSize: 13.5,
+                color: const Color(0xFF1A1816),
+              ),
               decoration: InputDecoration(
                 hintText: 'Search by customer name, email or phone...',
-                hintStyle: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF9E8E7E)),
-                prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF9E8E7E)),
+                hintStyle: GoogleFonts.inter(
+                  fontSize: 13.5,
+                  color: const Color(0xFF9E8E7E),
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: Color(0xFF9E8E7E),
+                ),
                 border: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
               ),
@@ -426,16 +495,25 @@ class _CustomersViewState extends State<CustomersView> {
               if (_isLoading)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 )
               else if (_error != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 48,
+                    horizontal: 24,
+                  ),
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.error_outline_rounded, size: 32, color: Color(0xFFEF4444)),
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 32,
+                          color: Color(0xFFEF4444),
+                        ),
                         const SizedBox(height: 12),
                         Text(
                           'Failed to load customers',
@@ -446,7 +524,10 @@ class _CustomersViewState extends State<CustomersView> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        TextButton(onPressed: _loadCustomers, child: const Text('Retry')),
+                        TextButton(
+                          onPressed: _loadCustomers,
+                          child: const Text('Retry'),
+                        ),
                       ],
                     ),
                   ),
@@ -473,7 +554,9 @@ class _CustomersViewState extends State<CustomersView> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          _searchQuery.isEmpty ? 'No customers yet' : 'No customers found',
+                          _searchQuery.isEmpty
+                              ? 'No customers yet'
+                              : 'No customers found',
                           style: GoogleFonts.inter(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
@@ -490,16 +573,34 @@ class _CustomersViewState extends State<CustomersView> {
                             color: const Color(0xFF7E766B),
                           ),
                         ),
+                        if (_searchQuery.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                            icon: const Icon(Icons.clear_rounded, size: 14),
+                            label: const Text('Clear search'),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                 )
               else
-                ..._filtered.asMap().entries.map((entry) {
-                  return _buildTableRow(
-                    entry.value,
-                    isLast: entry.key == _filtered.length - 1,
-                  );
+                ..._filtered.asMap().entries.expand((entry) {
+                  final isLast = entry.key == _filtered.length - 1;
+                  final row = _buildTableRow(entry.value);
+                  if (isLast) return [row];
+                  return [
+                    row,
+                    const Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: Color(0xFFF4EDE5),
+                    ),
+                  ];
                 }),
             ],
           ),
@@ -508,10 +609,7 @@ class _CustomersViewState extends State<CustomersView> {
         if (constraints.maxWidth < 800) {
           return SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 800),
-              child: tableWidget,
-            ),
+            child: SizedBox(width: 800, child: tableWidget),
           );
         }
         return tableWidget;
@@ -612,109 +710,150 @@ class _CustomersViewState extends State<CustomersView> {
     );
   }
 
-  Widget _buildTableRow(Customer c, {bool isLast = false}) {
+  Widget _buildTableRow(Customer c) {
     final isSelected = _selected?.id == c.id;
-    return InkWell(
-      onTap: () => setState(() => _selected = c),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFFFF8EF) : Colors.white,
-          border: isLast
-              ? null
-              : const Border(
-                  bottom: BorderSide(color: Color(0xFFF4EDE5), width: 0.8),
-                ),
-        ),
-        child: Row(
-          children: [
-            // Avatar + Name (flex 30)
-            Expanded(
-              flex: 30,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Row(
-                  children: [
-                    _buildAvatar(c),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            c.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF1A1816),
-                            ),
+    final isHovered = _hoveredCustomerId == c.id;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        setState(() => _hoveredCustomerId = c.id);
+      },
+      onExit: (_) {
+        if (_hoveredCustomerId == c.id) {
+          setState(() => _hoveredCustomerId = null);
+        }
+      },
+      child: GestureDetector(
+        onTap: () => setState(() => _selected = c),
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          color: isSelected
+              ? const Color(0xFFC7A76B).withValues(alpha: 0.08)
+              : isHovered
+                  ? const Color(0xFFC7A76B).withValues(alpha: 0.04)
+                  : Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+          // Avatar + Name (flex 30)
+          Expanded(
+            flex: 30,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Row(
+                children: [
+                  _buildAvatar(c),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1A1816),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
+          ),
 
-            // Phone (flex 18)
-            Expanded(
-              flex: 18,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(
-                  c.phone ?? '—',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF5C5047)),
-                ),
-              ),
-            ),
-
-            // Email (flex 24)
-            Expanded(
-              flex: 24,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(
-                  c.email ?? '—',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF5C5047)),
-                ),
-              ),
-            ),
-
-            // Member Since (flex 14)
-            Expanded(
-              flex: 14,
+          // Phone (flex 18)
+          Expanded(
+            flex: 18,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
               child: Text(
-                _formatDate(c.createdAt),
+                c.phone ?? '—',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF7E766B)),
-              ),
-            ),
-
-            // Actions (width: 32)
-            SizedBox(
-              width: 32,
-              child: InkWell(
-                onTap: () {},
-                borderRadius: BorderRadius.circular(6),
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(Icons.more_horiz_rounded, size: 17, color: Color(0xFF9E8E7E)),
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF5C5047),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+
+          // Email (flex 24)
+          Expanded(
+            flex: 24,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(
+                c.email ?? '—',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF5C5047),
+                ),
+              ),
+            ),
+          ),
+
+          // Member Since (flex 14)
+          Expanded(
+            flex: 14,
+            child: Text(
+              _formatDate(c.createdAt),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFF7E766B),
+              ),
+            ),
+          ),
+
+          // Actions (width: 32)
+          SizedBox(
+            width: 32,
+            child: PopupMenuButton<String>(
+              icon: const Icon(
+                Icons.more_horiz_rounded,
+                size: 17,
+                color: Color(0xFF9E8E7E),
+              ),
+              padding: EdgeInsets.zero,
+              onSelected: (val) {
+                setState(() => _selected = c);
+              },
+              itemBuilder: (ctx) => [
+                PopupMenuItem(
+                  value: 'view',
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.visibility_outlined,
+                        size: 16,
+                        color: Color(0xFF5C5047),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'View Profile',
+                        style: GoogleFonts.inter(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-    );
+    ),
+  ),
+);
   }
 
   Widget _buildAvatar(Customer c) {
@@ -746,7 +885,10 @@ class _CustomersViewState extends State<CustomersView> {
           _isLoading
               ? 'Loading...'
               : 'Showing ${_filtered.length} of ${_customers.length} customer${_customers.length == 1 ? '' : 's'}',
-          style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF7E766B)),
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            color: const Color(0xFF7E766B),
+          ),
         ),
       ),
     );
@@ -770,7 +912,10 @@ class _CustomersViewState extends State<CustomersView> {
           child: Text(
             'Select a customer to view their profile.',
             textAlign: TextAlign.center,
-            style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF9E8E7E)),
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: const Color(0xFF9E8E7E),
+            ),
           ),
         ),
       );
@@ -807,7 +952,11 @@ class _CustomersViewState extends State<CustomersView> {
                   borderRadius: BorderRadius.circular(6),
                   child: const Padding(
                     padding: EdgeInsets.all(4),
-                    child: Icon(Icons.close_rounded, size: 17, color: Color(0xFF9E8E7E)),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 17,
+                      color: Color(0xFF9E8E7E),
+                    ),
                   ),
                 ),
               ],
@@ -843,7 +992,10 @@ class _CustomersViewState extends State<CustomersView> {
                 ),
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFDCFCE7),
                     borderRadius: BorderRadius.circular(20),
@@ -860,7 +1012,10 @@ class _CustomersViewState extends State<CustomersView> {
                 const SizedBox(height: 3),
                 Text(
                   'Member since ${_formatDate(c.createdAt)}',
-                  style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF9E8E7E)),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: const Color(0xFF9E8E7E),
+                  ),
                 ),
               ],
             ),
@@ -884,13 +1039,88 @@ class _CustomersViewState extends State<CustomersView> {
 
           const SizedBox(height: 16),
 
+          // Real Customer Commerce Metrics
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Builder(
+              builder: (context) {
+                final summary = _metrics.customerSummaries[c.id];
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7F3EE),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFEBE3D8)),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildProfileCommerceRow(
+                        'Orders',
+                        '${summary?.orders ?? 0}',
+                      ),
+                      const SizedBox(height: 8),
+                      _buildProfileCommerceRow(
+                        'Gross Purchases',
+                        summary != null && summary.orders > 0
+                            ? '$_currencySymbol${_formatMoney(summary.grossSpend)}'
+                            : '${_currencySymbol}0',
+                      ),
+                      if (summary != null && summary.totalRefundsMinor > 0) ...[
+                        const SizedBox(height: 8),
+                        _buildProfileCommerceRow(
+                          'Returns',
+                          '${summary.returnCount > 0 ? '${summary.returnCount} • ' : ''}$_currencySymbol${_formatMoney(summary.totalRefunds)}',
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      _buildProfileCommerceRow(
+                        'Lifetime Spend',
+                        summary != null && summary.orders > 0
+                            ? '$_currencySymbol${_formatMoney(summary.lifetimeSpend)}'
+                            : '${_currencySymbol}0',
+                        tooltip: 'Completed purchases minus completed returns.',
+                      ),
+                      const SizedBox(height: 8),
+                      _buildProfileCommerceRow(
+                        'Last Purchase',
+                        summary?.lastPurchaseDate != null
+                            ? _formatDate(summary!.lastPurchaseDate)
+                            : '—',
+                      ),
+                      const SizedBox(height: 8),
+                      _buildProfileCommerceRow(
+                        'Avg. Order',
+                        summary != null && summary.orders > 0
+                            ? '$_currencySymbol${_formatMoney(summary.aov)}'
+                            : '—',
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
           // CTA buttons
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: SizedBox(
               width: double.infinity,
               child: InkWell(
-                onTap: () {},
+                onTap: () {
+                  final businessId =
+                      CurrentBusinessService.instance.currentBusinessId ?? '';
+                  CustomerPurchaseHistoryDialog.show(
+                    context,
+                    businessId: businessId,
+                    customer: c,
+                  );
+                },
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 11),
@@ -900,16 +1130,24 @@ class _CustomersViewState extends State<CustomersView> {
                   ),
                   alignment: Alignment.center,
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.history_rounded, size: 15, color: Color(0xFF1A1816)),
+                      const Icon(
+                        Icons.history_rounded,
+                        size: 15,
+                        color: Color(0xFF1A1816),
+                      ),
                       const SizedBox(width: 7),
-                      Text(
-                        'View Purchase History',
-                        style: GoogleFonts.inter(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1A1816),
+                      Flexible(
+                        child: Text(
+                          'View Purchase History',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1A1816),
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -931,7 +1169,10 @@ class _CustomersViewState extends State<CustomersView> {
         Expanded(
           child: Text(
             text,
-            style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF3D3530)),
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: const Color(0xFF3D3530),
+            ),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -967,7 +1208,81 @@ class _CustomersViewState extends State<CustomersView> {
 
   String _formatDate(DateTime? dt) {
     if (dt == null) return '—';
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     return '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
+  }
+
+  String get _currencySymbol {
+    final code =
+        CurrentBusinessService.instance.currentBusiness?.currencyCode ?? 'INR';
+    switch (code.toUpperCase()) {
+      case 'USD':
+        return '\$';
+      case 'GBP':
+        return '£';
+      case 'EUR':
+        return '€';
+      default:
+        return '₹';
+    }
+  }
+
+  String _formatMoney(num amount) {
+    if (amount >= 1000) {
+      return amount
+          .toStringAsFixed(0)
+          .replaceAllMapped(
+            RegExp(r'(\d+?)(?=(\d\d)+(\d)(?!\d))'),
+            (m) => '${m[1]},',
+          );
+    }
+    return amount.toStringAsFixed(0);
+  }
+
+  Widget _buildProfileCommerceRow(
+    String label,
+    String value, {
+    String? tooltip,
+  }) {
+    final row = Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF8E7F72),
+            ),
+          ),
+        ),
+        Text(
+          value,
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: const Color(0xFF1A1816),
+          ),
+        ),
+      ],
+    );
+
+    if (tooltip != null) {
+      return Tooltip(message: tooltip, child: row);
+    }
+    return row;
   }
 }

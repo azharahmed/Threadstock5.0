@@ -1,31 +1,16 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../core/responsive/desktop_layout.dart';
 import '../../../../core/business/current_business_service.dart';
 import '../../data/sales_repository.dart';
+import '../../domain/models/sale.dart';
+import '../../domain/models/sale_return.dart';
+import '../../domain/services/return_authorization_policy.dart';
+import 'return_items_dialog.dart';
 import 'sale_complete_modal.dart';
-
-class SaleDetailItem {
-  final String title;
-  final String variant;
-  final String sku;
-  final String imageAsset;
-  final int unitPrice;
-  final int quantity;
-
-  const SaleDetailItem({
-    required this.title,
-    required this.variant,
-    required this.sku,
-    required this.imageAsset,
-    required this.unitPrice,
-    required this.quantity,
-  });
-
-  int get totalPrice => unitPrice * quantity;
-}
 
 class SaleDetailView extends StatefulWidget {
   const SaleDetailView({
@@ -42,16 +27,125 @@ class SaleDetailView extends StatefulWidget {
 }
 
 class _SaleDetailViewState extends State<SaleDetailView> {
+  Sale? _sale;
+  bool _isLoading = true;
+  String? _errorMessage;
+  Map<String, String> _productImages = {};
+  List<SaleReturn> _returns = [];
+
   final TextEditingController _noteController = TextEditingController();
   bool _isAddingNote = false;
+  bool _isSavingNote = false;
   String? _savedNote;
 
-  final List<SaleDetailItem> _items = const [];
+  @override
+  void initState() {
+    super.initState();
+    _loadSale();
+  }
+
+  @override
+  void didUpdateWidget(covariant SaleDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.saleId != widget.saleId) {
+      _loadSale();
+    }
+  }
 
   @override
   void dispose() {
     _noteController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadSale() async {
+    final saleId = widget.saleId.trim();
+    if (saleId.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _sale = null;
+          _isLoading = false;
+          _errorMessage = 'No sale ID provided';
+        });
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+
+    try {
+      final businessId =
+          CurrentBusinessService.instance.currentBusinessId ?? '';
+      final sale = await SalesRepository.instance.getSaleWithDetails(
+        businessId: businessId,
+        saleId: saleId,
+      );
+
+      if (!mounted) return;
+
+      if (sale == null) {
+        setState(() {
+          _sale = null;
+          _isLoading = false;
+          _errorMessage = "We couldn't load this sale.";
+        });
+        return;
+      }
+
+      // Load product images for real item thumbnails
+      final productIds = sale.items
+          .map((i) => i.productId)
+          .where((id) => id != null && id.isNotEmpty)
+          .cast<String>()
+          .toSet()
+          .toList();
+
+      Map<String, String> productImages = {};
+      if (productIds.isNotEmpty) {
+        try {
+          productImages = await SalesRepository.instance.getReturnProductImages(
+            businessId: sale.businessId.isNotEmpty
+                ? sale.businessId
+                : businessId,
+            productIds: productIds,
+          );
+        } catch (_) {}
+      }
+
+      // Load returns for this sale
+      List<SaleReturn> returns = [];
+      try {
+        returns = await SalesRepository.instance.getSaleReturns(
+          businessId: sale.businessId.isNotEmpty ? sale.businessId : businessId,
+          saleId: sale.id,
+        );
+      } catch (_) {}
+
+      if (mounted) {
+        setState(() {
+          _sale = sale;
+          _productImages = productImages;
+          _returns = returns;
+          _savedNote = sale.note;
+          _noteController.text = sale.note ?? '';
+          _isLoading = false;
+          _errorMessage = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _sale = null;
+          _isLoading = false;
+          _errorMessage = "We couldn't load this sale.";
+        });
+      }
+    }
   }
 
   void _showFeedback(String message) {
@@ -65,9 +159,11 @@ class _SaleDetailViewState extends State<SaleDetailView> {
               size: 18,
             ),
             const SizedBox(width: 10),
-            Text(
-              message,
-              style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+            Expanded(
+              child: Text(
+                message,
+                style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -79,67 +175,89 @@ class _SaleDetailViewState extends State<SaleDetailView> {
     );
   }
 
-  String _formatCurrency(int amount) {
-    final str = amount.toString();
-    if (str.length <= 3) return str;
-    final lastThree = str.substring(str.length - 3);
-    final rest = str.substring(0, str.length - 3);
-    final buffer = StringBuffer();
-    for (int i = 0; i < rest.length; i++) {
-      if (i > 0 && (rest.length - i) % 2 == 0) {
-        buffer.write(',');
+  String _formatMinor(int minorAmount) {
+    final double amount = minorAmount / 100.0;
+    if (amount == amount.roundToDouble()) {
+      final int intAmount = amount.round();
+      final str = intAmount.toString();
+      if (str.length <= 3) return str;
+      final lastThree = str.substring(str.length - 3);
+      final rest = str.substring(0, str.length - 3);
+      final buffer = StringBuffer();
+      for (int i = 0; i < rest.length; i++) {
+        if (i > 0 && (rest.length - i) % 2 == 0) {
+          buffer.write(',');
+        }
+        buffer.write(rest[i]);
       }
-      buffer.write(rest[i]);
+      return '${buffer.toString()},$lastThree';
+    } else {
+      return amount.toStringAsFixed(2);
     }
-    return '${buffer.toString()},$lastThree';
+  }
+
+  Future<void> _printOrViewInvoice() async {
+    if (_sale == null) return;
+    final businessId =
+        CurrentBusinessService.instance.currentBusinessId ?? _sale!.businessId;
+    if (businessId.isEmpty) {
+      _showFeedback('Please select a business first');
+      return;
+    }
+    final inv = await SalesRepository.instance.loadInvoiceData(
+      businessId: businessId,
+      saleId: _sale!.id,
+      preloadedSale: _sale,
+    );
+    if (inv != null && mounted) {
+      FullInvoicePreviewDialog.show(context: context, invoice: inv);
+    } else if (mounted) {
+      _showFeedback('Invoice record not found for ${_sale!.saleNumber}');
+    }
+  }
+
+  Future<void> _saveNote() async {
+    if (_sale == null) return;
+    final newNote = _noteController.text.trim();
+    setState(() => _isSavingNote = true);
+    final businessId =
+        CurrentBusinessService.instance.currentBusinessId ?? _sale!.businessId;
+    final success = await SalesRepository.instance.updateSaleNote(
+      businessId: businessId,
+      saleId: _sale!.id,
+      note: newNote,
+    );
+    if (mounted) {
+      setState(() {
+        _isSavingNote = false;
+        _isAddingNote = false;
+        if (success) {
+          _savedNote = newNote.isNotEmpty ? newNote : null;
+        }
+      });
+      _showFeedback(
+        success ? 'Customer note updated' : 'Failed to update note',
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.saleId.trim().isEmpty) {
+    if (_isLoading) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.receipt_long_outlined,
-                size: 56,
-                color: Color(0xFFC5B8A5),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'No Sale Selected',
-                style: GoogleFonts.cormorantGaramond(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF181513),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Select a sale record from the sales register to inspect its details.',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  color: const Color(0xFF7A7268),
-                ),
-              ),
-              const SizedBox(height: 20),
-              OutlinedButton.icon(
-                onPressed: widget.onBackToOverview,
-                icon: const Icon(Icons.arrow_back, size: 16),
-                label: const Text('Back to Sales Register'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF181513),
-                  side: const BorderSide(color: Color(0xFFDFD6C9)),
-                ),
-              ),
-            ],
-          ),
-        ),
+        body: _buildLoadingState(),
       );
     }
+
+    if (_errorMessage != null || _sale == null) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: _buildErrorState(),
+      );
+    }
+
+    final sale = _sale!;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -159,13 +277,17 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildBreadcrumbAndHeader(),
+                          _buildBreadcrumbAndHeader(sale),
                           const SizedBox(height: 18),
-                          _buildItemsCard(),
+                          _buildItemsCard(sale),
+                          if (_returns.isNotEmpty) ...[
+                            const SizedBox(height: 18),
+                            _buildReturnHistoryCard(),
+                          ],
                           const SizedBox(height: 18),
-                          _buildTransactionActivityCard(),
+                          _buildTransactionActivityCard(sale),
                           const SizedBox(height: 18),
-                          _buildCustomerNotesCard(),
+                          _buildCustomerNotesCard(sale),
                           const SizedBox(height: 32),
                         ],
                       ),
@@ -180,9 +302,9 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildCustomerAndPaymentCard(),
+                          _buildCustomerAndPaymentCard(sale),
                           const SizedBox(height: 18),
-                          _buildMoreActionsCard(),
+                          _buildMoreActionsCard(sale),
                           const SizedBox(height: 32),
                         ],
                       ),
@@ -197,17 +319,21 @@ class _SaleDetailViewState extends State<SaleDetailView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildBreadcrumbAndHeader(),
+                  _buildBreadcrumbAndHeader(sale),
                   const SizedBox(height: 18),
-                  _buildItemsCard(),
+                  _buildItemsCard(sale),
+                  if (_returns.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    _buildReturnHistoryCard(),
+                  ],
                   const SizedBox(height: 18),
-                  _buildCustomerAndPaymentCard(),
+                  _buildCustomerAndPaymentCard(sale),
                   const SizedBox(height: 18),
-                  _buildTransactionActivityCard(),
+                  _buildTransactionActivityCard(sale),
                   const SizedBox(height: 18),
-                  _buildCustomerNotesCard(),
+                  _buildCustomerNotesCard(sale),
                   const SizedBox(height: 18),
-                  _buildMoreActionsCard(),
+                  _buildMoreActionsCard(sale),
                   const SizedBox(height: 32),
                 ],
               ),
@@ -219,9 +345,159 @@ class _SaleDetailViewState extends State<SaleDetailView> {
   }
 
   // ========================================================
+  // LOADING STATE
+  // ========================================================
+  Widget _buildLoadingState() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 36,
+            height: 36,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFBA8A55)),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Loading sale details...',
+            style: GoogleFonts.inter(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF7A7268),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ========================================================
+  // ERROR STATE
+  // ========================================================
+  Widget _buildErrorState() {
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.all(32),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE5DDD0)),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF2A231A).withOpacity(0.04),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFDE8E8),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.error_outline_rounded,
+                size: 28,
+                color: Color(0xFFC0392B),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              "We couldn't load this sale.",
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF181513),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'The requested sale record was not found or could not be loaded.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFF7A7268),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (widget.onBackToOverview != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: widget.onBackToOverview,
+                    icon: const Icon(Icons.arrow_back, size: 15),
+                    label: const Text('Sales Register'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF4A4237),
+                      side: const BorderSide(color: Color(0xFFDFD6C9)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+                ElevatedButton.icon(
+                  onPressed: _loadSale,
+                  icon: const Icon(Icons.refresh_rounded, size: 15),
+                  label: const Text('Retry'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1E1C1A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ========================================================
   // 1. BREADCRUMBS & METADATA HEADER
   // ========================================================
-  Widget _buildBreadcrumbAndHeader() {
+  Widget _buildBreadcrumbAndHeader(Sale sale) {
+    final completedAt = sale.completedAt ?? sale.createdAt;
+    final dateStr = completedAt != null
+        ? DateFormat('d MMM yyyy').format(completedAt.toLocal())
+        : '—';
+    final timeStr = completedAt != null
+        ? DateFormat('h:mm a').format(completedAt.toLocal())
+        : '—';
+    final locationName =
+        (sale.locationName != null && sale.locationName!.trim().isNotEmpty)
+        ? sale.locationName!.trim()
+        : '—';
+    final cashierDisplay =
+        (sale.cashierName != null && sale.cashierName!.trim().isNotEmpty)
+        ? sale.cashierName!.trim()
+        : '—';
+
+    final isCompleted = sale.status.toLowerCase() == 'completed';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -229,7 +505,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // Breadcrumb: Sales > Sale ID
+            // Breadcrumb: Sales > Sale TS-xxx
             Row(
               children: [
                 InkWell(
@@ -255,7 +531,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Sale ${widget.saleId}',
+                  'Sale ${sale.saleNumber}',
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
@@ -265,73 +541,40 @@ class _SaleDetailViewState extends State<SaleDetailView> {
               ],
             ),
 
-            // Actions: [...] and [Print]
-            Row(
-              children: [
-                // [...] More options
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () =>
-                        _showFeedback('More options for sale ${widget.saleId}'),
+            // Actions: [Print]
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _printOrViewInvoice,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.9),
                     borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.9),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFDFD6C9)),
-                      ),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.more_horiz_rounded,
-                        size: 18,
+                    border: Border.all(color: const Color(0xFFDFD6C9)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.print_outlined,
+                        size: 16,
                         color: Color(0xFF332D26),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Print',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF332D26),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 10),
-
-                // [Print]
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () => _showFeedback(
-                      'Printing official invoice for ${widget.saleId}...',
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.9),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFDFD6C9)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.print_outlined,
-                            size: 16,
-                            color: Color(0xFF332D26),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Print',
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF332D26),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -353,7 +596,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  '16 Sep 2026',
+                  dateStr,
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     color: const Color(0xFF6B6358),
@@ -364,7 +607,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 const Text('•', style: TextStyle(color: Color(0xFF9E958A))),
                 const SizedBox(width: 6),
                 Text(
-                  '10:42 AM',
+                  timeStr,
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     color: const Color(0xFF6B6358),
@@ -375,7 +618,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 const Text('•', style: TextStyle(color: Color(0xFF9E958A))),
                 const SizedBox(width: 6),
                 Text(
-                  'Primary Store',
+                  locationName,
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     color: const Color(0xFF6B6358),
@@ -386,7 +629,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
             ),
             Container(width: 1, height: 14, color: const Color(0xFFDFD6C9)),
             Text(
-              'Cashier: Staff',
+              'Cashier: $cashierDisplay',
               style: GoogleFonts.inter(
                 fontSize: 13,
                 color: const Color(0xFF6B6358),
@@ -396,25 +639,37 @@ class _SaleDetailViewState extends State<SaleDetailView> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: const Color(0xFFEAF7EE),
+                color: isCompleted
+                    ? const Color(0xFFEAF7EE)
+                    : const Color(0xFFFDF0ED),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFC3E6CB)),
+                border: Border.all(
+                  color: isCompleted
+                      ? const Color(0xFFC3E6CB)
+                      : const Color(0xFFF5C6CB),
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
+                  Icon(
+                    isCompleted
+                        ? Icons.check_circle_rounded
+                        : Icons.info_outline_rounded,
                     size: 13,
-                    color: Color(0xFF1E7E34),
+                    color: isCompleted
+                        ? const Color(0xFF1E7E34)
+                        : const Color(0xFFC0392B),
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    'Completed',
+                    isCompleted ? 'Completed' : sale.status.toUpperCase(),
                     style: GoogleFonts.inter(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: const Color(0xFF1E7E34),
+                      color: isCompleted
+                          ? const Color(0xFF1E7E34)
+                          : const Color(0xFFC0392B),
                     ),
                   ),
                 ],
@@ -427,9 +682,9 @@ class _SaleDetailViewState extends State<SaleDetailView> {
   }
 
   // ========================================================
-  // 2. ITEMS (3) TABLE CARD
+  // 2. ITEMS TABLE CARD
   // ========================================================
-  Widget _buildItemsCard() {
+  Widget _buildItemsCard(Sale sale) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.96),
@@ -448,7 +703,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Items (${_items.length})',
+            'Items (${sale.items.length})',
             style: GoogleFonts.inter(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -528,7 +783,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           ),
 
           // Table Rows
-          if (_items.isEmpty)
+          if (sale.items.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: Center(
@@ -545,11 +800,15 @@ class _SaleDetailViewState extends State<SaleDetailView> {
             ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: _items.length,
+              itemCount: sale.items.length,
               separatorBuilder: (context, index) =>
                   const Divider(height: 1, color: Color(0xFFF1EAE0)),
               itemBuilder: (context, index) {
-                final item = _items[index];
+                final item = sale.items[index];
+                final imageUrl = item.productId != null
+                    ? _productImages[item.productId]
+                    : null;
+
                 return Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -569,16 +828,23 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                                 width: 44,
                                 height: 44,
                                 color: const Color(0xFFF7F4EF),
-                                child: Image.asset(
-                                  item.imageAsset,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) =>
-                                      const Icon(
-                                        Icons.image_outlined,
-                                        size: 22,
-                                        color: Colors.grey,
+                                child: (imageUrl != null && imageUrl.isNotEmpty)
+                                    ? Image.network(
+                                        imageUrl,
+                                        fit: BoxFit.cover,
+                                        errorBuilder:
+                                            (context, error, stackTrace) =>
+                                                const Icon(
+                                                  Icons.inventory_2_outlined,
+                                                  size: 20,
+                                                  color: Color(0xFF9E958A),
+                                                ),
+                                      )
+                                    : const Icon(
+                                        Icons.inventory_2_outlined,
+                                        size: 20,
+                                        color: Color(0xFF9E958A),
                                       ),
-                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -587,7 +853,9 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    item.title,
+                                    item.productNameSnapshot.isNotEmpty
+                                        ? item.productNameSnapshot
+                                        : 'Unnamed Product',
                                     style: GoogleFonts.inter(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w600,
@@ -596,7 +864,12 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    item.variant,
+                                    item.variantTitleSnapshot != null &&
+                                            item
+                                                .variantTitleSnapshot!
+                                                .isNotEmpty
+                                        ? item.variantTitleSnapshot!
+                                        : '—',
                                     style: GoogleFonts.inter(
                                       fontSize: 12,
                                       color: const Color(0xFF7A7268),
@@ -613,7 +886,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                       Expanded(
                         flex: 3,
                         child: Text(
-                          item.sku,
+                          item.skuSnapshot.isNotEmpty ? item.skuSnapshot : '—',
                           style: GoogleFonts.inter(
                             fontSize: 13,
                             fontWeight: FontWeight.w400,
@@ -626,7 +899,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                       Expanded(
                         flex: 3,
                         child: Text(
-                          '₹${_formatCurrency(item.unitPrice)}',
+                          '₹${_formatMinor(item.unitPriceMinor)}',
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(
                             fontSize: 13.5,
@@ -654,7 +927,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                       Expanded(
                         flex: 3,
                         child: Text(
-                          '₹${_formatCurrency(item.totalPrice)}',
+                          '₹${_formatMinor(item.lineTotalMinor)}',
                           textAlign: TextAlign.right,
                           style: GoogleFonts.inter(
                             fontSize: 14,
@@ -673,10 +946,216 @@ class _SaleDetailViewState extends State<SaleDetailView> {
     );
   }
 
+  Widget _buildReturnHistoryCard() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.96),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFEADBCA), width: 1.1),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF2A231A).withOpacity(0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFAF3E8),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: const Color(0xFFEADBCA)),
+                ),
+                child: const Icon(
+                  Icons.undo_rounded,
+                  size: 14,
+                  color: Color(0xFFC2410C),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'RETURN HISTORY',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: const Color(0xFFC2410C),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2.5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFBEAE8),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  '${_returns.length} ${_returns.length == 1 ? 'return' : 'returns'}',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFFC2410C),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1, color: Color(0xFFEDE5DA)),
+          const SizedBox(height: 12),
+          for (final ret in _returns) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF7F2),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFE8DFD3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.keyboard_return_rounded,
+                            size: 14,
+                            color: Color(0xFFC2410C),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            ret.number,
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF1E1C1A),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '-₹${_formatMinor(ret.totalMinor)} refunded',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFC2410C),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${ret.quantity} item${ret.quantity == 1 ? '' : 's'} · ${DateFormat('dd MMM yyyy, HH:mm').format(ret.createdAt.toLocal())}',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: const Color(0xFF6B6358),
+                    ),
+                  ),
+                  if (ret.reason.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Reason: ${ret.reason}',
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontStyle: FontStyle.italic,
+                        color: const Color(0xFF8A8275),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   // ========================================================
-  // 3. TRANSACTION ACTIVITY CARD
+  // 3. TRANSACTION ACTIVITY CARD (FACTUAL DATA ONLY)
   // ========================================================
-  Widget _buildTransactionActivityCard() {
+  Widget _buildTransactionActivityCard(Sale sale) {
+    // Generate factual milestones strictly from real persisted fields
+    final steps = <_ActivityStep>[];
+
+    // Milestone 1: Sale created
+    if (sale.createdAt != null) {
+      steps.add(
+        _ActivityStep(
+          title: 'Sale created',
+          timestamp: DateFormat(
+            'd MMM yyyy • h:mm a',
+          ).format(sale.createdAt!.toLocal()),
+          rightTagIcon: Icons.description_outlined,
+          rightTagLabel: sale.saleNumber,
+        ),
+      );
+    }
+
+    // Milestone 2: Payment(s) recorded
+    for (final payment in sale.payments) {
+      final pDate = payment.createdAt ?? sale.completedAt ?? sale.createdAt;
+      final timeLabel = pDate != null
+          ? DateFormat('d MMM yyyy • h:mm a').format(pDate.toLocal())
+          : 'Payment recorded';
+      steps.add(
+        _ActivityStep(
+          title:
+              'Payment recorded (${payment.paymentMethod.toUpperCase()} ₹${_formatMinor(payment.amountMinor)})',
+          timestamp: timeLabel,
+          rightTagIcon: Icons.payment_outlined,
+          rightTagLabel: payment.status.toUpperCase() == 'COMPLETED'
+              ? 'Paid'
+              : payment.status.toUpperCase(),
+        ),
+      );
+    }
+
+    // Milestone 3: Sale completed
+    if (sale.status.toLowerCase() == 'completed' && sale.completedAt != null) {
+      steps.add(
+        _ActivityStep(
+          title: 'Sale completed',
+          timestamp: DateFormat(
+            'd MMM yyyy • h:mm a',
+          ).format(sale.completedAt!.toLocal()),
+          rightTagIcon: Icons.check_circle_outlined,
+          rightTagLabel: 'Completed',
+        ),
+      );
+    }
+
+    // Milestone 4: Returns created
+    for (final ret in _returns) {
+      final rDate = DateFormat(
+        'd MMM yyyy • h:mm a',
+      ).format(ret.createdAt.toLocal());
+      steps.add(
+        _ActivityStep(
+          title:
+              'Return #${ret.number} created (₹${_formatMinor(ret.totalMinor)})',
+          timestamp: rDate,
+          rightTagIcon: Icons.assignment_return_outlined,
+          rightTagLabel: ret.status.toUpperCase(),
+        ),
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.96),
@@ -704,35 +1183,34 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           ),
           const SizedBox(height: 20),
 
-          // Timeline Step 1: Invoice Printed & Finalized
-          _buildTimelineStep(
-            title: 'Invoice Printed & Finalized',
-            timestamp: 'Staff Member',
-            rightTagIcon: Icons.receipt_long_outlined,
-            rightTagLabel: 'Receipt #${widget.saleId}',
-            isFirst: true,
-            isLast: false,
-          ),
-
-          // Timeline Step 2: Payment authorized successfully
-          _buildTimelineStep(
-            title: 'Payment authorized successfully',
-            timestamp: 'Payment Gateway',
-            rightTagIcon: Icons.credit_card_outlined,
-            rightTagLabel: 'Authorized',
-            isFirst: false,
-            isLast: false,
-          ),
-
-          // Timeline Step 3: Transaction Initiated
-          _buildTimelineStep(
-            title: 'Transaction Initiated',
-            timestamp: 'Staff Member',
-            rightTagIcon: Icons.description_outlined,
-            rightTagLabel: 'Sale ${widget.saleId}',
-            isFirst: false,
-            isLast: true,
-          ),
+          if (steps.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'No activity events recorded for this transaction.',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF7A7268),
+                ),
+              ),
+            )
+          else
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: steps.length,
+              itemBuilder: (context, index) {
+                final s = steps[index];
+                return _buildTimelineStep(
+                  title: s.title,
+                  timestamp: s.timestamp,
+                  rightTagIcon: s.rightTagIcon,
+                  rightTagLabel: s.rightTagLabel,
+                  isFirst: index == 0,
+                  isLast: index == steps.length - 1,
+                );
+              },
+            ),
         ],
       ),
     );
@@ -749,33 +1227,33 @@ class _SaleDetailViewState extends State<SaleDetailView> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Indicator column with icon and vertical connector line
+        // Left side Step Icon & Connector line
         Column(
           children: [
             Container(
-              width: 22,
-              height: 22,
-              decoration: const BoxDecoration(
-                color: Color(0xFF1E7E34),
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF7F2),
                 shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFDFD6C9)),
               ),
-              alignment: Alignment.center,
               child: const Icon(
-                Icons.check_rounded,
-                size: 14,
-                color: Colors.white,
+                Icons.check,
+                size: 13,
+                color: Color(0xFFBA8A55),
               ),
             ),
             if (!isLast)
-              Container(width: 2, height: 36, color: const Color(0xFFC3E6CB)),
+              Container(width: 2, height: 38, color: const Color(0xFFECE4D8)),
           ],
         ),
         const SizedBox(width: 14),
 
-        // Event Text Info
+        // Text Info
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.only(top: 1),
+            padding: const EdgeInsets.only(top: 2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -792,7 +1270,6 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                   timestamp,
                   style: GoogleFonts.inter(
                     fontSize: 12,
-                    fontWeight: FontWeight.w400,
                     color: const Color(0xFF7A7268),
                   ),
                 ),
@@ -826,7 +1303,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
   // ========================================================
   // 4. CUSTOMER NOTES CARD
   // ========================================================
-  Widget _buildCustomerNotesCard() {
+  Widget _buildCustomerNotesCard(Sale sale) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.96),
@@ -844,7 +1321,6 @@ class _SaleDetailViewState extends State<SaleDetailView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Icon + Customer Notes + [+ Add Note]
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -884,14 +1360,18 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
-                          Icons.add_rounded,
+                        Icon(
+                          _savedNote?.isNotEmpty == true
+                              ? Icons.edit_outlined
+                              : Icons.add_rounded,
                           size: 15,
-                          color: Color(0xFF332D26),
+                          color: const Color(0xFF332D26),
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'Add Note',
+                          _savedNote?.isNotEmpty == true
+                              ? 'Edit Note'
+                              : 'Add Note',
                           style: GoogleFonts.inter(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
@@ -966,20 +1446,23 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                                 vertical: 8,
                               ),
                             ),
-                            onPressed: () {
-                              setState(() {
-                                _savedNote = _noteController.text.trim();
-                                _isAddingNote = false;
-                              });
-                              _showFeedback('Customer note updated');
-                            },
-                            child: Text(
-                              'Save',
-                              style: GoogleFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                            onPressed: _isSavingNote ? null : _saveNote,
+                            child: _isSavingNote
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Text(
+                                    'Save',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                           ),
                         ],
                       ),
@@ -988,7 +1471,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 : Text(
                     _savedNote?.isNotEmpty == true
                         ? _savedNote!
-                        : 'Add a note to this sale...',
+                        : 'No notes recorded for this sale.',
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       color: _savedNote?.isNotEmpty == true
@@ -1005,7 +1488,20 @@ class _SaleDetailViewState extends State<SaleDetailView> {
   // ========================================================
   // 5. RIGHT COLUMN: CUSTOMER & PAYMENT CARD
   // ========================================================
-  Widget _buildCustomerAndPaymentCard() {
+  Widget _buildCustomerAndPaymentCard(Sale sale) {
+    final hasCustomer =
+        sale.customerId != null && sale.customerId!.trim().isNotEmpty;
+    final customerDisplayName = hasCustomer
+        ? (sale.customerName?.isNotEmpty == true
+              ? sale.customerName!
+              : 'Customer')
+        : 'Walk-in Customer';
+    final customerSubtitle = hasCustomer
+        ? (sale.customerPhone?.isNotEmpty == true
+              ? sale.customerPhone!
+              : 'No contact details recorded')
+        : 'No contact details recorded';
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.96),
@@ -1023,56 +1519,14 @@ class _SaleDetailViewState extends State<SaleDetailView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Customer & Payment + [Edit]
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Customer & Payment',
-                style: GoogleFonts.cormorantGaramond(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF181513),
-                ),
-              ),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () => _showFeedback('Editing customer profile...'),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFFDFD6C9)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.edit_outlined,
-                          size: 14,
-                          color: Color(0xFF332D26),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Edit',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF332D26),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          // Header: Customer & Payment
+          Text(
+            'Customer & Payment',
+            style: GoogleFonts.inter(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF181513),
+            ),
           ),
           const SizedBox(height: 16),
 
@@ -1097,25 +1551,19 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'Walk-in Customer',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF181513),
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      customerDisplayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF181513),
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'No contact details recorded',
+                      customerSubtitle,
                       style: GoogleFonts.inter(
                         fontSize: 12.5,
                         color: const Color(0xFF7A7268),
@@ -1131,17 +1579,23 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           const SizedBox(height: 14),
 
           // Pricing Breakdown
-          _buildDetailSummaryRow(label: 'Subtotal', value: '₹0'),
-          const SizedBox(height: 8),
           _buildDetailSummaryRow(
-            label: 'Discount Applied',
-            value: '₹0',
-            valueColor: const Color(0xFF1E7E34),
+            label: 'Subtotal',
+            value: '₹${_formatMinor(sale.subtotalMinor)}',
           ),
           const SizedBox(height: 8),
-          _buildDetailSummaryRow(label: 'Tax (CGST 9%)', value: '₹0.00'),
+          _buildDetailSummaryRow(
+            label: 'Discount',
+            value: '₹${_formatMinor(sale.discountMinor)}',
+            valueColor: sale.discountMinor > 0
+                ? const Color(0xFF1E7E34)
+                : const Color(0xFF181513),
+          ),
           const SizedBox(height: 8),
-          _buildDetailSummaryRow(label: 'Tax (SGST 9%)', value: '₹0.00'),
+          _buildDetailSummaryRow(
+            label: 'GST',
+            value: '₹${_formatMinor(sale.taxMinor)}',
+          ),
           const SizedBox(height: 14),
           const Divider(height: 1, color: Color(0xFFEAE1D5)),
           const SizedBox(height: 12),
@@ -1159,7 +1613,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
                 ),
               ),
               Text(
-                '₹0',
+                '₹${_formatMinor(sale.totalMinor)}',
                 style: GoogleFonts.inter(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
@@ -1173,7 +1627,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           const Divider(height: 1, color: Color(0xFFEAE1D5)),
           const SizedBox(height: 14),
 
-          // Payment Method Row
+          // Payment Method Row(s)
           Text(
             'Payment Method',
             style: GoogleFonts.inter(
@@ -1183,70 +1637,119 @@ class _SaleDetailViewState extends State<SaleDetailView> {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF9EFE4),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: const Icon(
-                      Icons.credit_card_rounded,
-                      size: 16,
-                      color: Color(0xFFB57E42),
-                    ),
+          if (sale.payments.isEmpty)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '—',
+                  style: GoogleFonts.inter(
+                    fontSize: 13.5,
+                    color: const Color(0xFF7A7268),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Payment Card / Digital',
-                    style: GoogleFonts.inter(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF181513),
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEAF7EE),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFC3E6CB)),
                 ),
+                Text(
+                  sale.status.toUpperCase(),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF7A7268),
+                  ),
+                ),
+              ],
+            )
+          else
+            ...sale.payments.map((p) {
+              final isCompleted = p.status.toLowerCase() == 'completed';
+              final methodUpper = p.paymentMethod.toUpperCase();
+              final isCash = p.paymentMethod.toLowerCase() == 'cash';
+              final isUpi = p.paymentMethod.toLowerCase() == 'upi';
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Icon(
-                      Icons.check_circle_rounded,
-                      size: 13,
-                      color: Color(0xFF1E7E34),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF9EFE4),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Icon(
+                            isCash
+                                ? Icons.payments_outlined
+                                : (isUpi
+                                      ? Icons.qr_code_rounded
+                                      : Icons.credit_card_rounded),
+                            size: 16,
+                            color: const Color(0xFFB57E42),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '$methodUpper ₹${_formatMinor(p.amountMinor)}',
+                          style: GoogleFonts.inter(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF181513),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Paid',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF1E7E34),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isCompleted
+                            ? const Color(0xFFEAF7EE)
+                            : const Color(0xFFFAF7F2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isCompleted
+                              ? const Color(0xFFC3E6CB)
+                              : const Color(0xFFDFD6C9),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isCompleted) ...[
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              size: 13,
+                              color: Color(0xFF1E7E34),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            isCompleted ? 'Paid' : p.status.toUpperCase(),
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isCompleted
+                                  ? const Color(0xFF1E7E34)
+                                  : const Color(0xFF5A5248),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
+              );
+            }),
+          const SizedBox(height: 16),
 
           // Action 1: Print Receipt
           Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () => _showFeedback('Printing official receipt...'),
+              onTap: _printOrViewInvoice,
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 width: double.infinity,
@@ -1291,7 +1794,11 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () => _showFeedback('Receipt emailed to customer'),
+              onTap: () {
+                _showFeedback(
+                  'No email delivery service configured for ${sale.customerName ?? 'this sale'}',
+                );
+              },
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 width: double.infinity,
@@ -1326,42 +1833,96 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           ),
           const SizedBox(height: 10),
 
-          // Action 3: Return / Exchange Items
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _showFeedback('Opening Return / Exchange wizard...'),
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
+          // Action 3: Return Items (Single authoritative entry point with ReturnAuthorizationPolicy)
+          Builder(
+            builder: (context) {
+              final authPolicy = ReturnAuthorizationPolicy.instance.evaluate(
+                sale: sale,
+                returns: _returns,
+              );
+              final canReturn = authPolicy.canInitiateReturn;
+              final tooltipMsg = authPolicy.disabledReason;
+
+              final buttonContent = Container(
                 width: double.infinity,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.9),
+                  color: canReturn
+                      ? Colors.white.withOpacity(0.9)
+                      : const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFF5C6CB)),
+                  border: Border.all(
+                    color: canReturn
+                        ? const Color(0xFFF5C6CB)
+                        : const Color(0xFFE2E8F0),
+                  ),
                 ),
                 alignment: Alignment.center,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(
-                      Icons.refresh_rounded,
+                    Icon(
+                      canReturn
+                          ? Icons.assignment_return_outlined
+                          : Icons.lock_outline_rounded,
                       size: 16,
-                      color: Color(0xFFC0392B),
+                      color: canReturn
+                          ? const Color(0xFFC0392B)
+                          : const Color(0xFF94A3B8),
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Return / Exchange Items',
+                      authPolicy.isLoading
+                          ? 'Verifying Permissions…'
+                          : 'Return Items',
                       style: GoogleFonts.inter(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xFFC0392B),
+                        color: canReturn
+                            ? const Color(0xFFC0392B)
+                            : const Color(0xFF94A3B8),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ),
+              );
+
+              final interactiveButton = Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: canReturn
+                      ? () async {
+                          final bizId =
+                              CurrentBusinessService.instance.currentBusinessId ??
+                              sale.businessId;
+                          if (bizId.isEmpty) {
+                            _showFeedback('No business selected');
+                            return;
+                          }
+                          final res = await ReturnItemsDialog.show(
+                            context,
+                            businessId: bizId,
+                            saleId: sale.id,
+                          );
+                          if (res != null && mounted) {
+                            _loadSale();
+                          }
+                        }
+                      : null,
+                  borderRadius: BorderRadius.circular(8),
+                  child: buttonContent,
+                ),
+              );
+
+              if (tooltipMsg != null && !canReturn) {
+                return Tooltip(
+                  message: tooltipMsg,
+                  waitDuration: const Duration(milliseconds: 300),
+                  child: interactiveButton,
+                );
+              }
+              return interactiveButton;
+            },
           ),
         ],
       ),
@@ -1399,7 +1960,7 @@ class _SaleDetailViewState extends State<SaleDetailView> {
   // ========================================================
   // 6. RIGHT COLUMN: MORE ACTIONS CARD
   // ========================================================
-  Widget _buildMoreActionsCard() {
+  Widget _buildMoreActionsCard(Sale sale) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.96),
@@ -1427,44 +1988,11 @@ class _SaleDetailViewState extends State<SaleDetailView> {
           ),
           const SizedBox(height: 12),
 
-          // 1. View Invoice
+          // View Invoice
           _buildMoreActionTile(
             icon: Icons.description_outlined,
             title: 'View Invoice',
-            onTap: () async {
-              final businessId = CurrentBusinessService.instance.currentBusinessId ?? '';
-              if (businessId.isEmpty) {
-                _showFeedback('Please select a business first');
-                return;
-              }
-              final inv = await SalesRepository.instance.loadInvoiceData(
-                businessId: businessId,
-                saleId: widget.saleId,
-              );
-              if (inv != null && mounted) {
-                FullInvoicePreviewDialog.show(context: context, invoice: inv);
-              } else if (mounted) {
-                _showFeedback('Invoice record not found for ${widget.saleId}');
-              }
-            },
-          ),
-          const SizedBox(height: 8),
-
-          // 2. Apply Discount
-          _buildMoreActionTile(
-            icon: Icons.percent_rounded,
-            title: 'Apply Discount',
-            onTap: () => _showFeedback('Retroactive discount dialog opened'),
-          ),
-          const SizedBox(height: 8),
-
-          // 3. Create Return
-          _buildMoreActionTile(
-            icon: Icons.reply_rounded,
-            title: 'Create Return',
-            onTap: () => _showFeedback(
-              'Initiating return order for ${widget.saleId}...',
-            ),
+            onTap: _printOrViewInvoice,
           ),
         ],
       ),
@@ -1513,4 +2041,18 @@ class _SaleDetailViewState extends State<SaleDetailView> {
       ),
     );
   }
+}
+
+class _ActivityStep {
+  final String title;
+  final String timestamp;
+  final IconData rightTagIcon;
+  final String rightTagLabel;
+
+  const _ActivityStep({
+    required this.title,
+    required this.timestamp,
+    required this.rightTagIcon,
+    required this.rightTagLabel,
+  });
 }

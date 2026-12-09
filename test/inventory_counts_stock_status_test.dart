@@ -71,14 +71,17 @@ void main() {
       expect(status, equals(StockStatus.inStock));
     });
 
-    test('trackStockLevels == false -> Tracking Disabled regardless of qty', () {
-      final status = ProductInventorySummary.calculateStockStatus(
-        availableQty: 0,
-        lowStockThreshold: 20,
-        trackStockLevels: false,
-      );
-      expect(status, equals(StockStatus.trackingDisabled));
-    });
+    test(
+      'trackStockLevels == false -> Tracking Disabled regardless of qty',
+      () {
+        final status = ProductInventorySummary.calculateStockStatus(
+          availableQty: 0,
+          lowStockThreshold: 20,
+          trackStockLevels: false,
+        );
+        expect(status, equals(StockStatus.trackingDisabled));
+      },
+    );
   });
 
   group('2. InventoryRepository Aggregation Tests', () {
@@ -267,7 +270,7 @@ void main() {
         expect(find.text('Out of Stock'), findsOneWidget);
 
         // Initially no product selected
-        expect(find.text('Select a product'), findsOneWidget);
+        expect(find.text('Selected Product'), findsNothing);
 
         // Click on product row to select it
         await tester.tap(find.text('qwd').first);
@@ -316,7 +319,7 @@ void main() {
         );
 
         // Initially no product selected
-        expect(find.text('Select a product'), findsOneWidget);
+        expect(find.text('Selected Product'), findsNothing);
 
         // Tap product row to open drawer
         await tester.tap(find.text('qwd').first);

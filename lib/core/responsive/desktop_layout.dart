@@ -8,7 +8,7 @@ class DesktopContentConstraint extends StatelessWidget {
   const DesktopContentConstraint({
     super.key,
     required this.child,
-    this.verticalPadding = 24.0,
+    this.verticalPadding = ThreadStockLayout.pageGutter,
     this.maxWidth = AppBreakpoints.maxContentWidth,
   });
 

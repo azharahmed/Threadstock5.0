@@ -2,14 +2,22 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/business/current_business_service.dart';
+import '../../../../core/utils/money_parser.dart';
+import '../../data/insights_repository.dart';
+import '../../domain/models/insights_models.dart';
+import 'insights_state_widgets.dart';
+
 class ProfitabilityAnalysisView extends StatefulWidget {
   final VoidCallback? onNavigateToAutomations;
   final VoidCallback? onNavigateToInventory;
+  final ProfitabilityAnalysisModel? initialModel;
 
   const ProfitabilityAnalysisView({
     super.key,
     this.onNavigateToAutomations,
     this.onNavigateToInventory,
+    this.initialModel,
   });
 
   @override
@@ -19,7 +27,153 @@ class ProfitabilityAnalysisView extends StatefulWidget {
 
 class _ProfitabilityAnalysisViewState extends State<ProfitabilityAnalysisView> {
   String _selectedPeriod = 'Past 30 Days: Oct 1 - Oct 31';
-  String _selectedFrequency = 'Weekly';
+  ProfitabilityAnalysisModel? _model;
+  bool _isLoading = true;
+  String? _errorMessage;
+  InsightsErrorKind? _errorKind;
+
+  int _requestGeneration = 0;
+  String? _inFlightRequestKey;
+  String? _lastObservedBusinessId;
+  String? _lastObservedLocationId;
+
+  @override
+  void initState() {
+    super.initState();
+    CurrentBusinessService.instance.addListener(_onScopeChanged);
+    _lastObservedBusinessId = CurrentBusinessService.instance.currentBusinessId;
+    _lastObservedLocationId = CurrentBusinessService.instance.currentLocationId;
+
+    if (widget.initialModel != null) {
+      _model = widget.initialModel;
+      _isLoading = false;
+    } else {
+      _loadProfitabilityData();
+    }
+  }
+
+  @override
+  void dispose() {
+    CurrentBusinessService.instance.removeListener(_onScopeChanged);
+    super.dispose();
+  }
+
+  void _onScopeChanged() {
+    final currentBiz = CurrentBusinessService.instance.currentBusinessId;
+    final currentLoc = CurrentBusinessService.instance.currentLocationId;
+    if (currentBiz != _lastObservedBusinessId || currentLoc != _lastObservedLocationId) {
+      _lastObservedBusinessId = currentBiz;
+      _lastObservedLocationId = currentLoc;
+      _requestGeneration++;
+      _inFlightRequestKey = null;
+
+      setState(() {
+        _model = null;
+        if (currentBiz == null || currentBiz.isEmpty) {
+          _isLoading = false;
+          _errorMessage = null;
+          _errorKind = InsightsErrorKind.missingBusiness;
+        } else {
+          _isLoading = true;
+          _errorMessage = null;
+          _errorKind = null;
+        }
+      });
+
+      if (currentBiz != null && currentBiz.isNotEmpty) {
+        _loadProfitabilityData();
+      }
+    }
+  }
+
+  Future<void> _loadProfitabilityData() async {
+    final businessId = CurrentBusinessService.instance.currentBusinessId;
+    final locationId = CurrentBusinessService.instance.currentLocationId;
+    final period = _selectedPeriod;
+
+    if (businessId == null || businessId.isEmpty) {
+      _requestGeneration++;
+      _inFlightRequestKey = null;
+      setState(() {
+        _model = null;
+        _isLoading = false;
+        _errorMessage = null;
+        _errorKind = InsightsErrorKind.missingBusiness;
+      });
+      return;
+    }
+
+    final requestKey = '$businessId::$locationId::$period';
+    if (_inFlightRequestKey == requestKey) {
+      return;
+    }
+
+    final int currentGen = ++_requestGeneration;
+    final String capturedBiz = businessId;
+    final String? capturedLoc = locationId;
+    _inFlightRequestKey = requestKey;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _errorKind = null;
+    });
+
+    try {
+      final model = await InsightsRepository.instance.getProfitabilityAnalysis(
+        businessId: businessId,
+        locationId: locationId,
+        period: period,
+      );
+
+      if (!mounted ||
+          currentGen != _requestGeneration ||
+          CurrentBusinessService.instance.currentBusinessId != capturedBiz ||
+          CurrentBusinessService.instance.currentLocationId != capturedLoc) {
+        return;
+      }
+
+      setState(() {
+        _model = model;
+        _isLoading = false;
+        _errorMessage = null;
+        _errorKind = null;
+      });
+    } catch (e) {
+      if (!mounted ||
+          currentGen != _requestGeneration ||
+          CurrentBusinessService.instance.currentBusinessId != capturedBiz ||
+          CurrentBusinessService.instance.currentLocationId != capturedLoc) {
+        return;
+      }
+
+      final errorKind = classifyInsightsError(e);
+      setState(() {
+        if (errorKind == InsightsErrorKind.missingBusiness ||
+            errorKind == InsightsErrorKind.authRequired ||
+            errorKind == InsightsErrorKind.permissionDenied) {
+          _model = null;
+        }
+        _isLoading = false;
+        _errorMessage = e.toString();
+        _errorKind = errorKind;
+      });
+    } finally {
+      if (_inFlightRequestKey == requestKey && currentGen == _requestGeneration) {
+        _inFlightRequestKey = null;
+      }
+      if (mounted &&
+          currentGen == _requestGeneration &&
+          CurrentBusinessService.instance.currentBusinessId == capturedBiz &&
+          CurrentBusinessService.instance.currentLocationId == capturedLoc) {
+        if (_isLoading) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
+      }
+    }
+  }
 
   void _showFeedback(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -48,47 +202,92 @@ class _ProfitabilityAnalysisViewState extends State<ProfitabilityAnalysisView> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(48.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 32,
+                height: 32,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFBA8A55)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Analyzing Profitability and COGS Ledger...',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF8C8377),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_errorKind == InsightsErrorKind.missingBusiness) {
+      return const Padding(
+        padding: EdgeInsets.all(24.0),
+        child: InsightsMissingBusinessCard(featureName: 'Profitability Analysis'),
+      );
+    }
+
+    if (_errorKind == InsightsErrorKind.authRequired) {
+      return const Padding(
+        padding: EdgeInsets.all(24.0),
+        child: InsightsAuthRequiredCard(),
+      );
+    }
+
+    if (_errorKind == InsightsErrorKind.permissionDenied) {
+      return const Padding(
+        padding: EdgeInsets.all(24.0),
+        child: InsightsPermissionDeniedCard(featureName: 'Profitability Analysis'),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: InsightsTransientErrorCard(
+          title: 'Failed to load Profitability Analysis',
+          errorMessage: _errorMessage!,
+          onRetry: _loadProfitabilityData,
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Page Header (Title + Subtitle on Left, Italic Quote + Date Picker on Right)
+        // 1. Page Header (Title + Subtitle on Left, Quote + Date Picker on Right)
         _buildHeader(),
+        if (_model?.cachedAt != null) ...[
+          const SizedBox(height: 14),
+          InsightsCacheSnapshotBanner(
+            cachedAt: _model!.cachedAt!,
+            scopeLabel: _model!.cacheScope ?? 'Scoped Snapshot',
+            isCoverageQualified: _model!.isCoverageQualified,
+          ),
+        ],
         const SizedBox(height: 18),
 
-        // 2. AI Recommendation Highlight Card
-        _buildAiRecommendationBanner(),
+        // 2. Cost Recording / Audit Highlight Banner
+        _buildCostAuditBanner(),
         const SizedBox(height: 20),
 
-        // 3. 5 KPI Metric Summary Cards
+        // 3. 4 KPI Metric Summary Cards (Revenue, COGS, Gross Profit, Margin %)
         _buildKpiMetricsRow(),
         const SizedBox(height: 20),
 
-        // 4. Middle Charts Section: Revenue vs COGS Over Time (Left) & Margin by Category (Right)
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 1020;
-            if (isWide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 62, child: _buildRevenueVsCogsChartCard()),
-                  const SizedBox(width: 20),
-                  Expanded(flex: 38, child: _buildMarginByCategoryCard()),
-                ],
-              );
-            }
-            return Column(
-              children: [
-                _buildRevenueVsCogsChartCard(),
-                const SizedBox(height: 20),
-                _buildMarginByCategoryCard(),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 20),
-
-        // 5. Product Profitability Table
+        // 4. Product Profitability Table
         _buildProductProfitabilityTableCard(),
         const SizedBox(height: 24),
       ],
@@ -108,7 +307,7 @@ class _ProfitabilityAnalysisViewState extends State<ProfitabilityAnalysisView> {
           children: [
             Text(
               'Profitability Analysis',
-              style: GoogleFonts.cormorantGaramond(
+              style: GoogleFonts.inter(
                 fontSize: 34,
                 fontWeight: FontWeight.w600,
                 color: const Color(0xFF181512),
@@ -117,7 +316,7 @@ class _ProfitabilityAnalysisViewState extends State<ProfitabilityAnalysisView> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Understand what drives your profit and make smarter inventory and sourcing decisions.',
+              'Track exact gross profit, cost of goods sold, and margin realization without synthetic estimations.',
               style: GoogleFonts.inter(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w400,
@@ -127,103 +326,84 @@ class _ProfitabilityAnalysisViewState extends State<ProfitabilityAnalysisView> {
           ],
         );
 
-        final rightContent = Column(
-          crossAxisAlignment: isCompact
-              ? CrossAxisAlignment.start
-              : CrossAxisAlignment.end,
-          children: [
-            Text(
-              'Smarter insights. Stronger growth.',
-              style: GoogleFonts.cormorantGaramond(
-                fontSize: 18,
-                fontStyle: FontStyle.italic,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF8B6B46),
-              ),
-            ),
-            const SizedBox(height: 8),
-            PopupMenuButton<String>(
-              tooltip: 'Select date range',
-              color: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: const BorderSide(color: Color(0xFFEADBCA)),
-              ),
-              onSelected: (val) {
-                setState(() => _selectedPeriod = val);
-                _showFeedback('Period updated: $val');
-              },
-              itemBuilder: (context) =>
-                  [
-                        'Past 30 Days: Oct 1 - Oct 31',
-                        'Past 7 Days',
-                        'This Quarter (Q4)',
-                        'Year to Date (2024)',
-                      ]
-                      .map(
-                        (p) => PopupMenuItem(
-                          value: p,
-                          height: 38,
-                          child: Text(
-                            p,
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: p == _selectedPeriod
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: p == _selectedPeriod
-                                  ? const Color(0xFF8D6433)
-                                  : const Color(0xFF1E1C1A),
-                            ),
-                          ),
+        final rightContent = PopupMenuButton<String>(
+          tooltip: 'Select date range',
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: const BorderSide(color: Color(0xFFEADBCA)),
+          ),
+          onSelected: (val) {
+            setState(() => _selectedPeriod = val);
+            _loadProfitabilityData();
+            _showFeedback('Period updated: $val');
+          },
+          itemBuilder: (context) =>
+              [
+                'Past 30 Days: Oct 1 - Oct 31',
+                'Past 7 Days',
+                'This Quarter (Q4)',
+                'Year to Date (2024)',
+              ]
+                  .map(
+                    (p) => PopupMenuItem(
+                      value: p,
+                      height: 38,
+                      child: Text(
+                        p,
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: p == _selectedPeriod
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: p == _selectedPeriod
+                              ? const Color(0xFFBA8A55)
+                              : const Color(0xFF1E1C1A),
                         ),
-                      )
-                      .toList(),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE5DACB)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF2A231A).withOpacity(0.02),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.calendar_today_outlined,
-                      size: 15,
-                      color: Color(0xFF8B6B46),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _selectedPeriod,
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF1E1C1A),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: Color(0xFF8B6B46),
-                    ),
-                  ],
+                  )
+                  .toList(),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFEADBCA)),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF2A231A).withOpacity(0.02),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
                 ),
-              ),
+              ],
             ),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 15,
+                  color: Color(0xFF8B6B46),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _selectedPeriod,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF1E1C1A),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: Color(0xFF8B6B46),
+                ),
+              ],
+            ),
+          ),
         );
 
         if (isCompact) {
@@ -247,43 +427,30 @@ class _ProfitabilityAnalysisViewState extends State<ProfitabilityAnalysisView> {
   }
 
   // ===========================================================================
-  // 2. AI RECOMMENDATION BANNER
+  // 2. COST AUDIT HIGHLIGHT BANNER
   // ===========================================================================
-  Widget _buildAiRecommendationBanner() {
+  Widget _buildCostAuditBanner() {
+    final model = _model!;
+    final hasMissing = model.hasMissingCostData;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFDF8),
+        color: hasMissing ? const Color(0xFFFFFBF0) : const Color(0xFFF6FBF7),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFEADBCA), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2A231A).withOpacity(0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(
+          color: hasMissing ? const Color(0xFFF2DCBE) : const Color(0xFFC6E7CE),
+          width: 1.0,
+        ),
       ),
       child: Row(
         children: [
-          // Sparkle Icon Badge
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAF2E6),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFFEADBCA)),
-            ),
-            child: const Icon(
-              Icons.auto_awesome_rounded,
-              size: 15,
-              color: Color(0xFF9B6E39),
-            ),
+          Icon(
+            hasMissing ? Icons.info_outline_rounded : Icons.verified_outlined,
+            size: 20,
+            color: hasMissing ? const Color(0xFF9B6E39) : const Color(0xFF16A34A),
           ),
           const SizedBox(width: 12),
-
-          // Message
           Expanded(
             child: RichText(
               text: TextSpan(
@@ -291,1025 +458,345 @@ class _ProfitabilityAnalysisViewState extends State<ProfitabilityAnalysisView> {
                   fontSize: 13,
                   color: const Color(0xFF2A2621),
                 ),
-                children: [
-                  TextSpan(
-                    text: 'AI Recommendation: ',
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF7C4E1F),
-                    ),
-                  ),
-                  const TextSpan(
-                    text:
-                        'Silk Scarves margin dropped 8% — supplier cost increase detected. Advise negotiation or switching to alternative supplier.',
-                  ),
-                ],
+                children: hasMissing
+                    ? [
+                        TextSpan(
+                          text: 'Historical Cost Limitation: ',
+                          style: GoogleFonts.inter(
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF7C4E1F),
+                          ),
+                        ),
+                        TextSpan(
+                          text: model.unrecordedCostItemsCount > 0
+                              ? '${model.unrecordedCostItemsCount} sold catalog units lack an immutable cost snapshot at sale (sale_items.unit_cost_minor = 0). Gross margins are restricted to lines with verified historical costs to prevent misleading estimates.'
+                              : 'Catalog variants require cost price configurations at time of sale to verify Cost of Goods Sold (COGS) and realized margins accurately.',
+                        ),
+                      ]
+                    : [
+                        TextSpan(
+                          text: 'Audited Historical Costs: ',
+                          style: GoogleFonts.inter(
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF16A34A),
+                          ),
+                        ),
+                        const TextSpan(
+                          text: 'All sold lines use immutable cost-at-sale records (sale_items.unit_cost_minor). Margins reflect tax-exclusive revenue, line discounts, and processed returns.',
+                        ),
+                      ],
               ),
             ),
           ),
-          const SizedBox(width: 14),
-
-          // View Details Button
-          InkWell(
-            onTap: () => _showFeedback(
-              'Opening AI Supplier Margin Analysis & Negotiation Insights...',
-            ),
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFFDECBB8)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'View Details',
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF7C4E1F),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 14,
-                    color: Color(0xFF7C4E1F),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // 3. 5 KPI METRICS ROW
-  // ===========================================================================
-  Widget _buildKpiMetricsRow() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 900;
-        final cardSpacing = 12.0;
-
-        final cards = [
-          _buildKpiCard(
-            label: 'Gross Profit',
-            value: '₹8,20,000',
-            badgeText: '↑ 14%',
-            isPositive: true,
-            icon: Icons.toll_outlined,
-            subtitle: 'vs previous period',
-          ),
-          _buildKpiCard(
-            label: 'Revenue',
-            value: '₹12,40,000',
-            badgeText: '↑ 8%',
-            isPositive: true,
-            icon: Icons.bar_chart_rounded,
-            subtitle: 'vs previous period',
-          ),
-          _buildKpiCard(
-            label: 'COGS',
-            value: '₹4,20,000',
-            badgeText: '↓ 2%',
-            isPositive: false,
-            icon: Icons.inventory_2_outlined,
-            subtitle: 'vs previous period',
-          ),
-          _buildKpiCard(
-            label: 'Margin %',
-            value: '66.1%',
-            badgeText: '↑ 1.4%',
-            isPositive: true,
-            icon: Icons.pie_chart_outline_rounded,
-            subtitle: 'vs previous period',
-          ),
-          _buildKpiCard(
-            label: 'Avg Markup',
-            value: '2.1x',
-            badgeText: 'Optimal',
-            isPositive: true,
-            icon: Icons.local_offer_outlined,
-            subtitle: null,
-          ),
-        ];
-
-        if (isCompact) {
-          return Wrap(
-            spacing: cardSpacing,
-            runSpacing: cardSpacing,
-            children: cards
-                .map(
-                  (c) => SizedBox(
-                    width: (constraints.maxWidth - cardSpacing) / 2,
-                    child: c,
-                  ),
-                )
-                .toList(),
-          );
-        }
-
-        return Row(
-          children: cards
-              .asMap()
-              .entries
-              .map(
-                (entry) => Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: entry.key == 0 ? 0 : cardSpacing / 2,
-                      right: entry.key == cards.length - 1
-                          ? 0
-                          : cardSpacing / 2,
-                    ),
-                    child: entry.value,
-                  ),
+          if (widget.onNavigateToInventory != null && hasMissing) ...[
+            const SizedBox(width: 14),
+            InkWell(
+              onTap: widget.onNavigateToInventory,
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: const Color(0xFFDECBB8)),
                 ),
-              )
-              .toList(),
-        );
-      },
-    );
-  }
-
-  Widget _buildKpiCard({
-    required String label,
-    required String value,
-    required String badgeText,
-    required bool isPositive,
-    required IconData icon,
-    required String? subtitle,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFEADBCA), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2A231A).withOpacity(0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Icon badge in warm beige square
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAF4EB),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFEADBCA)),
-            ),
-            child: Icon(icon, size: 17, color: const Color(0xFF9B6E39)),
-          ),
-          const SizedBox(width: 12),
-
-          // Label, Value & Trend Badge
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF7E7569),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Flexible(
-                      child: Text(
-                        value,
-                        style: GoogleFonts.inter(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF181512),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    Text(
+                      'Manage Catalog',
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF7C4E1F),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isPositive
-                            ? const Color(0xFFE7F7ED)
-                            : const Color(0xFFFDECEB),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        badgeText,
-                        style: GoogleFonts.inter(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: isPositive
-                              ? const Color(0xFF1E7E34)
-                              : const Color(0xFFD9534F),
-                        ),
-                      ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 14,
+                      color: Color(0xFF7C4E1F),
                     ),
                   ],
                 ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.inter(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w400,
-                      color: const Color(0xFF9E958A),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
   // ===========================================================================
-  // 4A. LEFT CHART: REVENUE VS COGS OVER TIME
+  // 3. 4 KPI METRICS ROW
   // ===========================================================================
-  Widget _buildRevenueVsCogsChartCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFEADBCA), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2A231A).withOpacity(0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header: Title & Weekly Dropdown
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Revenue vs COGS Over Time',
-                style: GoogleFonts.inter(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF181512),
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Aggregation frequency',
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                  side: const BorderSide(color: Color(0xFFEADBCA)),
-                ),
-                onSelected: (val) {
-                  setState(() => _selectedFrequency = val);
-                  _showFeedback('Frequency changed to $val');
-                },
-                itemBuilder: (context) => ['Daily', 'Weekly', 'Monthly']
-                    .map(
-                      (f) => PopupMenuItem(
-                        value: f,
-                        height: 34,
-                        child: Text(
-                          f,
-                          style: GoogleFonts.inter(fontSize: 12.5),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFDFD4C5)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _selectedFrequency,
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFF181512),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 14,
-                        color: Color(0xFF8A8275),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
+  Widget _buildKpiMetricsRow() {
+    final model = _model!;
+    final revenueText = '₹${MoneyParser.formatMinorToRupees(model.netRevenueMinor)}';
+    final cogsText = model.cogsMinor != null
+        ? '₹${MoneyParser.formatMinorToRupees(model.cogsMinor!)}'
+        : 'Cost data required';
+    final profitText = model.grossProfitMinor != null
+        ? '₹${MoneyParser.formatMinorToRupees(model.grossProfitMinor!)}'
+        : 'Requires costs';
+    final marginText = model.marginPercentage != null
+        ? '${model.marginPercentage!.toStringAsFixed(1)}%'
+        : 'Requires costs';
 
-          // Legend: Blue dot Revenue, Gold dot COGS
-          Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF3B82F6),
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Revenue',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF5A5348),
-                ),
-              ),
-              const SizedBox(width: 18),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFC89748),
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'COGS',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF5A5348),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          // Custom Painted Smooth Dual-Curve Area Chart
-          SizedBox(height: 200, child: _DualAreaLineChart()),
-        ],
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // 4B. RIGHT CARD: MARGIN BY CATEGORY
-  // ===========================================================================
-  Widget _buildMarginByCategoryCard() {
-    final categories = const [
-      _CategoryMarginItem('Silk Shirts', 0.74, Color(0xFFC89748)),
-      _CategoryMarginItem('Linen Blazers', 0.68, Color(0xFF3B82F6)),
-      _CategoryMarginItem('Trousers', 0.62, Color(0xFF475569)),
-      _CategoryMarginItem('Accessories', 0.45, Color(0xFF94A3B8)),
-      _CategoryMarginItem('Silk Scarves', 0.38, Color(0xFFEF4444)),
-    ];
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFEADBCA), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2A231A).withOpacity(0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Margin by Category',
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF181512),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Column(
-            children: categories
-                .map(
-                  (cat) => Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              cat.name,
-                              style: GoogleFonts.inter(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF2E2A24),
-                              ),
-                            ),
-                            Text(
-                              '${(cat.ratio * 100).toInt()}%',
-                              style: GoogleFonts.inter(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF181512),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: Stack(
-                            children: [
-                              Container(
-                                height: 8,
-                                color: const Color(0xFFF3ECE4),
-                              ),
-                              FractionallySizedBox(
-                                widthFactor: cat.ratio,
-                                child: Container(
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: cat.color,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // 5. BOTTOM TABLE: PRODUCT PROFITABILITY
-  // ===========================================================================
-  Widget _buildProductProfitabilityTableCard() {
-    final products = const <_ProductProfitItem>[];
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFEADBCA), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2A231A).withOpacity(0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Product Profitability',
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF181512),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Table Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: const BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: Color(0xFFEFE7DC), width: 1),
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 32,
-                  child: Text(
-                    'Product',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF7E7569),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 16,
-                  child: Text(
-                    'Revenue',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF7E7569),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 15,
-                  child: Text(
-                    'Cost',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF7E7569),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 15,
-                  child: Text(
-                    'Profit',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF7E7569),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 12,
-                  child: Text(
-                    'Margin %',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF7E7569),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 14,
-                  child: Text(
-                    'Status',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF7E7569),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Product Rows
-          if (products.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 36),
-              child: Center(
-                child: Text(
-                  'No product profitability data available yet.',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    color: const Color(0xFF7E7569),
-                  ),
-                ),
-              ),
-            )
-          else
-            Column(
-              children: products
-                  .map(
-                    (item) => Container(
-                      margin: const EdgeInsets.symmetric(vertical: 3),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: item.isCritical
-                            ? const Color(0xFFFFF0F0) // Soft red highlight
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          // Product image & title
-                          Expanded(
-                            flex: 32,
-                            child: Row(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: Container(
-                                    width: 32,
-                                    height: 32,
-                                    color: const Color(0xFFF3ECE4),
-                                    child: Image.asset(
-                                      item.imageAsset,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) => const Icon(
-                                        Icons.checkroom_rounded,
-                                        size: 16,
-                                        color: Color(0xFF8B6B46),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    item.title,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                      color: const Color(0xFF181512),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          // Revenue
-                          Expanded(
-                            flex: 16,
-                            child: Text(
-                              item.revenue,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF2E2A24),
-                              ),
-                            ),
-                          ),
-
-                          // Cost
-                          Expanded(
-                            flex: 15,
-                            child: Text(
-                              item.cost,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w400,
-                                color: const Color(0xFF5A5348),
-                              ),
-                            ),
-                          ),
-
-                          // Profit
-                          Expanded(
-                            flex: 15,
-                            child: Text(
-                              item.profit,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF181512),
-                              ),
-                            ),
-                          ),
-
-                          // Margin %
-                          Expanded(
-                            flex: 12,
-                            child: Text(
-                              item.margin,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: item.isCritical
-                                    ? const Color(0xFFD9534F)
-                                    : const Color(0xFF1E7E34),
-                              ),
-                            ),
-                          ),
-
-                          // Status Pill
-                          Expanded(
-                            flex: 14,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: item.isCritical
-                                      ? const Color(0xFFFFDFDF)
-                                      : const Color(0xFFE7F7ED),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  item.status,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: item.isCritical
-                                        ? const Color(0xFFD32F2F)
-                                        : const Color(0xFF1E7E34),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// Data models
-class _CategoryMarginItem {
-  final String name;
-  final double ratio;
-  final Color color;
-
-  const _CategoryMarginItem(this.name, this.ratio, this.color);
-}
-
-class _ProductProfitItem {
-  final String title;
-  final String imageAsset;
-  final String revenue;
-  final String cost;
-  final String profit;
-  final String margin;
-  final String status;
-  final bool isCritical;
-
-  const _ProductProfitItem({
-    required this.title,
-    required this.imageAsset,
-    required this.revenue,
-    required this.cost,
-    required this.profit,
-    required this.margin,
-    required this.status,
-    required this.isCritical,
-  });
-}
-
-// =============================================================================
-// SMOOTH DUAL-CURVE CHART WITH GRADIENT FILL & AXIS
-// =============================================================================
-class _DualAreaLineChart extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final height = constraints.maxHeight;
+        final cardSpacing = 12.0;
+        final cardWidth = (constraints.maxWidth - (cardSpacing * 3)) / 4;
 
-        // Labels
-        final xLabels = [
-          'Oct 1',
-          'Oct 5',
-          'Oct 10',
-          'Oct 15',
-          'Oct 20',
-          'Oct 25',
-          'Oct 31',
-        ];
-        final yLabels = ['15L', '10L', '5L', '0'];
-
-        const leftGutter = 34.0;
-        const bottomGutter = 24.0;
-
-        final plotWidth = width - leftGutter;
-        final plotHeight = height - bottomGutter;
-
-        return Stack(
+        return Row(
           children: [
-            // Y Axis Ticks
-            Positioned(
-              left: 0,
-              top: 0,
-              width: leftGutter - 6,
-              height: plotHeight,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: yLabels
-                    .map(
-                      (label) => Text(
-                        label,
-                        style: GoogleFonts.inter(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF9E958A),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
+            _buildKpiCard(
+              width: cardWidth,
+              label: 'Net Revenue',
+              value: revenueText,
+              badgeText: model.netRevenueMinor > 0 ? 'Verified' : 'Zero',
+              isPositive: model.netRevenueMinor > 0,
+              icon: Icons.bar_chart_rounded,
             ),
-
-            // Main Canvas for Grid Lines, Curves, and Gradient Fills
-            Positioned(
-              left: leftGutter,
-              top: 0,
-              width: plotWidth,
-              height: plotHeight,
-              child: CustomPaint(
-                size: Size(plotWidth, plotHeight),
-                painter: _SmoothCurvesPainter(),
-              ),
+            SizedBox(width: cardSpacing),
+            _buildKpiCard(
+              width: cardWidth,
+              label: 'Cost of Goods (COGS)',
+              value: cogsText,
+              badgeText: model.cogsMinor != null ? 'Audited' : 'Unset',
+              isPositive: model.cogsMinor != null,
+              icon: Icons.inventory_2_outlined,
             ),
-
-            // X Axis Ticks
-            Positioned(
-              left: leftGutter,
-              bottom: 0,
-              width: plotWidth,
-              height: bottomGutter,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: xLabels
-                    .map(
-                      (label) => Text(
-                        label,
-                        style: GoogleFonts.inter(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF9E958A),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
+            SizedBox(width: cardSpacing),
+            _buildKpiCard(
+              width: cardWidth,
+              label: 'Gross Profit',
+              value: profitText,
+              badgeText: model.grossProfitMinor != null ? 'Realized' : 'Pending',
+              isPositive: model.grossProfitMinor != null && model.grossProfitMinor! >= 0,
+              icon: Icons.toll_outlined,
+            ),
+            SizedBox(width: cardSpacing),
+            _buildKpiCard(
+              width: cardWidth,
+              label: 'Gross Margin %',
+              value: marginText,
+              badgeText: model.marginPercentage != null ? 'Calculated' : 'Pending',
+              isPositive: model.marginPercentage != null,
+              icon: Icons.pie_chart_outline_rounded,
             ),
           ],
         );
       },
     );
   }
-}
 
-class _SmoothCurvesPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    // 1. Horizontal Grid Lines (4 lines)
-    final gridPaint = Paint()
-      ..color = const Color(0xFFF1EAE0)
-      ..strokeWidth = 1.0;
-
-    for (int i = 0; i < 4; i++) {
-      final y = size.height * (i / 3.0);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    // Revenue points in Lakhs: [4.2, 5.8, 8.8, 13.5, 10.8, 13.0, 14.8] out of 15.0 max
-    final revenuePoints = [4.2, 5.8, 8.8, 13.5, 10.8, 13.0, 14.8];
-    // COGS points in Lakhs: [2.1, 3.5, 5.0, 7.2, 5.5, 6.2, 6.9] out of 15.0 max
-    final cogsPoints = [2.1, 3.5, 5.0, 7.2, 5.5, 6.2, 6.9];
-
-    final numPoints = revenuePoints.length;
-    final stepX = size.width / (numPoints - 1);
-
-    List<Offset> revOffsets = [];
-    List<Offset> cogsOffsets = [];
-
-    for (int i = 0; i < numPoints; i++) {
-      final x = i * stepX;
-      final yRev = size.height - (revenuePoints[i] / 15.0) * size.height;
-      final yCogs = size.height - (cogsPoints[i] / 15.0) * size.height;
-      revOffsets.add(Offset(x, yRev));
-      cogsOffsets.add(Offset(x, yCogs));
-    }
-
-    // Build smooth cubic bezier path
-    Path buildSmoothPath(List<Offset> points) {
-      final path = Path();
-      if (points.isEmpty) return path;
-      path.moveTo(points[0].dx, points[0].dy);
-
-      for (int i = 0; i < points.length - 1; i++) {
-        final p0 = points[i];
-        final p1 = points[i + 1];
-        final controlX1 = p0.dx + (p1.dx - p0.dx) / 2.0;
-        final controlY1 = p0.dy;
-        final controlX2 = p0.dx + (p1.dx - p0.dx) / 2.0;
-        final controlY2 = p1.dy;
-        path.cubicTo(controlX1, controlY1, controlX2, controlY2, p1.dx, p1.dy);
-      }
-      return path;
-    }
-
-    final revPath = buildSmoothPath(revOffsets);
-    final cogsPath = buildSmoothPath(cogsOffsets);
-
-    // 2. Draw Filled Gradients under curves
-    final revFillPath = Path.from(revPath)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-
-    final revGradient = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        const Color(0xFF3B82F6).withOpacity(0.18),
-        const Color(0xFF3B82F6).withOpacity(0.01),
-      ],
+  Widget _buildKpiCard({
+    required double width,
+    required String label,
+    required String value,
+    required String badgeText,
+    required bool isPositive,
+    required IconData icon,
+  }) {
+    return Container(
+      width: width,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEADBCA), width: 1.0),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF2A231A).withOpacity(0.02),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF6B6358),
+                ),
+              ),
+              Icon(icon, size: 16, color: const Color(0xFF8B6B46)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            value,
+            style: GoogleFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF181512),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: isPositive ? const Color(0xFFEAF5EB) : const Color(0xFFFFF6EB),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: isPositive ? const Color(0xFFC7E7CB) : const Color(0xFFF2DCBE),
+              ),
+            ),
+            child: Text(
+              badgeText,
+              style: GoogleFonts.inter(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: isPositive ? const Color(0xFF1E7E34) : const Color(0xFFA86718),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
-
-    final revFillPaint = Paint()
-      ..shader = revGradient.createShader(
-        Rect.fromLTWH(0, 0, size.width, size.height),
-      )
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(revFillPath, revFillPaint);
-
-    final cogsFillPath = Path.from(cogsPath)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-
-    final cogsGradient = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        const Color(0xFFC89748).withOpacity(0.15),
-        const Color(0xFFC89748).withOpacity(0.01),
-      ],
-    );
-
-    final cogsFillPaint = Paint()
-      ..shader = cogsGradient.createShader(
-        Rect.fromLTWH(0, 0, size.width, size.height),
-      )
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(cogsFillPath, cogsFillPaint);
-
-    // 3. Draw Strokes
-    final revStrokePaint = Paint()
-      ..color = const Color(0xFF3B82F6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(revPath, revStrokePaint);
-
-    final cogsStrokePaint = Paint()
-      ..color = const Color(0xFFC89748)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(cogsPath, cogsStrokePaint);
   }
 
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  // ===========================================================================
+  // 4. PRODUCT PROFITABILITY TABLE
+  // ===========================================================================
+  Widget _buildProductProfitabilityTableCard() {
+    final breakdown = _model!.productBreakdown;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEADBCA), width: 1.0),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF2A231A).withOpacity(0.02),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Product Profitability Breakdown',
+            style: GoogleFonts.inter(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF181512),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Calculated from settled sales lines and recorded variant unit cost prices.',
+            style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF6B6358)),
+          ),
+          const SizedBox(height: 16),
+
+          if (breakdown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Text(
+                  'No products sold in this period.',
+                  style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF8C8377)),
+                ),
+              ),
+            )
+          else
+            Table(
+              columnWidths: const {
+                0: FlexColumnWidth(4),
+                1: FlexColumnWidth(2),
+                2: FlexColumnWidth(2),
+                3: FlexColumnWidth(2),
+                4: FlexColumnWidth(2),
+                5: FlexColumnWidth(2),
+              },
+              children: [
+                TableRow(
+                  decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: Color(0xFFEADBCA))),
+                  ),
+                  children: [
+                    _th('Product Name'),
+                    _th('Category'),
+                    _th('Units Sold'),
+                    _th('Net Revenue'),
+                    _th('COGS'),
+                    _th('Margin %'),
+                  ],
+                ),
+                ...breakdown.map((item) {
+                  final revenueText = item.isAvailable
+                      ? '₹${MoneyParser.formatMinorToRupees(item.revenueMinor)}'
+                      : 'Unavailable';
+                  final costText = !item.isAvailable
+                      ? 'Unavailable'
+                      : (item.costMinor != null
+                          ? '₹${MoneyParser.formatMinorToRupees(item.costMinor!)}'
+                          : 'Unset');
+                  final marginText = !item.isAvailable
+                      ? 'Unavailable'
+                      : (item.marginPercentage != null
+                          ? '${item.marginPercentage!.toStringAsFixed(1)}%'
+                          : 'N/A');
+
+                  return TableRow(
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: Color(0xFFF7EFE6))),
+                    ),
+                    children: [
+                      _td(item.name, isBold: true),
+                      _td(item.category),
+                      _td('${item.unitsSold} pcs'),
+                      _td(revenueText),
+                      _td(costText),
+                      _td(marginText, isBold: item.isAvailable && item.marginPercentage != null),
+                    ],
+                  );
+                }),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _th(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        text,
+        style: GoogleFonts.inter(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF8C8377),
+        ),
+      ),
+    );
+  }
+
+  Widget _td(String text, {bool isBold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Text(
+        text,
+        style: GoogleFonts.inter(
+          fontSize: 12.5,
+          fontWeight: isBold ? FontWeight.w600 : FontWeight.w400,
+          color: const Color(0xFF181512),
+        ),
+      ),
+    );
+  }
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:threadstock/core/responsive/responsive_values.dart';
+import 'package:threadstock/core/theme/threadstock_typography.dart';
 
 class ThreadStockTheme {
   static const Color ivory = Color(0xFFF6F1EA);
@@ -8,6 +10,13 @@ class ThreadStockTheme {
   static const Color graphite = Color(0xFF1F1D1A);
   static const Color graphiteSoft = Color(0xFF2D2925);
   static const Color cocoa = Color(0xFF6B4D2D);
+
+  static const _buttonStyle = ButtonStyle(
+    visualDensity: VisualDensity.standard,
+    minimumSize: WidgetStatePropertyAll(
+      Size(64, ThreadStockLayout.buttonHeight),
+    ),
+  );
 
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(
@@ -23,8 +32,16 @@ class ThreadStockTheme {
 
     return ThemeData(
       useMaterial3: true,
+      elevatedButtonTheme: const ElevatedButtonThemeData(style: _buttonStyle),
+      filledButtonTheme: const FilledButtonThemeData(style: _buttonStyle),
+      outlinedButtonTheme: const OutlinedButtonThemeData(style: _buttonStyle),
+      textButtonTheme: const TextButtonThemeData(style: _buttonStyle),
       colorScheme: scheme,
       scaffoldBackgroundColor: ivory,
+      hoverColor: const Color(0xFFC7A76B).withValues(alpha: 0.05),
+      highlightColor: const Color(0xFFC7A76B).withValues(alpha: 0.08),
+      splashColor: const Color(0xFFC7A76B).withValues(alpha: 0.10),
+      focusColor: const Color(0xFFC7A76B).withValues(alpha: 0.06),
       appBarTheme: const AppBarTheme(
         backgroundColor: ivory,
         foregroundColor: graphite,
@@ -34,7 +51,7 @@ class ThreadStockTheme {
         color: Colors.white,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(ThreadStockLayout.cardRadius),
           side: const BorderSide(color: Color(0xFFE7DFC7), width: 1),
         ),
       ),
@@ -45,28 +62,49 @@ class ThreadStockTheme {
           TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: graphite),
         ),
       ),
-      textTheme: baseText.copyWith(
-        headlineLarge: GoogleFonts.cormorantGaramond(
+      dropdownMenuTheme: DropdownMenuThemeData(
+        textStyle: GoogleFonts.inter(
           color: graphite,
-          fontSize: 32,
-          fontWeight: FontWeight.w500,
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
+        ),
+      ),
+      textTheme: baseText.copyWith(
+        displayLarge: GoogleFonts.cormorantGaramond(
+          color: graphite,
+          fontSize: 42,
+          fontWeight: FontWeight.w600,
           letterSpacing: -0.4,
         ),
-        headlineMedium: GoogleFonts.cormorantGaramond(
+        displayMedium: GoogleFonts.cormorantGaramond(
           color: graphite,
-          fontSize: 32,
+          fontSize: 34,
           fontWeight: FontWeight.w500,
           letterSpacing: -0.3,
         ),
-        titleLarge: GoogleFonts.cormorantGaramond(
+        headlineLarge: GoogleFonts.inter(
           color: graphite,
-          fontSize: 23,
-          fontWeight: FontWeight.w500,
+          fontSize: 30,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.4,
+          height: 1.15,
         ),
-        titleMedium: GoogleFonts.cormorantGaramond(
+        headlineMedium: GoogleFonts.inter(
           color: graphite,
-          fontSize: 21,
-          fontWeight: FontWeight.w500,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.2,
+        ),
+        titleLarge: GoogleFonts.inter(
+          color: graphite,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.1,
+        ),
+        titleMedium: GoogleFonts.inter(
+          color: graphite,
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
         ),
         titleSmall: GoogleFonts.inter(
           color: graphite,
@@ -104,6 +142,7 @@ class ThreadStockTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
+      extensions: [ThreadStockTextStyles.fromBrightness(Brightness.light)],
     );
   }
 
@@ -121,8 +160,16 @@ class ThreadStockTheme {
 
     return ThemeData(
       useMaterial3: true,
+      elevatedButtonTheme: const ElevatedButtonThemeData(style: _buttonStyle),
+      filledButtonTheme: const FilledButtonThemeData(style: _buttonStyle),
+      outlinedButtonTheme: const OutlinedButtonThemeData(style: _buttonStyle),
+      textButtonTheme: const TextButtonThemeData(style: _buttonStyle),
       colorScheme: scheme,
       scaffoldBackgroundColor: const Color(0xFF12100E),
+      hoverColor: const Color(0xFFC7A76B).withValues(alpha: 0.08),
+      highlightColor: const Color(0xFFC7A76B).withValues(alpha: 0.12),
+      splashColor: const Color(0xFFC7A76B).withValues(alpha: 0.14),
+      focusColor: const Color(0xFFC7A76B).withValues(alpha: 0.10),
       appBarTheme: const AppBarTheme(
         backgroundColor: Color(0xFF12100E),
         foregroundColor: Color(0xFFF5F0EA),
@@ -132,7 +179,7 @@ class ThreadStockTheme {
         color: const Color(0xFF1B1916),
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(ThreadStockLayout.cardRadius),
           side: const BorderSide(color: Color(0xFF3A352F), width: 1),
         ),
       ),
@@ -147,28 +194,49 @@ class ThreadStockTheme {
           ),
         ),
       ),
-      textTheme: baseText.copyWith(
-        headlineLarge: GoogleFonts.cormorantGaramond(
+      dropdownMenuTheme: DropdownMenuThemeData(
+        textStyle: GoogleFonts.inter(
           color: const Color(0xFFF5F0EA),
-          fontSize: 32,
-          fontWeight: FontWeight.w500,
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
+        ),
+      ),
+      textTheme: baseText.copyWith(
+        displayLarge: GoogleFonts.cormorantGaramond(
+          color: const Color(0xFFF5F0EA),
+          fontSize: 42,
+          fontWeight: FontWeight.w600,
           letterSpacing: -0.4,
         ),
-        headlineMedium: GoogleFonts.cormorantGaramond(
+        displayMedium: GoogleFonts.cormorantGaramond(
           color: const Color(0xFFF5F0EA),
-          fontSize: 32,
+          fontSize: 34,
           fontWeight: FontWeight.w500,
           letterSpacing: -0.3,
         ),
-        titleLarge: GoogleFonts.cormorantGaramond(
+        headlineLarge: GoogleFonts.inter(
           color: const Color(0xFFF5F0EA),
-          fontSize: 23,
-          fontWeight: FontWeight.w500,
+          fontSize: 30,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.4,
+          height: 1.15,
         ),
-        titleMedium: GoogleFonts.cormorantGaramond(
+        headlineMedium: GoogleFonts.inter(
           color: const Color(0xFFF5F0EA),
-          fontSize: 21,
-          fontWeight: FontWeight.w500,
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.2,
+        ),
+        titleLarge: GoogleFonts.inter(
+          color: const Color(0xFFF5F0EA),
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.1,
+        ),
+        titleMedium: GoogleFonts.inter(
+          color: const Color(0xFFF5F0EA),
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
         ),
         titleSmall: GoogleFonts.inter(
           color: const Color(0xFFF5F0EA),
@@ -206,6 +274,7 @@ class ThreadStockTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
+      extensions: [ThreadStockTextStyles.fromBrightness(Brightness.dark)],
     );
   }
 
@@ -213,10 +282,12 @@ class ThreadStockTheme {
   // CANONICAL TYPOGRAPHY SPECIFICATION HELPERS
   // ==========================================
 
-  /// Overview top title: Cormorant Garamond 500, 32 px
-  static TextStyle pageTitle([Color? color]) => GoogleFonts.cormorantGaramond(
-    fontSize: 32,
-    fontWeight: FontWeight.w500,
+  /// Overview and operational page title: Inter Bold, 30 px, letterSpacing -0.4
+  static TextStyle pageTitle([Color? color]) => GoogleFonts.inter(
+    fontSize: 30,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.4,
+    height: 1.15,
     color: color ?? graphite,
   );
 
@@ -275,17 +346,19 @@ class ThreadStockTheme {
     color: color ?? const Color(0xFF635D54),
   );
 
-  /// KPI values: Cormorant Garamond Bold, 36 px
-  static TextStyle kpiValue([Color? color]) => GoogleFonts.cormorantGaramond(
-    fontSize: 36,
+  /// KPI values: Inter Bold, 28 px
+  static TextStyle kpiValue([Color? color]) => GoogleFonts.inter(
+    fontSize: 28,
     fontWeight: FontWeight.w700,
+    letterSpacing: -0.5,
     color: color ?? const Color(0xFF161412),
   );
 
-  /// Card headings — “Needs Attention”: Cormorant Garamond 500, 22–24 px
-  static TextStyle cardHeading([Color? color]) => GoogleFonts.cormorantGaramond(
-    fontSize: 23,
-    fontWeight: FontWeight.w500,
+  /// Card headings: Inter 600, 16 px
+  static TextStyle cardHeading([Color? color]) => GoogleFonts.inter(
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.1,
     color: color ?? const Color(0xFF181513),
   );
 
@@ -310,10 +383,11 @@ class ThreadStockTheme {
     color: color ?? graphite,
   );
 
-  /// Chart title: Cormorant Garamond 500, 20–22 px
-  static TextStyle chartTitle([Color? color]) => GoogleFonts.cormorantGaramond(
-    fontSize: 21,
-    fontWeight: FontWeight.w500,
+  /// Chart title: Inter 600, 15.5 px
+  static TextStyle chartTitle([Color? color]) => GoogleFonts.inter(
+    fontSize: 15.5,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.1,
     color: color ?? const Color(0xFF181513),
   );
 
@@ -351,6 +425,27 @@ class ThreadStockTheme {
     fontSize: 12,
     fontWeight: FontWeight.w400,
     color: color ?? const Color(0xFF7E766B),
+  );
+
+  /// Standard Form Label: Inter 500, 13 px
+  static TextStyle formLabel([Color? color]) => GoogleFonts.inter(
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    color: color ?? const Color(0xFF374151),
+  );
+
+  /// Standard Form Input / Dropdown / Value: Inter 400, 13.5–14 px
+  static TextStyle formText([Color? color]) => GoogleFonts.inter(
+    fontSize: 13.5,
+    fontWeight: FontWeight.w400,
+    color: color ?? const Color(0xFF1E1C1A),
+  );
+
+  /// Standard Form Hint / Placeholder: Inter 400, 13–13.5 px
+  static TextStyle formHint([Color? color]) => GoogleFonts.inter(
+    fontSize: 13.5,
+    fontWeight: FontWeight.w400,
+    color: color ?? const Color(0xFF9CA3AF),
   );
 
   /// Primary button luxury gradient: dark charcoal → warm brown

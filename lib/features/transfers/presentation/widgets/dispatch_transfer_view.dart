@@ -1,6 +1,12 @@
-// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/widgets/threadstock_hover_row.dart';
+import '../../data/transfers_repository.dart';
+import '../../data/pending_transfer_operation_store.dart';
+
+import '../../../../core/auth/authorization_service.dart';
+import '../../../../core/auth/auth_service.dart';
+import '../../../../core/business/current_business_service.dart';
 
 class DispatchItemData {
   DispatchItemData({
@@ -27,19 +33,21 @@ class DispatchItemData {
 class DispatchTransferView extends StatefulWidget {
   const DispatchTransferView({
     super.key,
-    this.transferId = 'TR-1042',
-    this.sourceName = 'Main Warehouse',
-    this.sourceDetails = 'Zone A • Main Facility',
-    this.destName = 'Retail Outlet',
-    this.destDetails = 'Store Location',
-    this.initialCarrier = 'Delhi Cargo Express',
-    this.initialTrackingNumber = 'DCE-904128-IND',
+    this.transferId = '',
+    this.sourceName = '',
+    this.sourceDetails = '',
+    this.destName = '',
+    this.destDetails = '',
+    this.initialCarrier = '',
+    this.initialTrackingNumber = '',
+    this.repository,
     this.onMarkAsDispatched,
     this.onPrintDocument,
     this.onSaveDraft,
     this.onNavigateBack,
   });
 
+  final TransfersRepository? repository;
   final String transferId;
   final String sourceName;
   final String sourceDetails;
@@ -57,6 +65,312 @@ class DispatchTransferView extends StatefulWidget {
 }
 
 class _DispatchTransferViewState extends State<DispatchTransferView> {
+  TransfersRepository get _repo =>
+      widget.repository ?? TransfersRepository.instance;
+  bool get _canDispatch =>
+      AuthorizationService.instance.can('transfers.manage') &&
+      _unresolvedOp == null &&
+      !_hasForeignLock;
+  bool _isDispatching = false;
+
+  PendingTransferOperation? _unresolvedOp;
+  bool _hasForeignLock = false;
+  bool _isReconciling = false;
+  String? _reconciliationMessage;
+
+  void _checkUnresolvedOperation() {
+    final bizId = CurrentBusinessService.instance.currentBusinessId ?? '';
+    final uid = AuthService.instance.currentUser?.id ?? _repo.currentUserId ?? '';
+    final tid = widget.transferId.trim();
+    if (bizId.isNotEmpty && uid.isNotEmpty && tid.isNotEmpty) {
+      _unresolvedOp = PendingTransferOperationStore.instance.getUnresolvedForTransfer(
+        transferId: tid,
+        businessId: bizId,
+        userId: uid,
+      );
+      _hasForeignLock = PendingTransferOperationStore.instance.hasForeignUnresolvedLock(
+        transferId: tid,
+        businessId: bizId,
+        userId: uid,
+      );
+    } else {
+      _unresolvedOp = null;
+      _hasForeignLock = false;
+    }
+  }
+
+  Future<void> _reconcileUnresolvedOperation() async {
+    final op = _unresolvedOp;
+    if (op == null) return;
+
+    final bizId = CurrentBusinessService.instance.currentBusinessId ?? '';
+    final uid = AuthService.instance.currentUser?.id ?? _repo.currentUserId ?? '';
+    final targetId = widget.transferId.trim();
+    if (bizId.isEmpty || uid.isEmpty || targetId.isEmpty) return;
+
+    final startBizId = bizId;
+    final startUserId = uid;
+    final startLocGen = CurrentBusinessService.instance.locationGeneration;
+    final startContextGen = _contextGeneration;
+
+    setState(() {
+      _isReconciling = true;
+      _reconciliationMessage = null;
+    });
+
+    try {
+      final details = await _repo.getTransferDetails(
+        transferId: targetId,
+        businessId: bizId,
+      );
+
+      if (!mounted) return;
+      if (CurrentBusinessService.instance.currentBusinessId != startBizId ||
+          (AuthService.instance.currentUser?.id ?? _repo.currentUserId) != startUserId ||
+          CurrentBusinessService.instance.locationGeneration != startLocGen ||
+          _contextGeneration != startContextGen ||
+          widget.transferId.trim() != targetId) {
+        return;
+      }
+
+      if (details == null) {
+        setState(() {
+          _isReconciling = false;
+          _reconciliationMessage =
+              'Reconciliation check: Transfer record not found or inaccessible.';
+        });
+        return;
+      }
+
+      final serverStatus = details['status']?.toString().toLowerCase() ?? '';
+      if (serverStatus == 'in_transit' ||
+          serverStatus == 'received' ||
+          serverStatus == 'completed') {
+        if (!mounted ||
+            CurrentBusinessService.instance.currentBusinessId != startBizId ||
+            (AuthService.instance.currentUser?.id ?? _repo.currentUserId) != startUserId ||
+            CurrentBusinessService.instance.locationGeneration != startLocGen ||
+            _contextGeneration != startContextGen ||
+            widget.transferId.trim() != targetId) {
+          return;
+        }
+
+        await PendingTransferOperationStore.instance.markConfirmed(
+          op.operationId,
+        );
+
+        if (!mounted ||
+            CurrentBusinessService.instance.currentBusinessId != startBizId ||
+            (AuthService.instance.currentUser?.id ?? _repo.currentUserId) != startUserId ||
+            CurrentBusinessService.instance.locationGeneration != startLocGen ||
+            _contextGeneration != startContextGen ||
+            widget.transferId.trim() != targetId) {
+          return;
+        }
+
+        setState(() {
+          _isReconciling = false;
+          _unresolvedOp = null;
+          _reconciliationMessage = null;
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Operation ${op.operationId.substring(0, 8)}... reconciled successfully. Transfer is in transit.',
+              ),
+              backgroundColor: const Color(0xFF16A34A),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } else {
+        if (!mounted ||
+            CurrentBusinessService.instance.currentBusinessId != startBizId ||
+            (AuthService.instance.currentUser?.id ?? _repo.currentUserId) != startUserId ||
+            CurrentBusinessService.instance.locationGeneration != startLocGen ||
+            _contextGeneration != startContextGen ||
+            widget.transferId.trim() != targetId) {
+          return;
+        }
+        setState(() {
+          _isReconciling = false;
+          _reconciliationMessage =
+              'Authoritative read shows transfer is still in $serverStatus status. Uncertainty retained. You may re-check outcome or consult server logs.';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isReconciling = false;
+        _reconciliationMessage =
+            'Reconciliation query failed: ${e.toString().replaceAll('Exception: ', '')}. Retaining uncertainty.';
+      });
+    }
+  }
+
+  Widget _buildUnresolvedBanner() {
+    if (_hasForeignLock && _unresolvedOp == null) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFF59E0B)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.lock_outline_rounded,
+              color: Color(0xFFB45309),
+              size: 22,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Resource Locked by Concurrent Session',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF92400E),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Transfer ${widget.transferId} is currently locked by an unresolved operation from another user session. Mutations are locked until reconciled.',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF78350F),
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final op = _unresolvedOp;
+    if (op == null) return const SizedBox.shrink();
+
+    final isInterrupted = op.status == 'in_flight';
+    final statusLabel =
+        isInterrupted ? 'In-Flight / Interrupted' : 'Outcome Uncertain';
+    final opShort = op.operationId.length >= 8
+        ? op.operationId.substring(0, 8)
+        : op.operationId;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF3C7),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFF59E0B)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFB45309),
+                size: 22,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Unresolved Dispatch Operation ($statusLabel)',
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF92400E),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'A pending dispatch ($opShort...) was sent but completion could not be confirmed. Mutations are locked to prevent duplicate stock deductions. Click "Check Outcome" to reconcile with server state.',
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        color: const Color(0xFF78350F),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton.icon(
+                onPressed: _isReconciling ? null : _reconcileUnresolvedOperation,
+                icon: _isReconciling
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.sync_rounded, size: 16),
+                label: const Text('Check Outcome'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFB45309),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  textStyle: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_reconciliationMessage != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Text(
+                _reconciliationMessage!,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF92400E),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _handleDispatch() {
+    if (!_canDispatch || _isDispatching) return;
+    _showMarkDispatchedConfirmation();
+  }
+
   bool _selectAll = false;
   late String _selectedCarrier;
   late final TextEditingController _trackingController;
@@ -71,23 +385,49 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
     'FedEx Ground',
   ];
 
+  int _contextGeneration = 0;
+
   @override
   void initState() {
     super.initState();
-    _selectedCarrier = widget.initialCarrier;
+    _selectedCarrier = widget.initialCarrier.isNotEmpty &&
+        _carrierOptions.contains(widget.initialCarrier)
+    ? widget.initialCarrier
+    : _carrierOptions.first;
     _trackingController = TextEditingController(
       text: widget.initialTrackingNumber,
     );
     _notesController = TextEditingController();
 
     _items = [];
+    CurrentBusinessService.instance.addListener(_handleBusinessServiceChange);
+    _checkUnresolvedOperation();
+  }
+
+  @override
+  void didUpdateWidget(DispatchTransferView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.transferId != widget.transferId) {
+      _contextGeneration++;
+      _checkUnresolvedOperation();
+    }
   }
 
   @override
   void dispose() {
+    CurrentBusinessService.instance.removeListener(_handleBusinessServiceChange);
     _trackingController.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  void _handleBusinessServiceChange() {
+    if (mounted) {
+      setState(() {
+        _contextGeneration++;
+        _checkUnresolvedOperation();
+      });
+    }
   }
 
   int get _totalPicked => _items.fold<int>(0, (sum, i) => sum + i.pickedQty);
@@ -216,6 +556,11 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
   }
 
   void _showMarkDispatchedConfirmation() {
+    final capturedBizId = CurrentBusinessService.instance.currentBusinessId;
+    final capturedLocationGen = CurrentBusinessService.instance.locationGeneration;
+    final capturedTransferId = widget.transferId;
+    final capturedContextGen = _contextGeneration;
+
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -302,17 +647,150 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
             ),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
+              if (!_canDispatch || _isDispatching) return;
+
+              // Immediately acquire busy lock before first await to prevent concurrent activation
+              setState(() => _isDispatching = true);
+
+              final currentBizId = CurrentBusinessService.instance.currentBusinessId;
+              final currentUserId = AuthService.instance.currentUser?.id ?? _repo.currentUserId;
+              final currentLocationGen = CurrentBusinessService.instance.locationGeneration;
+              final isContextValid = currentBizId == capturedBizId &&
+                  currentLocationGen == capturedLocationGen &&
+                  _contextGeneration == capturedContextGen &&
+                  widget.transferId == capturedTransferId &&
+                  _canDispatch &&
+                  currentBizId != null &&
+                  currentBizId.isNotEmpty &&
+                  currentUserId != null &&
+                  currentUserId.isNotEmpty;
+
+              if (!isContextValid) {
+                Navigator.of(ctx).pop();
+                if (mounted) {
+                  setState(() => _isDispatching = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Action cancelled: business context, transfer, or permissions changed while confirmation was open.',
+                      ),
+                      backgroundColor: Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
               Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Transfer ${widget.transferId} dispatched successfully.',
+
+              final opId = PendingTransferOperationStore.generateOperationId();
+              try {
+                await PendingTransferOperationStore.instance.recordInFlight(
+                  operationId: opId,
+                  businessId: currentBizId,
+                  userId: currentUserId,
+                  transferId: widget.transferId,
+                  operationType: 'ship',
+                  payload: {
+                    'carrier': _selectedCarrier,
+                    'tracking': _trackingController.text.trim(),
+                    'picked_units': _totalPicked,
+                  },
+                  baseline: {
+                    'status': 'draft',
+                  },
+                );
+              } catch (e) {
+                // FAIL CLOSED: Zero dispatch calls if persistence fails
+                if (mounted) {
+                  setState(() => _isDispatching = false);
+                  ScaffoldMessenger.of(context).clearSnackBars();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Cannot dispatch transfer: Failed to persist durable operation safely ($e).'),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+                return;
+              }
+
+              // Recheck context and permissions after journal await before calling RPC dispatch
+              final postBizId = CurrentBusinessService.instance.currentBusinessId;
+              final postUserId = AuthService.instance.currentUser?.id ?? _repo.currentUserId;
+              final postLocGen = CurrentBusinessService.instance.locationGeneration;
+              if (postBizId != currentBizId ||
+                  postUserId != currentUserId ||
+                  postLocGen != currentLocationGen ||
+                  _contextGeneration != capturedContextGen ||
+                  widget.transferId != capturedTransferId ||
+                  !_canDispatch) {
+                if (mounted) setState(() => _isDispatching = false);
+                return;
+              }
+
+              try {
+                await _repo.shipTransfer(widget.transferId);
+                await PendingTransferOperationStore.instance.markConfirmed(opId);
+                _checkUnresolvedOperation();
+
+                if (!mounted) return;
+                if (CurrentBusinessService.instance.currentBusinessId != capturedBizId ||
+                    CurrentBusinessService.instance.locationGeneration != capturedLocationGen ||
+                    _contextGeneration != capturedContextGen ||
+                    widget.transferId != capturedTransferId) {
+                  return;
+                }
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Transfer ${widget.transferId} dispatched successfully.',
+                    ),
+                    backgroundColor: const Color(0xFF181513),
+                    behavior: SnackBarBehavior.floating,
                   ),
-                  backgroundColor: const Color(0xFF181513),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
+                );
+                widget.onMarkAsDispatched?.call();
+              } catch (e) {
+                final isRejection = PendingTransferOperationStore.isRecognizedDatabaseRejection(e);
+                if (isRejection) {
+                  await PendingTransferOperationStore.instance.markDefinitelyRejected(
+                    opId,
+                    errorDetails: e.toString(),
+                  );
+                } else {
+                  await PendingTransferOperationStore.instance.markOutcomeUncertain(
+                    opId,
+                    errorDetails: e.toString(),
+                  );
+                }
+                _checkUnresolvedOperation();
+
+                if (mounted &&
+                    CurrentBusinessService.instance.currentBusinessId == capturedBizId &&
+                    _contextGeneration == capturedContextGen) {
+                  final errNotice = isRejection
+                      ? 'Dispatch rejected: ${e.toString().replaceAll('Exception: ', '')}'
+                      : 'Dispatch outcome uncertain due to network/communication issue. The server may have processed the request. Click "Check Outcome" to reconcile safely.';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(errNotice),
+                      backgroundColor: const Color(0xFFDC2626),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              } finally {
+                if (mounted) {
+                  setState(() {
+                    _isDispatching = false;
+                    _checkUnresolvedOperation();
+                  });
+                }
+              }
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF181513),
@@ -332,83 +810,89 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 1080;
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_unresolvedOp != null || _hasForeignLock) _buildUnresolvedBanner(),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 1080;
 
-          if (isWide) {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Left Column (~68% width)
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildHeader(),
-                      const SizedBox(height: 18),
-                      _buildRouteInformationCard(),
-                      const SizedBox(height: 24),
-                      _buildItemsToDispatchSection(),
-                      const SizedBox(height: 24),
-                      _buildShippingCarrierCard(),
-                      const SizedBox(height: 20),
-                      _buildDispatchNotesCard(),
-                      const SizedBox(height: 32),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 24),
+              if (isWide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Left Column (~68% width)
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildHeader(),
+                          const SizedBox(height: 18),
+                          _buildRouteInformationCard(),
+                          const SizedBox(height: 24),
+                          _buildItemsToDispatchSection(),
+                          const SizedBox(height: 24),
+                          _buildShippingCarrierCard(),
+                          const SizedBox(height: 20),
+                          _buildDispatchNotesCard(),
+                          const SizedBox(height: 32),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 24),
 
-                // Right Column (~32% width)
-                SizedBox(
-                  width: 350,
-                  child: Column(
-                    children: [
-                      _buildDispatchSummaryCard(),
-                      const SizedBox(height: 16),
-                      if (_totalDiscrepancy > 0) ...[
-                        _buildDiscrepancyCard(),
-                        const SizedBox(height: 16),
-                      ],
-                      _buildActionButtons(),
-                      const SizedBox(height: 16),
-                      _buildSuccessInfoCard(),
-                      const SizedBox(height: 32),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          }
+                    // Right Column (~32% width)
+                    SizedBox(
+                      width: 350,
+                      child: Column(
+                        children: [
+                          _buildDispatchSummaryCard(),
+                          const SizedBox(height: 16),
+                          if (_totalDiscrepancy > 0) ...[
+                            _buildDiscrepancyCard(),
+                            const SizedBox(height: 16),
+                          ],
+                          _buildActionButtons(),
+                          const SizedBox(height: 16),
+                          _buildSuccessInfoCard(),
+                          const SizedBox(height: 32),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }
 
-          // Stacked Layout for compact screens
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 18),
-              _buildRouteInformationCard(),
-              const SizedBox(height: 24),
-              _buildItemsToDispatchSection(),
-              const SizedBox(height: 24),
-              _buildShippingCarrierCard(),
-              const SizedBox(height: 20),
-              _buildDispatchNotesCard(),
-              const SizedBox(height: 24),
-              _buildDispatchSummaryCard(),
-              const SizedBox(height: 16),
-              if (_totalDiscrepancy > 0) ...[
-                _buildDiscrepancyCard(),
-                const SizedBox(height: 16),
-              ],
-              _buildActionButtons(),
-              const SizedBox(height: 16),
-              _buildSuccessInfoCard(),
-              const SizedBox(height: 32),
-            ],
-          );
-        },
+              // Stacked Layout for compact screens
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeader(),
+                  const SizedBox(height: 18),
+                  _buildRouteInformationCard(),
+                  const SizedBox(height: 24),
+                  _buildItemsToDispatchSection(),
+                  const SizedBox(height: 24),
+                  _buildShippingCarrierCard(),
+                  const SizedBox(height: 20),
+                  _buildDispatchNotesCard(),
+                  const SizedBox(height: 24),
+                  _buildDispatchSummaryCard(),
+                  const SizedBox(height: 16),
+                  if (_totalDiscrepancy > 0) ...[
+                    _buildDiscrepancyCard(),
+                    const SizedBox(height: 16),
+                  ],
+                  _buildActionButtons(),
+                  const SizedBox(height: 16),
+                  _buildSuccessInfoCard(),
+                  const SizedBox(height: 32),
+                ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -419,6 +903,14 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (widget.onNavigateBack != null) ...[
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: widget.onNavigateBack,
+          ),
+          const SizedBox(width: 8),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -498,7 +990,7 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
             border: Border.all(color: const Color(0xFFE2E8F0)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.015),
+                color: Colors.black.withValues(alpha: 0.015),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),
@@ -568,7 +1060,7 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
                 child: Icon(
                   Icons.arrow_forward_rounded,
                   size: 22,
-                  color: const Color(0xFF64748B).withOpacity(0.8),
+                  color: const Color(0xFF64748B).withValues(alpha: 0.8),
                 ),
               ),
 
@@ -694,7 +1186,7 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
             border: Border.all(color: const Color(0xFFE2E8F0)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.015),
+                color: Colors.black.withValues(alpha: 0.015),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),
@@ -829,18 +1321,17 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
                   final item = _items[index];
                   final isLast = index == _items.length - 1;
 
-                  return Container(
+                  return ThreadStockHoverRow(
+                    isSelected: item.isSelected,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 14,
                     ),
-                    decoration: BoxDecoration(
-                      border: isLast
-                          ? null
-                          : const Border(
-                              bottom: BorderSide(color: Color(0xFFF1F5F9)),
-                            ),
-                    ),
+                    border: isLast
+                        ? null
+                        : const Border(
+                            bottom: BorderSide(color: Color(0xFFF1F5F9)),
+                          ),
                     child: Row(
                       children: [
                         SizedBox(
@@ -1229,7 +1720,7 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
         border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.015),
+            color: Colors.black.withValues(alpha: 0.015),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -1291,20 +1782,30 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            fontWeight: FontWeight.w400,
-            color: const Color(0xFF64748B),
+        Flexible(
+          flex: 2,
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+              color: const Color(0xFF64748B),
+            ),
           ),
         ),
-        Text(
-          value,
-          style: GoogleFonts.inter(
-            fontSize: 13.5,
-            fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-            color: isRed ? const Color(0xFFDC2626) : const Color(0xFF181513),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 3,
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            style: GoogleFonts.inter(
+              fontSize: 13.5,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+              color: isRed ? const Color(0xFFDC2626) : const Color(0xFF181513),
+            ),
           ),
         ),
       ],
@@ -1394,30 +1895,40 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
           height: 42,
           child: ElevatedButton(
             onPressed:
-                widget.onMarkAsDispatched ?? _showMarkDispatchedConfirmation,
+                (_canDispatch && !_isDispatching) ? _handleDispatch : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF181513),
               foregroundColor: Colors.white,
+              disabledBackgroundColor: const Color(0xFF94A3B8),
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
               ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.send_rounded, size: 16, color: Colors.white),
-                const SizedBox(width: 8),
-                Text(
-                  'Mark as Dispatched',
-                  style: GoogleFonts.inter(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
+            child: _isDispatching
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.send_rounded, size: 16, color: Colors.white),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Mark as Dispatched',
+                        style: GoogleFonts.inter(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
         const SizedBox(height: 10),
@@ -1457,12 +1968,16 @@ class _DispatchTransferViewState extends State<DispatchTransferView> {
                   color: Color(0xFF181513),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'Print Transfer Document',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF181513),
+                Flexible(
+                  child: Text(
+                    'Print Transfer Document',
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF181513),
+                    ),
                   ),
                 ),
               ],

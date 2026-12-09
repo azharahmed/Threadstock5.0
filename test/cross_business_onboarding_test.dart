@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -41,7 +41,9 @@ void main() {
 
   setUp(() async {
     AppRouter.setAuthOverrideForTesting(true);
-    await AppPreferencesService.instance.setCurrentBusinessId(businessLaunchGridId);
+    await AppPreferencesService.instance.setCurrentBusinessId(
+      businessLaunchGridId,
+    );
   });
 
   tearDown(() {
@@ -50,84 +52,91 @@ void main() {
   });
 
   group('Cross-Business Onboarding Restoration Tests', () {
-    test('1. Completed business (LaunchGrid) routes to overview and never opens Step 4', () {
-      final launchGridProgress = const OnboardingProgress(
-        businessId: businessLaunchGridId,
-        businessName: 'LaunchGrid',
-        isBusinessCompleted: true,
-        isLocationCompleted: true,
-        isCommerceCompleted: true,
-        isInventoryCompleted: true,
-        isTeamCompleted: true,
-        isOnboardingCompleted: true,
-        inventoryStartMethod: 'manual',
-      );
+    test(
+      '1. Completed business (LaunchGrid) routes to overview and never opens Step 4',
+      () {
+        final launchGridProgress = const OnboardingProgress(
+          businessId: businessLaunchGridId,
+          businessName: 'LaunchGrid',
+          isBusinessCompleted: true,
+          isLocationCompleted: true,
+          isCommerceCompleted: true,
+          isInventoryCompleted: true,
+          isTeamCompleted: true,
+          isOnboardingCompleted: true,
+          inventoryStartMethod: 'manual',
+        );
 
-      final repo = _FakeOnboardingRepository(launchGridProgress);
-      AppRouter.setRepositoryForTesting(repo);
+        final repo = _FakeOnboardingRepository(launchGridProgress);
+        AppRouter.setRepositoryForTesting(repo);
 
-      final route = AppRouter.onGenerateRoute(
-        const RouteSettings(name: AppRoutes.overview),
-      );
+        final route = AppRouter.onGenerateRoute(
+          const RouteSettings(name: AppRoutes.overview),
+        );
 
-      expect(route, isA<MaterialPageRoute>());
-      expect(route.settings.name, AppRoutes.overview);
-    });
+        expect(route, isA<MaterialPageRoute>());
+        expect(route.settings.name, AppRoutes.overview);
+      },
+    );
 
-    test('2. Stale cache belonging to Business B is rejected when Business A is active', () {
-      final otherBusinessProgress = const OnboardingProgress(
-        businessId: businessOtherId,
-        businessName: 'Other Incomplete Biz',
-        isBusinessCompleted: true,
-        isLocationCompleted: true,
-        isCommerceCompleted: true,
-        isInventoryCompleted: false,
-        isTeamCompleted: false,
-        isOnboardingCompleted: false,
-      );
+    test(
+      '2. Stale cache belonging to Business B is rejected when Business A is active',
+      () {
+        final otherBusinessProgress = const OnboardingProgress(
+          businessId: businessOtherId,
+          businessName: 'Other Incomplete Biz',
+          isBusinessCompleted: true,
+          isLocationCompleted: true,
+          isCommerceCompleted: true,
+          isInventoryCompleted: false,
+          isTeamCompleted: false,
+          isOnboardingCompleted: false,
+        );
 
-      final repo = _FakeOnboardingRepository(otherBusinessProgress);
-      AppRouter.setRepositoryForTesting(repo);
+        final repo = _FakeOnboardingRepository(otherBusinessProgress);
+        AppRouter.setRepositoryForTesting(repo);
 
-      final route = AppRouter.onGenerateRoute(
-        const RouteSettings(name: AppRoutes.login),
-      );
+        final route = AppRouter.onGenerateRoute(
+          const RouteSettings(name: AppRoutes.login),
+        );
 
-      expect(route, isA<MaterialPageRoute>());
-    });
+        expect(route, isA<MaterialPageRoute>());
+      },
+    );
 
-    testWidgets('3. OnboardingPage with completed progress immediately redirects to overview', (tester) async {
-      final completedProgress = const OnboardingProgress(
-        businessId: businessLaunchGridId,
-        businessName: 'LaunchGrid',
-        isBusinessCompleted: true,
-        isLocationCompleted: true,
-        isCommerceCompleted: true,
-        isInventoryCompleted: true,
-        isTeamCompleted: true,
-        isOnboardingCompleted: true,
-      );
+    testWidgets(
+      '3. OnboardingPage with completed progress immediately redirects to overview',
+      (tester) async {
+        final completedProgress = const OnboardingProgress(
+          businessId: businessLaunchGridId,
+          businessName: 'LaunchGrid',
+          isBusinessCompleted: true,
+          isLocationCompleted: true,
+          isCommerceCompleted: true,
+          isInventoryCompleted: true,
+          isTeamCompleted: true,
+          isOnboardingCompleted: true,
+        );
 
-      final repo = _FakeOnboardingRepository(completedProgress);
+        final repo = _FakeOnboardingRepository(completedProgress);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          routes: {
-            AppRoutes.overview: (ctx) => const Scaffold(body: Text('OVERVIEW_DASHBOARD')),
-          },
-          home: OnboardingPage(
-            initialStep: 4,
-            repository: repo,
+        await tester.pumpWidget(
+          MaterialApp(
+            routes: {
+              AppRoutes.overview: (ctx) =>
+                  const Scaffold(body: Text('OVERVIEW_DASHBOARD')),
+            },
+            home: OnboardingPage(initialStep: 4, repository: repo),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      expect(find.text('OVERVIEW_DASHBOARD'), findsOneWidget);
-      expect(find.textContaining('STEP 4 OF 5'), findsNothing);
-      expect(find.textContaining('INVENTORY INGESTION'), findsNothing);
-    });
+        expect(find.text('OVERVIEW_DASHBOARD'), findsOneWidget);
+        expect(find.textContaining('STEP 4 OF 5'), findsNothing);
+        expect(find.textContaining('INVENTORY INGESTION'), findsNothing);
+      },
+    );
 
     test('4. Per-business cache files isolate progress on disk', () {
       final repo = OnboardingRepository();
@@ -135,7 +144,9 @@ void main() {
       repo.clearCacheForBusiness(businessLaunchGridId);
       repo.clearCacheForBusiness(businessOtherId);
 
-      final fileA = File('config/onboarding_progress_$businessLaunchGridId.json');
+      final fileA = File(
+        'config/onboarding_progress_$businessLaunchGridId.json',
+      );
       final fileB = File('config/onboarding_progress_$businessOtherId.json');
 
       expect(fileA.existsSync(), isFalse);

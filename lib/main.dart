@@ -1,16 +1,40 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'app/router/app_router.dart';
 import 'app/theme/app_theme.dart';
+import 'core/auth/auth_network_utils.dart';
 import 'core/business/app_bootstrap_service.dart';
 import 'core/config/app_environment.dart';
 import 'core/navigation/navigation_guard.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  NavigationGuard.initializeAuthRedirect();
+
+  FlutterError.onError = (FlutterErrorDetails details) {
+    if (AuthNetworkUtils.isNetworkError(details.exception)) {
+      debugPrint('[NetworkError] Caught FlutterError: ${details.exception}');
+      return;
+    }
+    FlutterError.presentError(details);
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    if (AuthNetworkUtils.isNetworkError(error)) {
+      debugPrint('[NetworkError] Caught platform async error: $error');
+      return true;
+    }
+    return false;
+  };
 
   try {
     await AppEnvironment.initializeSupabase();
+    if (AppEnvironment.isVerificationMode) {
+      debugPrint(
+        '[VerificationMode] ACTIVE: Read-only transfer guard engaged for local QA target (${AppEnvironment.supabaseUrl}).',
+      );
+    }
     final bootstrapResult = await AppBootstrapService.bootstrap();
     runApp(ThreadStockApp(initialRoute: bootstrapResult.initialRoute));
   } catch (error, stackTrace) {
@@ -41,6 +65,7 @@ class ThreadStockApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    NavigationGuard.initializeAuthRedirect();
     // The initialRoute from AppBootstrapService.bootstrap() is always
     // authoritative — it was determined by a fresh Supabase query scoped
     // to the resolved current business.
@@ -53,6 +78,7 @@ class ThreadStockApp extends StatelessWidget {
     final effectiveRoute = initialRoute ?? AppRoutes.login;
 
     return MaterialApp(
+      navigatorKey: NavigationGuard.navigatorKey,
       title: 'ThreadStock',
       debugShowCheckedModeBanner: false,
       theme: ThreadStockTheme.light(),

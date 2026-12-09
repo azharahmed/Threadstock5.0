@@ -60,13 +60,7 @@ class _SystemSettingsViewState extends State<SystemSettingsView> {
           title: 'Business Profile',
           sectionKey: 'business_profile',
         ),
-        SettingsCategoryItem(
-          title: 'Locations',
-          badgeText: '3 ACTIVE',
-          badgeBgColor: Color(0xFFEAF2FB),
-          badgeTextColor: Color(0xFF2A6496),
-          sectionKey: 'locations',
-        ),
+        SettingsCategoryItem(title: 'Locations', sectionKey: 'locations'),
         SettingsCategoryItem(
           title: 'Taxes & Currency',
           sectionKey: 'taxes_currency',
@@ -85,9 +79,6 @@ class _SystemSettingsViewState extends State<SystemSettingsView> {
       items: [
         SettingsCategoryItem(
           title: 'Team Directory',
-          badgeText: '24 STAFF',
-          badgeBgColor: Color(0xFFE8F5E9),
-          badgeTextColor: Color(0xFF2E7D32),
           sectionKey: 'team_directory',
         ),
         SettingsCategoryItem(
@@ -324,7 +315,7 @@ class _SystemSettingsViewState extends State<SystemSettingsView> {
             children: [
               Text(
                 'System Settings',
-                style: GoogleFonts.cormorantGaramond(
+                style: GoogleFonts.inter(
                   fontSize: 32,
                   fontWeight: FontWeight.w700,
                   color: const Color(0xFF181513),

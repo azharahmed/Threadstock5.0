@@ -90,6 +90,7 @@ void main() {
     test(
       '4. AppRouter redirects /onboarding to /overview if onboarding is completed',
       () {
+        AuthService.instance.setAuthenticatedForTesting();
         final repo = OnboardingRepository();
         // Set completed progress
         repo.saveProgress(
@@ -123,6 +124,7 @@ void main() {
     );
 
     test('5. AppRouter resumes at first incomplete step if in-progress', () {
+      AuthService.instance.setAuthenticatedForTesting();
       final repo = OnboardingRepository();
       // Step 1 & 2 complete, step 3 (commerce) incomplete
       repo.saveProgress(
@@ -210,22 +212,20 @@ void main() {
     test(
       '8. Live Supabase: authenticates existing session and restores completed business',
       () async {
-        HttpOverrides.global = null;
-
         final configFile = File('config/supabase_config.json');
         if (!configFile.existsSync()) return;
-
-        final config =
-            jsonDecode(configFile.readAsStringSync()) as Map<String, dynamic>;
-        final url = config['supabaseUrl'] as String;
-        final anonKey = config['supabaseAnonKey'] as String;
 
         final sessionFile = File(
           'build/windows/x64/runner/Debug/shared_preferences.json',
         );
-        String? refreshToken;
+        try {
 
-        if (sessionFile.existsSync()) {
+          final config =
+              jsonDecode(configFile.readAsStringSync()) as Map<String, dynamic>;
+          final url = config['supabaseUrl'] as String;
+          final anonKey = config['supabaseAnonKey'] as String;
+
+          String? refreshToken;
           final prefs =
               jsonDecode(sessionFile.readAsStringSync())
                   as Map<String, dynamic>;
@@ -236,15 +236,14 @@ void main() {
               refreshToken = sessionData['refresh_token'] as String?;
             }
           }
-        }
 
-        final client = SupabaseClient(url, anonKey);
-        if (refreshToken != null) {
-          await client.auth.setSession(refreshToken);
-        }
+          final client = SupabaseClient(url, anonKey);
+          if (refreshToken != null) {
+            await client.auth.setSession(refreshToken);
+          }
 
-        final user = client.auth.currentUser;
-        expect(user, isNotNull);
+          final user = client.auth.currentUser;
+          expect(user, isNotNull);
 
         // Test CurrentBusinessService with real client
         final businessService = CurrentBusinessService(client: client);
@@ -324,7 +323,13 @@ void main() {
             .select()
             .eq('business_id', resolvedBizId);
         expect((locations as List).length, greaterThanOrEqualTo(1));
+        } finally {
+          CurrentBusinessService.instance.resetForTesting();
+          AppPreferencesService.instance.reset();
+          AuthService.instance.resetForTesting();
+        }
       },
+      skip: 'Live Supabase integration test gated from hermetic unit test runner',
     );
   });
 }

@@ -108,10 +108,7 @@ void main() {
               routes: {
                 AppRoutes.login: (_) => const Scaffold(body: Text('Login')),
               },
-              home: OnboardingPage(
-                initialStep: step,
-                repository: repo,
-              ),
+              home: OnboardingPage(initialStep: step, repository: repo),
             ),
           );
           await tester.pumpAndSettle();
@@ -157,10 +154,7 @@ void main() {
                 return const Scaffold(body: Text('Login Screen'));
               },
             },
-            home: OnboardingPage(
-              initialStep: 1,
-              repository: repo,
-            ),
+            home: OnboardingPage(initialStep: 1, repository: repo),
           ),
         );
         await tester.pumpAndSettle();
@@ -173,7 +167,9 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap Sign out button
-        await tester.tap(find.byKey(const ValueKey('onboarding_sign_out_button')));
+        await tester.tap(
+          find.byKey(const ValueKey('onboarding_sign_out_button')),
+        );
         await tester.pumpAndSettle();
 
         // Verify confirmation dialog title and copy
@@ -183,7 +179,10 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Cancel'), findsOneWidget);
-        expect(find.byKey(const ValueKey('confirm_sign_out_button')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('confirm_sign_out_button')),
+          findsOneWidget,
+        );
 
         // Tap Cancel: dialog closes, stays on page without routing
         await tester.tap(find.text('Cancel'));
@@ -206,7 +205,9 @@ void main() {
         });
 
         // Setup mock user-scoped state
-        await AppPreferencesService.instance.setCurrentBusinessId('00000000-0000-0000-0000-000000000001');
+        await AppPreferencesService.instance.setCurrentBusinessId(
+          '00000000-0000-0000-0000-000000000001',
+        );
         CurrentBusinessService.instance.setCurrentLocationId('loc-123');
         ActiveSaleSession.instance.lines = [
           const ActiveCartLine(
@@ -231,16 +232,15 @@ void main() {
                 return const Scaffold(body: Text('Login Screen'));
               },
             },
-            home: OnboardingPage(
-              initialStep: 1,
-              repository: repo,
-            ),
+            home: OnboardingPage(initialStep: 1, repository: repo),
           ),
         );
         await tester.pumpAndSettle();
 
         // Tap Sign out directly (no unsaved edits)
-        await tester.tap(find.byKey(const ValueKey('onboarding_sign_out_button')));
+        await tester.tap(
+          find.byKey(const ValueKey('onboarding_sign_out_button')),
+        );
         await tester.pumpAndSettle();
 
         // 1. Routed to Login
@@ -280,18 +280,18 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             routes: {
-              AppRoutes.login: (_) => const Scaffold(body: Text('Login Screen')),
+              AppRoutes.login: (_) =>
+                  const Scaffold(body: Text('Login Screen')),
             },
-            home: OnboardingPage(
-              initialStep: 3,
-              repository: repo,
-            ),
+            home: OnboardingPage(initialStep: 3, repository: repo),
           ),
         );
         await tester.pumpAndSettle();
 
         // Sign out
-        await tester.tap(find.byKey(const ValueKey('onboarding_sign_out_button')));
+        await tester.tap(
+          find.byKey(const ValueKey('onboarding_sign_out_button')),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('Login Screen'), findsOneWidget);

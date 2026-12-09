@@ -163,9 +163,11 @@ void main() {
         await tester.tap(publishButton);
         await tester.pumpAndSettle();
 
-        // Expect required fields snackbar and field validation labels
+        // Expect required fields message and field validation labels
         expect(
-          find.text('Please fix the required fields before publishing.'),
+          find.text(
+            'Some required information is missing. Review the highlighted fields below before publishing.',
+          ),
           findsOneWidget,
         );
         expect(find.text('Select a brand.'), findsOneWidget);
@@ -272,8 +274,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Enable Track Stock Levels
-        final trackSwitch = find.byType(Switch);
-        await tester.tap(trackSwitch);
+        final trackCard = find.text('Track Inventory');
+        await tester.tap(trackCard);
         await tester.pumpAndSettle();
 
         // Enter opening stock

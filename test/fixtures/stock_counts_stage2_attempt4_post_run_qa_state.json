@@ -1,0 +1,70 @@
+{
+  "stock_counts": 3,
+  "stock_count_lines": 6,
+  "inventory_ledger": 4,
+  "count_ids": [
+    {
+      "id": "4952e1de-cee1-4f3b-b19b-30a17c7498f8",
+      "count_number": "SC-2026-00001",
+      "status": "completed"
+    },
+    {
+      "id": "62a60702-0947-4642-8e74-e4e196f129e0",
+      "count_number": "SC-2026-00002",
+      "status": "cancelled"
+    },
+    {
+      "id": "e840ce58-4e1e-43bc-a75c-f992fbc91989",
+      "count_number": "SC-2026-00003",
+      "status": "completed"
+    }
+  ],
+  "ledger_rows": [
+    {
+      "id": "ca3b6762-ddfc-450a-ac34-f5d19a88a168",
+      "variant_id": "d0000000-0000-0000-0000-000000000201",
+      "event_type": "count_reconciliation",
+      "reference_type": "stock_count",
+      "quantity_delta": 4
+    },
+    {
+      "id": "e3e6ff13-51f9-492f-9412-ea9e69b377ca",
+      "variant_id": "d0000000-0000-0000-0000-000000000101",
+      "event_type": "adjustment",
+      "reference_type": "manual_adjustment",
+      "quantity_delta": 5
+    },
+    {
+      "id": "9a6a6f53-2b9f-4d50-a5bd-250b6fadedbb",
+      "variant_id": "d0000000-0000-0000-0000-000000000201",
+      "event_type": "adjustment",
+      "reference_type": "manual_adjustment",
+      "quantity_delta": 3
+    },
+    {
+      "id": "9795881f-6679-4c90-8f14-ed13a7329d98",
+      "variant_id": "d0000000-0000-0000-0000-000000000201",
+      "event_type": "count_reconciliation",
+      "reference_type": "stock_count",
+      "quantity_delta": 2
+    }
+  ],
+  "balances": [
+    {
+      "id": "d0000000-0000-0000-0000-000000000301",
+      "variant_id": "d0000000-0000-0000-0000-000000000101",
+      "available_qty": 30,
+      "committed_qty": 0,
+      "damaged_qty": 0,
+      "version": 4
+    },
+    {
+      "id": "d0000000-0000-0000-0000-000000000302",
+      "variant_id": "d0000000-0000-0000-0000-000000000201",
+      "available_qty": 19,
+      "committed_qty": 0,
+      "damaged_qty": 0,
+      "version": 4
+    }
+  ]
+}

@@ -3,13 +3,13 @@ class AppBreakpoints {
   AppBreakpoints._();
 
   /// Minimum supported desktop window width.
-  static const double minWindowWidth = 1100.0;
+  static const double minWindowWidth = 800.0;
 
   /// Minimum supported desktop window height.
-  static const double minWindowHeight = 720.0;
+  static const double minWindowHeight = 600.0;
 
-  /// Compact desktop: 1100 – 1279 px.
-  static const double compactDesktop = 1100.0;
+  /// Compact desktop: 800 – 1279 px.
+  static const double compactDesktop = 800.0;
 
   /// Standard desktop: 1280 – 1599 px.
   static const double desktop = 1280.0;

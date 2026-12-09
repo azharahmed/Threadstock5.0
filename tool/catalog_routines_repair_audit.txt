@@ -1,0 +1,34 @@
+-- Catalog Verification: All 4 routines calling check_caller_location_access and 0 calling has_location_access
+-- Query:
+SELECT 
+    p.proname,
+    count(1) FILTER (WHERE pg_get_functiondef(p.oid) LIKE '%has_location_access%') as has_loc_count,
+    count(1) FILTER (WHERE pg_get_functiondef(p.oid) LIKE '%check_caller_location_access%') as check_loc_count
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' 
+  AND p.proname IN ('receive_stock_transfer', 'cancel_stock_transfer', 'resolve_transfer_discrepancy', 'recover_resolved_transfer_stock')
+GROUP BY p.proname
+ORDER BY p.proname;
+
+-- Output:
+             proname             | has_loc_count | check_loc_count 
+---------------------------------+---------------+-----------------
+ cancel_stock_transfer           |             0 |               1
+ receive_stock_transfer          |             0 |               1
+ recover_resolved_transfer_stock |             0 |               1
+ resolve_transfer_discrepancy    |             0 |               1
+(4 rows)
+
+-- Query for broken helper calls in entire public schema:
+SELECT p.proname 
+FROM pg_proc p 
+JOIN pg_namespace n ON n.oid = p.pronamespace 
+WHERE n.nspname = 'public' 
+  AND p.prokind != 'a'
+  AND pg_get_functiondef(p.oid) LIKE '%has_location_access%';
+
+-- Output:
+ proname 
+---------
+(0 rows)

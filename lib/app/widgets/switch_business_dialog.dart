@@ -9,22 +9,27 @@ class _BusinessWorkspace {
   const _BusinessWorkspace({
     required this.id,
     required this.name,
-    required this.role,
-    required this.roleBg,
-    required this.roleColor,
+    this.role,
+    this.roleBg,
+    this.roleColor,
     required this.locationCountText,
     required this.statusText,
     required this.isActiveNow,
+    required this.onboardingState,
   });
 
   final String id;
   final String name;
-  final String role;
-  final Color roleBg;
-  final Color roleColor;
+  final String? role;
+  final Color? roleBg;
+  final Color? roleColor;
   final String locationCountText;
   final String statusText;
   final bool isActiveNow;
+  final BusinessOnboardingState onboardingState;
+
+  bool get isOnboardingComplete =>
+      onboardingState == BusinessOnboardingState.complete;
 }
 
 class SwitchBusinessDialog extends StatefulWidget {
@@ -33,17 +38,20 @@ class SwitchBusinessDialog extends StatefulWidget {
     this.initialBusinessId = '',
     this.onBusinessSelected,
     this.onCreateNewBusiness,
+    this.businessesLoader,
   });
 
   final String initialBusinessId;
   final ValueChanged<String>? onBusinessSelected;
   final VoidCallback? onCreateNewBusiness;
+  final Future<List<AccessibleBusiness>> Function()? businessesLoader;
 
   static Future<void> show(
     BuildContext context, {
     String initialBusinessId = '',
     ValueChanged<String>? onBusinessSelected,
     VoidCallback? onCreateNewBusiness,
+    Future<List<AccessibleBusiness>> Function()? businessesLoader,
   }) {
     return showDialog<void>(
       context: context,
@@ -54,6 +62,7 @@ class SwitchBusinessDialog extends StatefulWidget {
           initialBusinessId: initialBusinessId,
           onBusinessSelected: onBusinessSelected,
           onCreateNewBusiness: onCreateNewBusiness,
+          businessesLoader: businessesLoader,
         ),
       ),
     );
@@ -67,38 +76,82 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
   late String _selectedId;
   final _searchController = TextEditingController();
 
+  bool _isLoading = true;
+  String? _errorMessage;
   List<_BusinessWorkspace> _businesses = [];
 
   @override
   void initState() {
     super.initState();
-    final currentBiz = CurrentBusinessService.instance.currentBusiness;
     final currentBizId =
         CurrentBusinessService.instance.currentBusinessId ??
         widget.initialBusinessId;
     _selectedId = currentBizId;
-    if (currentBiz != null) {
-      final locText = currentBiz.locationRange.isNotEmpty
-          ? '${currentBiz.locationRange} location(s)'
-          : '1 location';
-      _businesses = [
-        _BusinessWorkspace(
-          id: currentBiz.id,
-          name: currentBiz.legalName.isNotEmpty
-              ? currentBiz.legalName
-              : 'ThreadStock Workspace',
-          role: 'Owner',
-          roleBg: const Color(0xFFE3F3EB),
-          roleColor: const Color(0xFF1F7A46),
-          locationCountText: locText,
-          statusText: 'Active Now',
-          isActiveNow: true,
-        ),
-      ];
-    }
     _searchController.addListener(() {
       setState(() {});
     });
+    _loadBusinesses();
+  }
+
+  Future<void> _loadBusinesses({bool forceRefresh = false}) async {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final accessible = widget.businessesLoader != null
+          ? await widget.businessesLoader!()
+          : await CurrentBusinessService.instance
+              .getAccessibleBusinesses(forceRefresh: forceRefresh);
+
+      final currentBizId =
+          CurrentBusinessService.instance.currentBusinessId ?? _selectedId;
+
+      final items = accessible.map((ab) {
+        final isActive = ab.id == currentBizId;
+        final role = ab.role;
+        final isOwner = role != null && role.toLowerCase() == 'owner';
+        final statusText = isActive
+            ? 'Active Now'
+            : (ab.onboardingState == BusinessOnboardingState.complete
+                ? 'Ready'
+                : (ab.onboardingState == BusinessOnboardingState.incomplete
+                    ? 'Incomplete onboarding'
+                    : 'Status unavailable'));
+
+        return _BusinessWorkspace(
+          id: ab.id,
+          name: ab.name,
+          role: role,
+          roleBg: role != null
+              ? (isOwner ? const Color(0xFFE3F3EB) : const Color(0xFFE8EEF8))
+              : null,
+          roleColor: role != null
+              ? (isOwner ? const Color(0xFF1F7A46) : const Color(0xFF265EA7))
+              : null,
+          locationCountText: ab.locationCountText,
+          statusText: statusText,
+          isActiveNow: isActive,
+          onboardingState: ab.onboardingState,
+        );
+      }).toList();
+
+      if (mounted) {
+        setState(() {
+          _businesses = items;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Failed to load business workspaces: $e';
+        });
+      }
+    }
   }
 
   @override
@@ -112,7 +165,7 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
     if (q.isEmpty) return _businesses;
     return _businesses.where((b) {
       return b.name.toLowerCase().contains(q) ||
-          b.role.toLowerCase().contains(q) ||
+          (b.role != null && b.role!.toLowerCase().contains(q)) ||
           b.locationCountText.toLowerCase().contains(q);
     }).toList();
   }
@@ -120,36 +173,6 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
   void _selectBusiness(_BusinessWorkspace business) {
     setState(() => _selectedId = business.id);
     Navigator.of(context, rootNavigator: true).pop();
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(
-              Icons.apartment_rounded,
-              color: Color(0xFFD5A46C),
-              size: 18,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Switched workspace to ${business.name} (${business.role})',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: const Color(0xFF1E1B18),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        margin: const EdgeInsets.all(20),
-        duration: const Duration(milliseconds: 3000),
-      ),
-    );
     widget.onBusinessSelected?.call(business.id);
   }
 
@@ -246,7 +269,7 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
                         children: [
                           Text(
                             'Switch Business',
-                            style: GoogleFonts.cormorantGaramond(
+                            style: GoogleFonts.inter(
                               fontSize: 23,
                               fontWeight: FontWeight.w700,
                               color: const Color(0xFF181513),
@@ -344,12 +367,67 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
               ),
               const SizedBox(height: 16),
 
-              // 3. Business List Cards
+              // 3. Business List Cards / Loading / Error
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 26),
                 child: Column(
                   children: [
-                    if (filtered.isEmpty)
+                    if (_isLoading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 36),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Color(0xFF8D6433),
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (_errorMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: Color(0xFFC04438),
+                                size: 28,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _errorMessage!,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  color: const Color(0xFF8A8275),
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 12),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _loadBusinesses(forceRefresh: true),
+                                icon: const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 16,
+                                  color: Color(0xFF8D6433),
+                                ),
+                                label: Text(
+                                  'Retry',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF8D6433),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else if (filtered.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 24),
                         child: Center(
@@ -381,68 +459,71 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
                   horizontal: 26,
                   vertical: 18,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFAF4EC),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFFEADBCA),
-                          width: 1.0,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFAF4EC),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFFEADBCA),
+                            width: 1.0,
+                          ),
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.add_rounded,
+                            size: 16,
+                            color: Color(0xFF8D6433),
+                          ),
                         ),
                       ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.add_rounded,
-                          size: 16,
-                          color: Color(0xFF8D6433),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Need a new workspace?',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                          color: const Color(0xFF6B6357),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Need a new workspace?',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                        color: const Color(0xFF6B6357),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    InkWell(
-                      onTap: _handleCreateNewBusiness,
-                      borderRadius: BorderRadius.circular(4),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 2,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Create New Business',
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF9E6721),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: _handleCreateNewBusiness,
+                        borderRadius: BorderRadius.circular(4),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Create New Business',
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF9E6721),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 14,
-                              color: Color(0xFF9E6721),
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 14,
+                                color: Color(0xFF9E6721),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -510,7 +591,10 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Business Name + Role Badge
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         item.name,
@@ -520,25 +604,25 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
                           color: const Color(0xFF181513),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: item.roleBg,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          item.role,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: item.roleColor,
+                      if (item.role != null && item.role!.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: item.roleBg ?? const Color(0xFFE8EEF8),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            item.role!,
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: item.roleColor ?? const Color(0xFF265EA7),
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -579,6 +663,28 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
                           ),
                         ),
                         const SizedBox(width: 5),
+                      ] else if (item.onboardingState ==
+                          BusinessOnboardingState.incomplete) ...[
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFBA8A55),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                      ] else if (item.onboardingState ==
+                          BusinessOnboardingState.unknown) ...[
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF8A8275),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
                       ],
                       Text(
                         item.statusText,
@@ -589,7 +695,10 @@ class _SwitchBusinessDialogState extends State<SwitchBusinessDialog> {
                               : FontWeight.w400,
                           color: item.isActiveNow
                               ? const Color(0xFF1F7A46)
-                              : const Color(0xFF7E766B),
+                              : (item.onboardingState ==
+                                      BusinessOnboardingState.incomplete
+                                  ? const Color(0xFFBA8A55)
+                                  : const Color(0xFF7E766B)),
                         ),
                       ),
                     ],

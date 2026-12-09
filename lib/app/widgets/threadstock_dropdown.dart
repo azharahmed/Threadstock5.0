@@ -46,6 +46,9 @@ class ThreadStockDropdown<T> extends StatefulWidget {
   final double menuWidth;
   final bool isBorderless;
 
+  /// Called when the dropdown menu opens (`true`) or closes (`false`).
+  final ValueChanged<bool>? onMenuStateChanged;
+
   const ThreadStockDropdown({
     super.key,
     required this.value,
@@ -56,6 +59,7 @@ class ThreadStockDropdown<T> extends StatefulWidget {
     this.footerAction,
     this.menuWidth = 264,
     this.isBorderless = false,
+    this.onMenuStateChanged,
   });
 
   @override
@@ -113,8 +117,10 @@ class _ThreadStockDropdownState<T> extends State<ThreadStockDropdown<T>> {
             onTap: () {
               if (isOpen) {
                 controller.close();
+                widget.onMenuStateChanged?.call(false);
               } else {
                 controller.open();
+                widget.onMenuStateChanged?.call(true);
               }
             },
             borderRadius: BorderRadius.circular(8),
@@ -219,6 +225,7 @@ class _ThreadStockDropdownState<T> extends State<ThreadStockDropdown<T>> {
         onTap: () {
           widget.onChanged(item.value);
           _controller.close();
+          widget.onMenuStateChanged?.call(false);
         },
         borderRadius: BorderRadius.circular(8),
         hoverColor: const Color(0xFFBA8A55).withValues(alpha: 0.08),
@@ -296,6 +303,7 @@ class _ThreadStockDropdownState<T> extends State<ThreadStockDropdown<T>> {
       child: InkWell(
         onTap: () {
           _controller.close();
+          widget.onMenuStateChanged?.call(false);
           action.onTap();
         },
         borderRadius: BorderRadius.circular(8),

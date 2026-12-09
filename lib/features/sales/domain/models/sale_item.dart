@@ -35,43 +35,73 @@ class SaleItem {
     this.createdAt,
   });
 
+  bool get isCustom =>
+      ((productId == null ||
+                  productId!.isEmpty ||
+                  productId!.startsWith('CUSTOM-')) &&
+              variantId == null) ||
+      skuSnapshot == 'CUSTOM';
+
   double get unitPrice => unitPriceMinor / 100.0;
   double get lineTotal => lineTotalMinor / 100.0;
   double get discount => discountMinor / 100.0;
   double get tax => taxMinor / 100.0;
-
   factory SaleItem.fromJson(Map<String, dynamic> json) {
-    return SaleItem(
-      id: json['id'] as String? ?? '',
-      saleId: json['sale_id'] as String? ?? '',
-      productId: json['product_id'] as String?,
-      variantId: json['variant_id'] as String?,
-      skuSnapshot: json['sku_snapshot'] as String? ?? '',
-      productNameSnapshot: json['product_name_snapshot'] as String? ?? '',
-      variantTitleSnapshot: json['variant_title_snapshot'] as String?,
-      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
-      unitPriceMinor: (json['unit_price_minor'] as num?)?.toInt() ?? 0,
-      unitCostMinor: (json['unit_cost_minor'] as num?)?.toInt() ?? 0,
-      discountMinor: (json['discount_minor'] as num?)?.toInt() ?? 0,
-      taxableAmountMinor: (json['taxable_amount_minor'] as num?)?.toInt() ?? 0,
-      taxMinor: (json['tax_minor'] as num?)?.toInt() ?? 0,
-      lineTotalMinor: (json['line_total_minor'] as num?)?.toInt() ?? 0,
-      taxCategorySnapshot: json['tax_category_snapshot'] as String?,
-      createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString())
-          : null,
-    );
+    final qty = (json['quantity'] as num?)?.toInt() ?? 1;
+      final unitPrice = (json['unit_price_minor'] as num?)?.toInt() ?? 0;
+      final discount = (json['discount_minor'] as num?)?.toInt() ?? 0;
+      final rawTaxable = (json['taxable_amount_minor'] as num?)?.toInt();
+      final taxable = (rawTaxable != null && rawTaxable > 0)
+          ? rawTaxable
+          : (unitPrice * qty - discount).clamp(0, 999999999999);
+      final tax = (json['tax_minor'] as num?)?.toInt() ?? 0;
+      final rawTotal = (json['line_total_minor'] as num?)?.toInt();
+      final lineTotal = (rawTotal != null && rawTotal > 0)
+          ? rawTotal
+          : taxable + tax;
+
+      return SaleItem(
+        id: json['id'] as String? ?? json['sale_item_id'] as String? ?? '',
+        saleId: json['sale_id'] as String? ?? '',
+        productId: json['product_id'] as String? ?? json['productId'] as String?,
+        variantId: json['variant_id'] as String? ?? json['variantId'] as String?,
+        skuSnapshot:
+            json['sku_snapshot'] as String? ?? json['sku'] as String? ?? '',
+        productNameSnapshot:
+            json['product_name_snapshot'] as String? ??
+            json['name'] as String? ??
+            json['product_name'] as String? ??
+            '',
+        variantTitleSnapshot:
+            json['variant_title_snapshot'] as String? ??
+            json['variant_title'] as String?,
+        quantity: qty,
+        unitPriceMinor: unitPrice,
+        unitCostMinor: (json['unit_cost_minor'] as num?)?.toInt() ?? 0,
+        discountMinor: discount,
+        taxableAmountMinor: taxable,
+        taxMinor: tax,
+        lineTotalMinor: lineTotal,
+        taxCategorySnapshot: json['tax_category_snapshot'] as String?,
+        createdAt: json['created_at'] != null
+            ? DateTime.tryParse(json['created_at'].toString())
+            : null,
+      );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'id': id,
       'sale_id': saleId,
-      'product_id': productId,
-      'variant_id': variantId,
-      'sku_snapshot': skuSnapshot,
+      'line_type': isCustom ? 'custom' : 'catalog',
+      'product_id': isCustom
+          ? null
+          : (productId != null && productId!.isNotEmpty ? productId : null),
+      'variant_id': isCustom ? null : variantId,
+      'sku_snapshot': isCustom ? 'CUSTOM' : skuSnapshot,
       'product_name_snapshot': productNameSnapshot,
-      'variant_title_snapshot': variantTitleSnapshot,
+      'name': productNameSnapshot,
+      'variant_title_snapshot': isCustom ? null : variantTitleSnapshot,
       'quantity': quantity,
       'unit_price_minor': unitPriceMinor,
       'unit_cost_minor': unitCostMinor,

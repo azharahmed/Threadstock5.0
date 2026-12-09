@@ -1,11 +1,15 @@
 // ignore_for_file: deprecated_member_use
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/auth/auth_service.dart';
+import '../../../../core/auth/authorization_service.dart';
+import '../../../../core/responsive/responsive_values.dart';
+import '../../../../core/theme/threadstock_typography.dart';
 
 import '../widgets/approval_center_view.dart';
 import '../../../../core/responsive/desktop_layout.dart';
 import '../../../../core/business/current_business_service.dart';
+import '../../../../core/events/reporting_refresh_coordinator.dart';
 import '../../../inventory/data/location_repository.dart';
 import '../../../inventory/data/supplier_repository.dart';
 import '../../../inventory/domain/inventory_change_notifier.dart';
@@ -13,6 +17,9 @@ import '../../../inventory/presentation/widgets/stock_adjustment_view.dart';
 import '../../../sales/data/sales_repository.dart';
 import '../../data/dashboard_repository.dart';
 import '../widgets/live_dashboard_header.dart';
+import '../../domain/dashboard_layout_service.dart';
+import '../widgets/dashboard_grid.dart';
+import '../widgets/dashboard_customize_toolbar.dart';
 
 enum OverviewPageMode { approvalCenter, operationalOverview }
 
@@ -32,7 +39,8 @@ class OverviewPage extends StatefulWidget {
   final bool autoShowSessionExpired;
   final bool autoShowSwitchBusiness;
   final ValueChanged<int>? onNavigateToIndex;
-  final void Function(int index, {String? title, String? subSection})? onNavigateToSection;
+  final void Function(int index, {String? title, String? subSection})?
+  onNavigateToSection;
   final ValueChanged<String>? onTitleChanged;
   final DashboardRepository? dashboardRepository;
 
@@ -51,7 +59,10 @@ class _OverviewPageState extends State<OverviewPage> {
   bool _hasPendingReload = false;
   bool _hasZeroLocations = false;
   bool _supplierSkipped = false;
+  String? _lastLoadError;
+  bool _isManualRefreshing = false;
   final LocationRepository _locationRepository = LocationRepository();
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
@@ -62,6 +73,9 @@ class _OverviewPageState extends State<OverviewPage> {
     CurrentBusinessService.instance.addListener(_onStateChanged);
     InventoryChangeNotifier.instance.addListener(_onStateChanged);
     CustomerChangeNotifier.instance.addListener(_onStateChanged);
+    SalesChangeNotifier.instance.addListener(_onStateChanged);
+    ReportingRefreshCoordinator.instance.addListener(_onStateChanged);
+    DashboardLayoutService.instance.loadLayout();
 
     if (_mode == OverviewPageMode.approvalCenter) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -79,64 +93,220 @@ class _OverviewPageState extends State<OverviewPage> {
     CurrentBusinessService.instance.removeListener(_onStateChanged);
     InventoryChangeNotifier.instance.removeListener(_onStateChanged);
     CustomerChangeNotifier.instance.removeListener(_onStateChanged);
+    SalesChangeNotifier.instance.removeListener(_onStateChanged);
+    ReportingRefreshCoordinator.instance.removeListener(_onStateChanged);
+    _scrollController.dispose();
     super.dispose();
   }
 
   void _onStateChanged() {
     if (mounted) {
+      DashboardLayoutService.instance.loadLayout();
       _loadDashboardData();
     }
   }
 
+  int _dashboardLoadToken = 0;
+  int _dashboardScopeGeneration =
+      CurrentBusinessService.instance.locationGeneration;
+
+  String _formatUserFriendlyError(dynamic e) {
+    final s = e.toString();
+    if (s.contains('SocketException') ||
+        s.contains('Connection refused') ||
+        s.contains('ClientException') ||
+        s.contains('Network connection')) {
+      return 'Network connection unavailable. Please check your connection.';
+    }
+    if (s.contains('42501') ||
+        s.contains('permission denied') ||
+        s.contains('unauthorized') ||
+        s.contains('access denied')) {
+      return 'Access denied. You do not have permission to view this data.';
+    }
+    if (s.contains('401') ||
+        s.contains('session expired') ||
+        s.contains('JWT expired')) {
+      return 'Your session has expired. Please log in again.';
+    }
+    if (s.contains('TimeoutException')) {
+      return 'Server took too long to respond. Please try again.';
+    }
+    if (s.contains('Cannot determine merchandise refund')) {
+      return 'Financial record discrepancy detected in return headers.';
+    }
+    return s.replaceAll('Exception: ', '').replaceAll('StateError: ', '');
+  }
+
+  void _handleManualRefresh() {
+    _isManualRefreshing = true;
+    _loadDashboardData();
+  }
+
   Future<void> _loadDashboardData() async {
+    final loadToken = ++_dashboardLoadToken;
+    final business = CurrentBusinessService.instance;
+    final loadGeneration = business.locationGeneration;
+    final bizId = business.currentBusinessId;
+
+    if (loadGeneration != _dashboardScopeGeneration) {
+      setState(() {
+        _dashboardScopeGeneration = loadGeneration;
+        _dashboardData = const DashboardData();
+        _hasZeroLocations = false;
+        _lastLoadError = null;
+        _isLoading = true;
+      });
+    }
+
     if (_isFetching) {
       _hasPendingReload = true;
       return;
     }
     _isFetching = true;
     try {
-      final bizId = CurrentBusinessService.instance.currentBusinessId;
       if (widget.dashboardRepository == null) {
         final locations = await _locationRepository.getLocations(
           businessId: bizId,
           onlyActive: true,
         );
 
+        if (!mounted ||
+            loadToken != _dashboardLoadToken ||
+            loadGeneration != business.locationGeneration) {
+          return;
+        }
         if (locations.isEmpty) {
-          if (mounted) {
-            setState(() {
-              _hasZeroLocations = true;
-              _isLoading = false;
-            });
-          }
+          setState(() {
+            _hasZeroLocations = true;
+            _isLoading = false;
+            _lastLoadError = null;
+          });
           return;
         }
       }
 
       _hasZeroLocations = false;
-      _dashboardRepository.locationId =
-          CurrentBusinessService.instance.currentLocationId;
+      _dashboardRepository.locationId = business.currentLocationId;
       _dashboardRepository.chartRange = _selectedChartTab;
-      final data = await _dashboardRepository.fetchDashboardData();
-      if (mounted) {
+      final data = await _dashboardRepository.fetchDashboardData(
+        businessId: bizId,
+      );
+      if (mounted &&
+          loadToken == _dashboardLoadToken &&
+          bizId == business.currentBusinessId &&
+          loadGeneration == business.locationGeneration) {
         setState(() {
           _dashboardData = data;
           _isLoading = false;
+          _lastLoadError = null;
         });
+        if (_isManualRefreshing) {
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              key: const ValueKey('dashboard_refresh_success_snackbar'),
+              content: Text(
+                'Dashboard refreshed',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
       }
-    } catch (_) {
-      if (mounted) {
+    } catch (e) {
+      if (mounted && loadToken == _dashboardLoadToken) {
+        final friendlyMsg = _formatUserFriendlyError(e);
         setState(() {
           _isLoading = false;
+          _lastLoadError = friendlyMsg;
         });
+        if (_isManualRefreshing) {
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              key: const ValueKey('dashboard_refresh_error_snackbar'),
+              content: Text(
+                'Failed to refresh dashboard: $friendlyMsg',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              backgroundColor: const Color(0xFFDC2626),
+              duration: const Duration(seconds: 4),
+              behavior: SnackBarBehavior.floating,
+              action: SnackBarAction(
+                label: 'Retry',
+                textColor: Colors.white,
+                onPressed: _handleManualRefresh,
+              ),
+            ),
+          );
+        }
       }
     } finally {
       _isFetching = false;
-      if (_hasPendingReload) {
+      _isManualRefreshing = false;
+      if (mounted && _hasPendingReload) {
         _hasPendingReload = false;
         _loadDashboardData();
       }
     }
+  }
+
+  Future<String?> _showUnsavedChangesDialog(BuildContext context) {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Save dashboard changes?',
+          style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'You have unsaved changes to your customized dashboard layout.',
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            color: const Color(0xFF4B5563),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFDC2626),
+            ),
+            child: Text(
+              'Discard',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w500),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1E1C1A),
+              foregroundColor: Colors.white,
+            ),
+            child: Text(
+              'Save',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -158,29 +328,78 @@ class _OverviewPageState extends State<OverviewPage> {
 
     final isFresh = _dashboardData.isFreshWorkspace;
 
-    return SingleChildScrollView(
-      child: DesktopContentConstraint(
-        verticalPadding: 24,
-        child: _isLoading
-            ? const SizedBox(
-                height: 300,
-                child: Center(
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        Color(0xFFC5A059),
-                      ),
-                    ),
+    return ListenableBuilder(
+      listenable: DashboardLayoutService.instance,
+      builder: (context, _) {
+        final layoutService = DashboardLayoutService.instance;
+        final isCustomizing = layoutService.isCustomizing;
+
+        return PopScope(
+          canPop: !isCustomizing || !layoutService.isDirty,
+          onPopInvokedWithResult: (didPop, result) async {
+            if (didPop) return;
+            final res = await _showUnsavedChangesDialog(this.context);
+            if (!mounted) return;
+            if (res == 'save') {
+              await layoutService.saveCurrentLayout();
+              if (mounted) Navigator.of(this.context).maybePop();
+            } else if (res == 'discard') {
+              layoutService.cancelCustomizing();
+              if (mounted) Navigator.of(this.context).maybePop();
+            }
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Sticky customization toolbar directly beneath ThreadStock app header
+              if (isCustomizing)
+                Container(
+                  color: const Color(0xFFFAF7F2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 8,
+                  ),
+                  child: const DesktopContentConstraint(
+                    verticalPadding: 0,
+                    child: DashboardCustomizeToolbar(),
                   ),
                 ),
-              )
-            : (isFresh
-                ? _buildFreshWorkspaceView()
-                : _buildMatureOperationalView()),
-      ),
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  child: DesktopContentConstraint(
+                    verticalPadding: isCustomizing ? 14 : 24,
+                    child: _isLoading
+                        ? const SizedBox(
+                            height: 300,
+                            child: Center(
+                              child: SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    Color(0xFFC5A059),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : (_lastLoadError != null &&
+                                  _dashboardData.userName == null
+                              ? _buildErrorStateView(_lastLoadError!)
+                              : (isFresh
+                                    ? _buildFreshWorkspaceView()
+                                    : _buildMatureOperationalView(
+                                        isCustomizing,
+                                      ))),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -188,12 +407,16 @@ class _OverviewPageState extends State<OverviewPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_lastLoadError != null) _buildStaleDataBanner(),
         // 1. Fresh Hero
         _buildFreshHero(),
         const SizedBox(height: 24),
 
         // 2. Getting Started Checklist Panel
-        _buildGettingStartedPanel(),
+        ListenableBuilder(
+          listenable: AuthorizationService.instance,
+          builder: (_, _) => _buildGettingStartedPanel(),
+        ),
         const SizedBox(height: 20),
 
         // 3. Compact Status Summary
@@ -202,74 +425,161 @@ class _OverviewPageState extends State<OverviewPage> {
     );
   }
 
-  Widget _buildMatureOperationalView() {
+  Widget _buildMatureOperationalView(bool isCustomizing) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Greeting Section
-        _buildGreetingRow(),
-        const SizedBox(height: 20),
-
-        // 2. 4 KPI Metrics Cards
-        _buildKpiRow(),
-        const SizedBox(height: 20),
-
-        // 3. Middle Section: Recent Activity & Sales Trend Chart
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isStacked = constraints.maxWidth < 980;
-            if (isStacked) {
-              return Column(
+        if (_lastLoadError != null) _buildStaleDataBanner(),
+        if (_dashboardData.hasAccountingAnomaly)
+          _buildAccountingDiscrepancyBanner(),
+        // 1. Greeting Row with Customize trigger
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(child: _buildGreetingRow()),
+            Padding(
+              padding: const EdgeInsets.only(
+                bottom: 6,
+                left: ThreadStockLayout.sectionGap,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _buildRecentActivityCard(),
-                  const SizedBox(height: 20),
-                  _buildSalesTrendCard(),
+                  IconButton(
+                    key: const ValueKey('dashboard_manual_refresh_button'),
+                    icon: const Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: Color(0xFF8D6433),
+                    ),
+                    tooltip: 'Refresh Dashboard',
+                    onPressed: _handleManualRefresh,
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey('dashboard_customize_button'),
+                    onPressed: () async {
+                      final service = DashboardLayoutService.instance;
+                      if (service.isCustomizing) {
+                        if (service.isDirty) {
+                          final res = await _showUnsavedChangesDialog(context);
+                          if (res == 'save') {
+                            await service.saveCurrentLayout();
+                          } else if (res == 'discard') {
+                            service.cancelCustomizing();
+                          }
+                        } else {
+                          service.setCustomizing(false);
+                        }
+                      } else {
+                        service.setCustomizing(true);
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.dashboard_customize_outlined,
+                      size: 15,
+                    ),
+                    label: Text(
+                      'Customize',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF8D6433),
+                      side: const BorderSide(color: Color(0xFFE5DACD)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
                 ],
-              );
-            }
-
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Left Column: Recent Activity (~32%)
-                Expanded(flex: 4, child: _buildRecentActivityCard()),
-                const SizedBox(width: 20),
-
-                // Right Column: Sales Trend Chart (~68%)
-                Expanded(flex: 7, child: _buildSalesTrendCard()),
-              ],
-            );
-          },
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: ThreadStockLayout.sectionGap),
 
-        // 4. Bottom Row: Top Categories + Stock Health + AI Insight
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isStacked = constraints.maxWidth < 1100;
-            if (isStacked) {
-              return Column(
-                children: [
-                  _buildTopCategoriesCard(),
-                  const SizedBox(height: 20),
-                  _buildStockHealthCard(),
-                  const SizedBox(height: 20),
-                  _buildAiInsightCard(),
-                ],
+        // 2. 12-Column Modular Draggable Dashboard Grid
+        DashboardGrid(
+          data: _dashboardData,
+          scrollController: _scrollController,
+          hasExternalToolbar: isCustomizing,
+          selectedChartTab: _selectedChartTab,
+          onChartTabChanged: (tab) {
+            setState(() => _selectedChartTab = tab);
+            _loadDashboardData();
+          },
+          onNewSale: _handleStartSale,
+          onAddProduct: _handleAddProduct,
+          onAdjustStock: _handleAddStock,
+          onCreatePO: () {
+            if (widget.onNavigateToSection != null) {
+              widget.onNavigateToSection!(
+                3,
+                title: 'Create Purchase Order',
+                subSection: 'createPo',
+              );
+            } else {
+              widget.onNavigateToIndex?.call(3);
+            }
+          },
+          onCreateTransfer: () {
+            if (widget.onNavigateToSection != null) {
+              widget.onNavigateToSection!(
+                4,
+                title: 'New Stock Transfer',
+                subSection: 'new_transfer',
+              );
+            } else {
+              widget.onNavigateToIndex?.call(4);
+            }
+          },
+          onAddCustomer: () {
+            if (widget.onNavigateToSection != null) {
+              widget.onNavigateToSection!(
+                2,
+                title: 'Customers',
+                subSection: 'customers',
+              );
+            } else {
+              widget.onNavigateToIndex?.call(15);
+            }
+          },
+          onSearch: (query) {
+            if (widget.onNavigateToSection != null) {
+              widget.onNavigateToSection!(
+                1,
+                title: 'Inventory',
+                subSection: 'products',
               );
             }
-
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 3, child: _buildTopCategoriesCard()),
-                const SizedBox(width: 20),
-                Expanded(flex: 4, child: _buildStockHealthCard()),
-                const SizedBox(width: 20),
-                Expanded(flex: 3, child: _buildAiInsightCard()),
-              ],
-            );
           },
+          onActivateSearch: () {
+            if (widget.onNavigateToSection != null) {
+              widget.onNavigateToSection!(
+                1,
+                title: 'Inventory',
+                subSection: 'products',
+              );
+            }
+          },
+          onViewAllActivity: () {
+            if (widget.onNavigateToSection != null) {
+              widget.onNavigateToSection!(
+                1,
+                title: 'Stock History',
+                subSection: 'history',
+              );
+            }
+          },
+          onExploreAi: () => widget.onNavigateToIndex?.call(6),
         ),
       ],
     );
@@ -322,8 +632,8 @@ class _OverviewPageState extends State<OverviewPage> {
                   const SizedBox(height: 20),
                   Text(
                     'No location configured',
-                    style: GoogleFonts.cormorantGaramond(
-                      fontSize: 24,
+                    style: GoogleFonts.inter(
+                      fontSize: 20,
                       fontWeight: FontWeight.w600,
                       color: const Color(0xFF1E1C1A),
                     ),
@@ -385,7 +695,9 @@ class _OverviewPageState extends State<OverviewPage> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) => Dialog(
           backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Padding(
@@ -399,11 +711,7 @@ class _OverviewPageState extends State<OverviewPage> {
                     children: [
                       Text(
                         'Add Location',
-                        style: GoogleFonts.cormorantGaramond(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1E1C1A),
-                        ),
+                        style: ThreadStockTypography.modalTitle(context),
                       ),
                       IconButton(
                         onPressed: () => Navigator.of(dialogCtx).pop(),
@@ -425,15 +733,59 @@ class _OverviewPageState extends State<OverviewPage> {
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     value: locationType,
-                    decoration: const InputDecoration(
-                      labelText: 'Location Type *',
-                      border: OutlineInputBorder(),
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      color: const Color(0xFF1E1C1A),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'Retail Store', child: Text('Retail Store')),
-                      DropdownMenuItem(value: 'Warehouse', child: Text('Warehouse')),
-                      DropdownMenuItem(value: 'Showroom', child: Text('Showroom')),
-                      DropdownMenuItem(value: 'Office', child: Text('Office')),
+                    decoration: InputDecoration(
+                      labelText: 'Location Type *',
+                      labelStyle: GoogleFonts.inter(
+                        fontSize: 13,
+                        color: const Color(0xFF6B6358),
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'Retail Store',
+                        child: Text(
+                          'Retail Store',
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            color: const Color(0xFF1E1C1A),
+                          ),
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Warehouse',
+                        child: Text(
+                          'Warehouse',
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            color: const Color(0xFF1E1C1A),
+                          ),
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Showroom',
+                        child: Text(
+                          'Showroom',
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            color: const Color(0xFF1E1C1A),
+                          ),
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Office',
+                        child: Text(
+                          'Office',
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            color: const Color(0xFF1E1C1A),
+                          ),
+                        ),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => locationType = val);
@@ -474,14 +826,19 @@ class _OverviewPageState extends State<OverviewPage> {
                   ),
                   if (dialogError != null) ...[
                     const SizedBox(height: 10),
-                    Text(dialogError!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                    Text(
+                      dialogError!,
+                      style: const TextStyle(color: Colors.red, fontSize: 12),
+                    ),
                   ],
                   const SizedBox(height: 20),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       TextButton(
-                        onPressed: isSaving ? null : () => Navigator.of(dialogCtx).pop(),
+                        onPressed: isSaving
+                            ? null
+                            : () => Navigator.of(dialogCtx).pop(),
                         child: const Text('Cancel'),
                       ),
                       const SizedBox(width: 8),
@@ -491,7 +848,10 @@ class _OverviewPageState extends State<OverviewPage> {
                             : () async {
                                 final name = nameCtrl.text.trim();
                                 if (name.isEmpty) {
-                                  setDialogState(() => dialogError = 'Enter a location name.');
+                                  setDialogState(
+                                    () =>
+                                        dialogError = 'Enter a location name.',
+                                  );
                                   return;
                                 }
                                 setDialogState(() {
@@ -499,16 +859,20 @@ class _OverviewPageState extends State<OverviewPage> {
                                   dialogError = null;
                                 });
                                 try {
-                                  final bizId = CurrentBusinessService.instance.currentBusinessId;
-                                  final created = await _locationRepository.createLocation(
-                                    name: name,
-                                    locationType: locationType,
-                                    streetAddress: streetCtrl.text.trim(),
-                                    city: cityCtrl.text.trim(),
-                                    postalCode: postalCtrl.text.trim(),
-                                    businessId: bizId,
-                                  );
-                                  CurrentBusinessService.instance.setCurrentLocationId(created.id);
+                                  final bizId = CurrentBusinessService
+                                      .instance
+                                      .currentBusinessId;
+                                  final created = await _locationRepository
+                                      .createLocation(
+                                        name: name,
+                                        locationType: locationType,
+                                        streetAddress: streetCtrl.text.trim(),
+                                        city: cityCtrl.text.trim(),
+                                        postalCode: postalCtrl.text.trim(),
+                                        businessId: bizId,
+                                      );
+                                  CurrentBusinessService.instance
+                                      .setCurrentLocationId(created.id);
                                   if (context.mounted) {
                                     Navigator.of(dialogCtx).pop();
                                     _loadDashboardData();
@@ -528,7 +892,10 @@ class _OverviewPageState extends State<OverviewPage> {
                             ? const SizedBox(
                                 width: 16,
                                 height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
                               )
                             : const Text('Save Location'),
                       ),
@@ -547,11 +914,173 @@ class _OverviewPageState extends State<OverviewPage> {
     return const SizedBox.shrink();
   }
 
+  Widget _buildErrorStateView(String error) {
+    return Center(
+      child: Container(
+        key: const ValueKey('dashboard_error_state_view'),
+        margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+        padding: const EdgeInsets.all(32),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE5DACD)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              size: 48,
+              color: Color(0xFFDC2626),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Unable to load dashboard data',
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1E1C1A),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              error,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFF6B7280),
+              ),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              key: const ValueKey('dashboard_error_retry_button'),
+              onPressed: _handleManualRefresh,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Retry'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1E1C1A),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStaleDataBanner() {
+    return Container(
+      key: const ValueKey('dashboard_stale_data_warning_banner'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: Color(0xFFDC2626),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Unable to update data from server. Displaying previously cached snapshot.',
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF991B1B),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _handleManualRefresh,
+            child: Text(
+              'Retry',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFFDC2626),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAccountingDiscrepancyBanner() {
+    final warnings = _dashboardData.diagnosticWarnings;
+    final String explanationText;
+    if (warnings.any((w) => w.contains('child return lines'))) {
+      explanationText =
+          'Financial records contain an inconsistent return header (total != subtotal + tax). Merchandise net figures were calculated from authoritative child return lines.';
+    } else if (warnings.any((w) => w.contains('no child lines'))) {
+      explanationText =
+          'Financial records contain an inconsistent return header (total != subtotal + tax) with no child return lines. Merchandise net figures were derived from the authoritative header subtotal.';
+    } else {
+      explanationText =
+          'Financial records contain an inconsistent refund header. Merchandise net figures were derived from authoritative return header fields.';
+    }
+
+    return Container(
+      key: const ValueKey('dashboard_accounting_discrepancy_banner'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFCD34D)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 18,
+            color: Color(0xFFD97706),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              explanationText,
+              style: GoogleFonts.inter(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: const Color(0xFF92400E),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ===========================================================================
   // FRESH WORKSPACE GETTING STARTED COMPONENTS
   // ===========================================================================
+  bool get _hasCompleteBusinessSetup =>
+      CurrentBusinessService.instance.currentBusiness != null &&
+      _dashboardData.totalLocationsCount > 0;
+
   int get _completedSetupSteps {
-    int count = 1; // Step 0: Business & location setup
+    int count = _hasCompleteBusinessSetup ? 1 : 0;
     if (_dashboardData.hasProducts) count++;
     if (_dashboardData.hasStock) count++;
     if (_dashboardData.hasCompletedSale) count++;
@@ -559,7 +1088,8 @@ class _OverviewPageState extends State<OverviewPage> {
   }
 
   Widget _buildFreshHero() {
-    final biz = CurrentBusinessService.instance.currentBusiness?.legalName.trim();
+    final biz = CurrentBusinessService.instance.currentBusiness?.legalName
+        .trim();
     final bizName = (biz != null && biz.isNotEmpty) ? biz : 'LaunchGrid';
 
     return LiveDashboardHeader(
@@ -573,6 +1103,10 @@ class _OverviewPageState extends State<OverviewPage> {
   }
 
   Widget _buildGettingStartedPanel() {
+    final authorization = AuthorizationService.instance;
+    final canAddProduct = authorization.can('inventory.manage');
+    final canAddSupplier = authorization.can('purchasing.manage');
+    final hasBusinessSetup = _hasCompleteBusinessSetup;
     final completed = _completedSetupSteps;
     final hasProducts = _dashboardData.hasProducts;
     final hasStock = _dashboardData.hasStock;
@@ -615,8 +1149,8 @@ class _OverviewPageState extends State<OverviewPage> {
               Expanded(
                 child: Text(
                   'Get started with ThreadStock',
-                  style: GoogleFonts.cormorantGaramond(
-                    fontSize: 24,
+                  style: GoogleFonts.inter(
+                    fontSize: 20,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFF1E1C1A),
                   ),
@@ -649,30 +1183,34 @@ class _OverviewPageState extends State<OverviewPage> {
               value: completed / 4.0,
               minHeight: 4,
               backgroundColor: const Color(0xFFEFE9DF),
-              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFBA8A55)),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                Color(0xFFBA8A55),
+              ),
             ),
           ),
           const SizedBox(height: 24),
 
           // Step 0: Business & location setup
           _buildChecklistRow(
-            isDone: true,
+            isDone: hasBusinessSetup,
             stepNumber: 0,
             title: 'Business & location setup',
-            subtitle: 'Store location and currency configured.',
+            subtitle: hasBusinessSetup
+                ? 'Store location and currency configured.'
+                : 'Configure business details and store locations.',
           ),
           _buildStepDivider(),
 
           // Step 1: Add your first product
           _buildChecklistRow(
             isDone: hasProducts,
-            isActive: !hasProducts,
+            isActive: !hasProducts && canAddProduct,
             stepNumber: 1,
             title: 'Add your first product',
             subtitle: hasProducts
                 ? '${_dashboardData.totalProductsCount} product${_dashboardData.totalProductsCount == 1 ? '' : 's'} created.'
                 : 'Create a product, price it and add variants.',
-            action: !hasProducts
+            action: !hasProducts && canAddProduct
                 ? ElevatedButton(
                     key: const ValueKey('fresh_setup_add_product_button'),
                     style: _primaryStepButtonStyle(),
@@ -712,19 +1250,23 @@ class _OverviewPageState extends State<OverviewPage> {
             subtitle: hasSuppliers
                 ? '${_dashboardData.supplierCount} supplier connected.'
                 : (_supplierSkipped
-                    ? 'Optional step skipped.'
-                    : 'Optional — connect a supplier for purchasing.'),
+                      ? 'Optional step skipped.'
+                      : 'Optional — connect a supplier for purchasing.'),
             action: (!hasSuppliers && !_supplierSkipped)
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      OutlinedButton(
-                        key: const ValueKey('fresh_setup_add_supplier_button'),
-                        style: _secondaryStepButtonStyle(),
-                        onPressed: _handleAddSupplier,
-                        child: const Text('Add Supplier'),
-                      ),
-                      const SizedBox(width: 8),
+                      if (canAddSupplier) ...[
+                        OutlinedButton(
+                          key: const ValueKey(
+                            'fresh_setup_add_supplier_button',
+                          ),
+                          style: _secondaryStepButtonStyle(),
+                          onPressed: _handleAddSupplier,
+                          child: const Text('Add Supplier'),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       TextButton(
                         key: const ValueKey('fresh_setup_skip_supplier_button'),
                         style: TextButton.styleFrom(
@@ -734,7 +1276,8 @@ class _OverviewPageState extends State<OverviewPage> {
                             fontWeight: FontWeight.w500,
                           ),
                         ),
-                        onPressed: () => setState(() => _supplierSkipped = true),
+                        onPressed: () =>
+                            setState(() => _supplierSkipped = true),
                         child: const Text('Skip'),
                       ),
                     ],
@@ -760,13 +1303,13 @@ class _OverviewPageState extends State<OverviewPage> {
                     child: const Text('Start a Sale'),
                   )
                 : (!hasSale && !hasStock
-                    ? OutlinedButton(
-                        key: const ValueKey('fresh_setup_start_sale_button'),
-                        style: _mutedStepButtonStyle(),
-                        onPressed: _handleStartSale,
-                        child: const Text('Start a Sale'),
-                      )
-                    : null),
+                      ? OutlinedButton(
+                          key: const ValueKey('fresh_setup_start_sale_button'),
+                          style: _mutedStepButtonStyle(),
+                          onPressed: _handleStartSale,
+                          child: const Text('Start a Sale'),
+                        )
+                      : null),
           ),
         ],
       ),
@@ -860,14 +1403,17 @@ class _OverviewPageState extends State<OverviewPage> {
                         color: isDone
                             ? const Color(0xFF1E1C1A)
                             : (isActive
-                                ? const Color(0xFF1E1C1A)
-                                : const Color(0xFF5E574E)),
+                                  ? const Color(0xFF1E1C1A)
+                                  : const Color(0xFF5E574E)),
                       ),
                     ),
                     if (isOptional && !isDone) ...[
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF5EFE6),
                           borderRadius: BorderRadius.circular(4),
@@ -895,10 +1441,7 @@ class _OverviewPageState extends State<OverviewPage> {
               ],
             ),
           ),
-          if (action != null) ...[
-            const SizedBox(width: 16),
-            action,
-          ],
+          if (action != null) ...[const SizedBox(width: 16), action],
         ],
       ),
     );
@@ -914,10 +1457,7 @@ class _OverviewPageState extends State<OverviewPage> {
       foregroundColor: Colors.white,
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      textStyle: GoogleFonts.inter(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-      ),
+      textStyle: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
     );
   }
 
@@ -927,10 +1467,7 @@ class _OverviewPageState extends State<OverviewPage> {
       side: const BorderSide(color: Color(0xFFD5CDC2)),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      textStyle: GoogleFonts.inter(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-      ),
+      textStyle: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
     );
   }
 
@@ -940,10 +1477,7 @@ class _OverviewPageState extends State<OverviewPage> {
       side: const BorderSide(color: Color(0xFFE2DACF)),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      textStyle: GoogleFonts.inter(
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-      ),
+      textStyle: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500),
     );
   }
 
@@ -953,6 +1487,11 @@ class _OverviewPageState extends State<OverviewPage> {
     final salesFormatted = '$sym${(salesCents / 100).toStringAsFixed(0)}';
     final totalStock = _dashboardData.totalStockCount;
     final totalProducts = _dashboardData.totalProductsCount;
+    final scopeName =
+        (_dashboardData.locationName != null &&
+            _dashboardData.locationName!.isNotEmpty)
+        ? _dashboardData.locationName!
+        : 'All Locations';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -968,7 +1507,7 @@ class _OverviewPageState extends State<OverviewPage> {
         children: [
           _statusSummaryItem('Products', '$totalProducts'),
           Container(width: 1, height: 14, color: const Color(0xFFDFD7CA)),
-          _statusSummaryItem('Stock', '$totalStock'),
+          _statusSummaryItem('Stock', '$totalStock', scope: scopeName),
           Container(width: 1, height: 14, color: const Color(0xFFDFD7CA)),
           _statusSummaryItem('Sales', salesFormatted),
         ],
@@ -976,7 +1515,7 @@ class _OverviewPageState extends State<OverviewPage> {
     );
   }
 
-  Widget _statusSummaryItem(String label, String value) {
+  Widget _statusSummaryItem(String label, String value, {String? scope}) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -988,6 +1527,16 @@ class _OverviewPageState extends State<OverviewPage> {
             color: const Color(0xFF8C7B6B),
           ),
         ),
+        if (scope != null) ...[
+          Text(
+            '($scope) ',
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF8C7B6B),
+            ),
+          ),
+        ],
         Text(
           value,
           style: GoogleFonts.inter(
@@ -1001,6 +1550,7 @@ class _OverviewPageState extends State<OverviewPage> {
   }
 
   void _handleAddProduct() {
+    if (!AuthorizationService.instance.can('inventory.manage')) return;
     if (widget.onNavigateToSection != null) {
       widget.onNavigateToSection!(1, title: 'Add Product');
     } else {
@@ -1013,7 +1563,7 @@ class _OverviewPageState extends State<OverviewPage> {
       _openStockAdjustmentDialog(_dashboardData.firstProductId);
     } else {
       if (widget.onNavigateToSection != null) {
-        widget.onNavigateToSection!(1, title: 'Inventory');
+        widget.onNavigateToSection!(1, title: 'Stock Adjustment');
       } else {
         widget.onNavigateToIndex?.call(1);
       }
@@ -1042,10 +1592,19 @@ class _OverviewPageState extends State<OverviewPage> {
   }
 
   void _handleAddSupplier() {
+    if (!AuthorizationService.instance.can('purchasing.manage')) return;
     _showAddSupplierDialog();
   }
 
   void _showAddSupplierDialog() {
+    final businessId = CurrentBusinessService.instance.currentBusinessId;
+    if (businessId == null) return;
+    final authGeneration = AuthService.authGeneration;
+    bool isCurrentWorkspace() =>
+        mounted &&
+        AuthService.authGeneration == authGeneration &&
+        CurrentBusinessService.instance.currentBusinessId == businessId;
+
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
@@ -1055,14 +1614,12 @@ class _OverviewPageState extends State<OverviewPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           title: Text(
             'Add Supplier',
-            style: GoogleFonts.cormorantGaramond(
-              fontSize: 22,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF1E1C1A),
-            ),
+            style: ThreadStockTypography.modalTitle(context),
           ),
           content: SizedBox(
             width: 400,
@@ -1113,29 +1670,44 @@ class _OverviewPageState extends State<OverviewPage> {
                   : () async {
                       final name = nameCtrl.text.trim();
                       if (name.isEmpty) return;
+                      if (!isCurrentWorkspace() ||
+                          !AuthorizationService.instance.can(
+                            'purchasing.manage',
+                          )) {
+                        Navigator.of(ctx).pop();
+                        return;
+                      }
                       setDialogState(() => isSaving = true);
                       try {
                         await SupplierRepository().createSupplier(
+                          businessId: businessId,
                           name: name,
-                          contactEmail: emailCtrl.text.trim().isEmpty ? null : emailCtrl.text.trim(),
-                          contactPhone: phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
+                          contactEmail: emailCtrl.text.trim().isEmpty
+                              ? null
+                              : emailCtrl.text.trim(),
+                          contactPhone: phoneCtrl.text.trim().isEmpty
+                              ? null
+                              : phoneCtrl.text.trim(),
                         );
+                        if (!isCurrentWorkspace()) return;
                         if (ctx.mounted) Navigator.of(ctx).pop();
                         _loadDashboardData();
                       } catch (e) {
+                        if (!ctx.mounted || !isCurrentWorkspace()) return;
                         setDialogState(() => isSaving = false);
-                        if (ctx.mounted) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(content: Text('Error saving supplier: $e')),
-                          );
-                        }
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(content: Text('Error saving supplier: $e')),
+                        );
                       }
                     },
               child: isSaving
                   ? const SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : const Text('Save Supplier'),
             ),
@@ -1168,17 +1740,16 @@ class _OverviewPageState extends State<OverviewPage> {
             const SizedBox(width: 8),
             Text(
               'Stock Required',
-              style: GoogleFonts.cormorantGaramond(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF1E1C1A),
-              ),
+              style: ThreadStockTypography.modalTitle(context),
             ),
           ],
         ),
         content: Text(
           'Add stock before starting a sale.',
-          style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF5E574E)),
+          style: GoogleFonts.inter(
+            fontSize: 14,
+            color: const Color(0xFF5E574E),
+          ),
         ),
         actions: [
           TextButton(
@@ -1206,7 +1777,8 @@ class _OverviewPageState extends State<OverviewPage> {
   // 1. GREETING ROW
   // ===========================================================================
   Widget _buildGreetingRow() {
-    final biz = CurrentBusinessService.instance.currentBusiness?.legalName.trim();
+    final biz = CurrentBusinessService.instance.currentBusiness?.legalName
+        .trim();
     final bizName = (biz != null && biz.isNotEmpty) ? biz : 'LaunchGrid';
 
     return LiveDashboardHeader(
@@ -1218,1133 +1790,4 @@ class _OverviewPageState extends State<OverviewPage> {
       isFreshMode: false,
     );
   }
-
-  // ===========================================================================
-  // 2. 4 KPI METRICS ROW
-  // ===========================================================================
-  Widget _buildKpiRow() {
-    final sym = _dashboardData.currencySymbol;
-    final salesCents = _dashboardData.todaySalesCents;
-    final salesFormatted = '$sym${(salesCents / 100).toStringAsFixed(0)}';
-    final totalStock = _dashboardData.totalStockCount;
-    final lowStock = _dashboardData.lowStockCount;
-    final pendingTransfers = _dashboardData.resolvedPendingTransfers;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 900;
-        if (isCompact) {
-          return Column(
-            children: [
-              _buildKpiCard(
-                icon: Icons.verified_outlined,
-                iconColor: const Color(0xFF059669),
-                iconBgColor: const Color(0xFFD1FAE5),
-                title: "Today's Sales",
-                value: salesFormatted,
-                tooltip: 'Sum of completed sales for today at the selected business/location.',
-              ),
-              const SizedBox(height: 14),
-              _buildKpiCard(
-                icon: Icons.inventory_2_outlined,
-                iconColor: const Color(0xFF2563EB),
-                iconBgColor: const Color(0xFFDBEAFE),
-                title: 'Total Stock',
-                value: '$totalStock',
-                tooltip: 'Sellable units currently available across tracked inventory.',
-              ),
-              const SizedBox(height: 14),
-              _buildKpiCard(
-                icon: Icons.warning_amber_rounded,
-                iconColor: const Color(0xFFDC2626),
-                iconBgColor: const Color(0xFFFEE2E2),
-                title: 'Low-Stock SKUs',
-                value: '$lowStock SKUs',
-                tooltip: 'Tracked SKUs at or below their configured low-stock threshold.',
-              ),
-              const SizedBox(height: 14),
-              _buildKpiCard(
-                icon: Icons.local_shipping_outlined,
-                iconColor: const Color(0xFFD97706),
-                iconBgColor: const Color(0xFFFEF3C7),
-                title: 'Pending Transfers',
-                value: pendingTransfers,
-                tooltip: 'Transfers awaiting completion.',
-              ),
-            ],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(
-              child: _buildKpiCard(
-                icon: Icons.verified_outlined,
-                iconColor: const Color(0xFF059669),
-                iconBgColor: const Color(0xFFD1FAE5),
-                title: "Today's Sales",
-                value: salesFormatted,
-                tooltip: 'Sum of completed sales for today at the selected business/location.',
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildKpiCard(
-                icon: Icons.inventory_2_outlined,
-                iconColor: const Color(0xFF2563EB),
-                iconBgColor: const Color(0xFFDBEAFE),
-                title: 'Total Stock',
-                value: '$totalStock',
-                tooltip: 'Sellable units currently available across tracked inventory.',
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildKpiCard(
-                icon: Icons.warning_amber_rounded,
-                iconColor: const Color(0xFFDC2626),
-                iconBgColor: const Color(0xFFFEE2E2),
-                title: 'Low-Stock SKUs',
-                value: '$lowStock SKUs',
-                tooltip: 'Tracked SKUs at or below their configured low-stock threshold.',
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: _buildKpiCard(
-                icon: Icons.local_shipping_outlined,
-                iconColor: const Color(0xFFD97706),
-                iconBgColor: const Color(0xFFFEF3C7),
-                title: 'Pending Transfers',
-                value: pendingTransfers,
-                tooltip: 'Transfers awaiting completion.',
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildKpiCard({
-    required IconData icon,
-    required Color iconColor,
-    required Color iconBgColor,
-    required String title,
-    required String value,
-    String? tooltip,
-    String? badgeText,
-    Color? badgeColor,
-    Color? badgeTextColor,
-  }) {
-    Widget card = Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x05000000),
-            blurRadius: 10,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: iconBgColor,
-                  shape: BoxShape.circle,
-                ),
-                child: Center(child: Icon(icon, size: 20, color: iconColor)),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                value,
-                style: GoogleFonts.inter(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF111827),
-                  letterSpacing: -0.3,
-                ),
-              ),
-              if (badgeText != null) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: badgeColor ?? const Color(0xFFDCFCE7),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    badgeText,
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: badgeTextColor ?? const Color(0xFF16A34A),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-
-    if (tooltip != null && tooltip.isNotEmpty) {
-      card = Tooltip(
-        message: tooltip,
-        waitDuration: const Duration(milliseconds: 300),
-        showDuration: const Duration(seconds: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        textStyle: GoogleFonts.inter(
-          fontSize: 12,
-          fontWeight: FontWeight.w400,
-          color: Colors.white,
-        ),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1E293B),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: card,
-      );
-    }
-
-    return card;
-  }
-
-  // ===========================================================================
-  // 3. RECENT ACTIVITY CARD (Left Column)
-  // ===========================================================================
-  Widget _buildRecentActivityCard() {
-    final activities = _dashboardData.recentActivities;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Recent Activity',
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF111827),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (activities.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFBF8F4),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.history_rounded,
-                        size: 22,
-                        color: Color(0xFFBA8A55),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No activity yet',
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF181513),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Text(
-                        'Activity will appear here as you add products, make sales, receive stock and transfer inventory.',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: const Color(0xFF6B7280),
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            Column(
-              children: activities.map((act) {
-                return _buildActivityItem(
-                  icon: act['icon'] as IconData? ?? Icons.inventory_2_outlined,
-                  iconColor:
-                      act['iconColor'] as Color? ?? const Color(0xFF059669),
-                  iconBg: act['iconBg'] as Color? ?? const Color(0xFFD1FAE5),
-                  title: act['title'] as String? ?? '',
-                  subtitle: act['subtitle'] as String?,
-                  detail: act['detail'] as String?,
-                  time: act['time'] as String? ?? '',
-                );
-              }).toList(),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActivityItem({
-    required IconData icon,
-    required Color iconColor,
-    required Color iconBg,
-    required String title,
-    String? subtitle,
-    String? detail,
-    required String time,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            margin: const EdgeInsets.only(top: 2),
-            decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
-            child: Center(child: Icon(icon, size: 16, color: iconColor)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      title,
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF1E293B),
-                      ),
-                    ),
-                    Text(
-                      time,
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        color: const Color(0xFF94A3B8),
-                      ),
-                    ),
-                  ],
-                ),
-                if (subtitle != null && subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF334155),
-                    ),
-                  ),
-                ],
-                if (detail != null && detail.isNotEmpty) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    detail,
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      color: const Color(0xFF64748B),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // 4. SALES TREND CHART CARD (Right Column)
-  // ===========================================================================
-  Widget _buildSalesTrendCard() {
-    final hasSales = _dashboardData.hasSalesData;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Sales Trend',
-                style: GoogleFonts.inter(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF111827),
-                ),
-              ),
-              Row(
-                children: ['7D', '30D', '90D'].map((tab) {
-                  final isSelected = tab == _selectedChartTab;
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(6),
-                    onTap: () {
-                      if (_selectedChartTab != tab) {
-                        setState(() {
-                          _selectedChartTab = tab;
-                        });
-                        _loadDashboardData();
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      margin: const EdgeInsets.only(left: 4),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? const Color(0xFFF1F5F9)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        tab,
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: isSelected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: isSelected
-                              ? const Color(0xFF1E293B)
-                              : const Color(0xFF64748B),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (!hasSales)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 36),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFBF8F4),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.show_chart_rounded,
-                        size: 22,
-                        color: Color(0xFFBA8A55),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No sales data yet',
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF181513),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Sales trends will populate as transactions occur.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: const Color(0xFF6B7280),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else ...[
-            SizedBox(
-              height: 170,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: _SalesChartPainter(
-                  points: _dashboardData.salesTrend,
-                  currencySymbol: _dashboardData.currencySymbol,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: _buildChartLabels(),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _buildChartLabels() {
-    final trend = _dashboardData.salesTrend;
-    if (trend.isEmpty) return const [];
-
-    List<String> labels;
-    if (trend.length <= 7) {
-      labels = trend.map((p) => p['date'] as String? ?? '').toList();
-    } else {
-      const int targetCount = 7;
-      final step = (trend.length - 1) / (targetCount - 1);
-      labels = [
-        for (int i = 0; i < targetCount; i++)
-          trend[(i * step).round()]['date'] as String? ?? '',
-      ];
-    }
-
-    return labels.map((day) {
-      return Text(
-        day,
-        style: GoogleFonts.inter(
-          fontSize: 11.5,
-          color: const Color(0xFF94A3B8),
-          fontWeight: FontWeight.w400,
-        ),
-      );
-    }).toList();
-  }
-
-  // ===========================================================================
-  // 5. BOTTOM ROW CARDS
-  // ===========================================================================
-  Widget _buildTopCategoriesCard() {
-    final categories = _dashboardData.topCategories;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Top Categories',
-            style: GoogleFonts.inter(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF111827),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (categories.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFBF8F4),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.pie_chart_outline_rounded,
-                        size: 20,
-                        color: Color(0xFFBA8A55),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'No category data yet',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF181513),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        'Categories will appear here once products are added to your catalog.',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          color: const Color(0xFF6B7280),
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            Row(
-              children: [
-                SizedBox(
-                  width: 96,
-                  height: 96,
-                  child: CustomPaint(
-                    painter: _CategoryDonutPainter(),
-                    child: Center(
-                      child: Text(
-                        '${categories.length}',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF111827),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: categories.take(4).map((c) {
-                      return _buildCategoryLegendItem(
-                        c['name'] as String? ?? '',
-                        c['percent'] as String? ?? '0%',
-                        const Color(0xFFD97706),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCategoryLegendItem(String label, String percent, Color color) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  color: const Color(0xFF64748B),
-                ),
-              ),
-            ],
-          ),
-          Text(
-            percent,
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF1E293B),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStockHealthCard() {
-    final hasInventory = _dashboardData.hasInventory;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Stock Health',
-            style: GoogleFonts.inter(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFF111827),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (!hasInventory)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFBF8F4),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.inventory_2_outlined,
-                        size: 20,
-                        color: Color(0xFFBA8A55),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'No inventory data yet',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF181513),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        'Stock health metrics will update as inventory is received.',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          color: const Color(0xFF6B7280),
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else ...[
-            _buildHealthBar(
-              'In Stock',
-              _dashboardData.stockHealth['inStock'] ?? 0,
-              _dashboardData.stockHealthPercentages['inStock'] ?? (hasInventory ? '100%' : '0%'),
-              _dashboardData.stockHealthRatios['inStock'] ?? (hasInventory ? 1.0 : 0.0),
-              const Color(0xFF047857),
-            ),
-            const SizedBox(height: 10),
-            _buildHealthBar(
-              'Low Stock',
-              _dashboardData.stockHealth['lowStock'] ?? 0,
-              _dashboardData.stockHealthPercentages['lowStock'] ?? '0%',
-              _dashboardData.stockHealthRatios['lowStock'] ?? 0.0,
-              const Color(0xFFD97706),
-            ),
-            const SizedBox(height: 10),
-            _buildHealthBar(
-              'Out of Stock',
-              _dashboardData.stockHealth['outOfStock'] ?? 0,
-              _dashboardData.stockHealthPercentages['outOfStock'] ?? '0%',
-              _dashboardData.stockHealthRatios['outOfStock'] ?? 0.0,
-              const Color(0xFFDC2626),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHealthBar(
-    String label,
-    int count,
-    String percent,
-    double ratio,
-    Color color,
-  ) {
-    return Row(
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 6),
-        SizedBox(
-          width: 80,
-          child: Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              color: const Color(0xFF64748B),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 8,
-              backgroundColor: const Color(0xFFF1F5F9),
-              valueColor: AlwaysStoppedAnimation<Color>(color),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        SizedBox(
-          width: 36,
-          child: Text(
-            count.toString(),
-            textAlign: TextAlign.right,
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              color: const Color(0xFF64748B),
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 32,
-          child: Text(
-            percent,
-            textAlign: TextAlign.right,
-            style: GoogleFonts.inter(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAiInsightCard() {
-    final hasRealInsight =
-        _dashboardData.aiInsight != null &&
-        _dashboardData.aiInsight!.isNotEmpty;
-    final insightText = hasRealInsight
-        ? _dashboardData.aiInsight!
-        : 'Insights will appear once there is enough business activity to analyze.';
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB).withOpacity(0.5),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFDE68A)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.auto_awesome,
-                size: 14,
-                color: Color(0xFFBA8A55),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'ThreadStock AI',
-                style: GoogleFonts.inter(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF8D6433),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            insightText,
-            style: GoogleFonts.inter(
-              fontSize: 12.5,
-              height: 1.45,
-              color: const Color(0xFF451A03),
-            ),
-          ),
-          if (hasRealInsight) ...[
-            const SizedBox(height: 14),
-            InkWell(
-              onTap: () {
-                widget.onNavigateToIndex?.call(6); // AI Studio / Insights
-              },
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFFCD34D)),
-                ),
-                child: Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'View Recommendation',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFFB45309),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 14,
-                        color: Color(0xFFB45309),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// =============================================================================
-// CUSTOM PAINTERS (Used only when real data is present)
-// =============================================================================
-
-class _SalesChartPainter extends CustomPainter {
-  final List<Map<String, dynamic>> points;
-  final String currencySymbol;
-
-  _SalesChartPainter({
-    this.points = const [],
-    this.currencySymbol = '₹',
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const double paddingBottom = 16.0;
-    const double paddingTop = 20.0;
-    const double paddingLeft = 10.0;
-    const double paddingRight = 10.0;
-
-    final chartWidth = size.width - paddingLeft - paddingRight;
-    final chartHeight = size.height - paddingTop - paddingBottom;
-
-    if (chartWidth <= 0 || chartHeight <= 0) return;
-
-    // 1. Grid Lines
-    final gridPaint = Paint()
-      ..color = const Color(0xFFF1F5F9)
-      ..strokeWidth = 1.0;
-
-    for (int i = 0; i <= 3; i++) {
-      final y = paddingTop + chartHeight * (i / 3.0);
-      canvas.drawLine(
-        Offset(paddingLeft, y),
-        Offset(size.width - paddingRight, y),
-        gridPaint,
-      );
-    }
-
-    if (points.isEmpty) return;
-
-    // 2. Compute Max Value
-    double maxVal = 0.0;
-    for (final p in points) {
-      final val = (p['amount'] as num?)?.toDouble() ?? 0.0;
-      if (val > maxVal) maxVal = val;
-    }
-
-    final double effectiveMax = maxVal > 0 ? maxVal * 1.18 : 1000.0;
-
-    // 3. Compute Coordinates
-    final List<Offset> offsets = [];
-    final n = points.length;
-    for (int i = 0; i < n; i++) {
-      final x = n == 1
-          ? paddingLeft + chartWidth / 2
-          : paddingLeft + (i / (n - 1)) * chartWidth;
-      final val = (points[i]['amount'] as num?)?.toDouble() ?? 0.0;
-      final normalizedY = (val / effectiveMax).clamp(0.0, 1.0);
-      final y = paddingTop + chartHeight * (1.0 - normalizedY);
-      offsets.add(Offset(x, y));
-    }
-
-    // 4. Gradient Fill Under Curve
-    final fillPath = Path();
-    fillPath.moveTo(offsets.first.dx, paddingTop + chartHeight);
-    for (final pt in offsets) {
-      fillPath.lineTo(pt.dx, pt.dy);
-    }
-    fillPath.lineTo(offsets.last.dx, paddingTop + chartHeight);
-    fillPath.close();
-
-    final fillPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Color(0x33C5A059),
-          Color(0x00C5A059),
-        ],
-      ).createShader(Rect.fromLTWH(0, paddingTop, size.width, chartHeight));
-
-    canvas.drawPath(fillPath, fillPaint);
-
-    // 5. Line Stroke
-    final linePath = Path();
-    linePath.moveTo(offsets.first.dx, offsets.first.dy);
-    for (int i = 1; i < offsets.length; i++) {
-      linePath.lineTo(offsets[i].dx, offsets[i].dy);
-    }
-
-    final strokePaint = Paint()
-      ..color = const Color(0xFFC5A059)
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    canvas.drawPath(linePath, strokePaint);
-
-    // 6. Data Points & Value Badges for Non-Zero Points
-    final dotFillPaint = Paint()..color = Colors.white;
-    final dotBorderPaint = Paint()
-      ..color = const Color(0xFFC5A059)
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-
-    for (int i = 0; i < offsets.length; i++) {
-      final val = (points[i]['amount'] as num?)?.toDouble() ?? 0.0;
-      final pt = offsets[i];
-
-      // Draw dot for points with value > 0 or latest point
-      if (val > 0 || i == offsets.length - 1) {
-        canvas.drawCircle(pt, 4.0, dotFillPaint);
-        canvas.drawCircle(pt, 4.0, dotBorderPaint);
-      }
-
-      // Draw value badge for non-zero points
-      if (val > 0) {
-        final textSpan = TextSpan(
-          text: '$currencySymbol${val.toStringAsFixed(0)}',
-          style: GoogleFonts.inter(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF181513),
-          ),
-        );
-        final tp = TextPainter(
-          text: textSpan,
-          textDirection: TextDirection.ltr,
-        )..layout();
-
-        final badgeX = (pt.dx - tp.width / 2).clamp(
-          paddingLeft,
-          size.width - paddingRight - tp.width,
-        );
-        final badgeY = pt.dy - tp.height - 6;
-        tp.paint(canvas, Offset(badgeX, badgeY));
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SalesChartPainter oldDelegate) {
-    return oldDelegate.points != points ||
-        oldDelegate.currencySymbol != currencySymbol;
-  }
-}
-
-class _CategoryDonutPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2;
-    const strokeWidth = 12.0;
-
-    final paint = Paint()
-      ..color = const Color(0xFFBA8A55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius - strokeWidth / 2),
-      -math.pi / 2,
-      math.pi * 1.5,
-      false,
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

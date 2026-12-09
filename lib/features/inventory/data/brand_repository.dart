@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../../core/services/json_response_helper.dart';
 import '../../onboarding/data/onboarding_repository.dart';
 import '../domain/models/brand.dart';
 
@@ -45,8 +46,12 @@ class BrandRepository {
       if (file.existsSync()) {
         try {
           final content = file.readAsStringSync();
-          if (content.isNotEmpty) {
-            data = jsonDecode(content) as Map<String, dynamic>;
+          final parsed =
+              JsonResponseHelper.decodeOptionalJsonResponse<
+                Map<String, dynamic>
+              >(content, source: 'BrandRepository.saveToDiskCache');
+          if (parsed != null) {
+            data = parsed;
           }
         } catch (_) {}
       }
@@ -64,9 +69,13 @@ class BrandRepository {
       if (file == null || !file.existsSync()) return null;
 
       final content = file.readAsStringSync();
-      if (content.isEmpty) return null;
+      final data =
+          JsonResponseHelper.decodeOptionalJsonResponse<Map<String, dynamic>>(
+            content,
+            source: 'BrandRepository.loadFromDiskCache',
+          );
+      if (data == null) return null;
 
-      final data = jsonDecode(content) as Map<String, dynamic>;
       final listJson = data[businessId] as List<dynamic>?;
       if (listJson == null) return null;
 

@@ -1,0 +1,119 @@
+Product Name,SKU,Barcode,Color,Size,Fabric,Category,Unit Cost,Retail Price,Quantity,Location,Supplier,Notes
+Classic Oxford Shirt,OXF-WHI-S,8900001000011,White,S,Cotton,Shirts,620,1499,1,Central Warehouse,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-WHI-M,8900001000028,White,M,Cotton,Shirts,620,1499,32,Central Warehouse,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-WHI-L,8900001000035,White,L,Cotton,Shirts,620,1499,37,Central Warehouse,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-WHI-XL,8900001000042,White,XL,Cotton,Shirts,620,1499,6,Main Store,Loomcraft Textiles,New arrival
+Classic Oxford Shirt,OXF-SKY-S,8900001000059,Sky Blue,S,Cotton,Shirts,620,1499,12,Main Store,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-SKY-M,8900001000066,Sky Blue,M,Cotton,Shirts,620,1499,19,Main Store,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-SKY-L,8900001000073,Sky Blue,L,Cotton,Shirts,620,1499,28,Central Warehouse,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-SKY-XL,8900001000080,Sky Blue,XL,Cotton,Shirts,620,1499,27,Main Store,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-NAV-S,8900001000097,Navy,S,Cotton,Shirts,620,1499,35,Main Store,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-NAV-M,8900001000103,Navy,M,Cotton,Shirts,620,1499,29,Main Store,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-NAV-L,8900001000110,Navy,L,Cotton,Shirts,620,1499,4,Central Warehouse,Loomcraft Textiles,
+Classic Oxford Shirt,OXF-NAV-XL,8900001000127,Navy,XL,Cotton,Shirts,620,1499,37,Main Store,Loomcraft Textiles,
+Linen Casual Shirt,LIN-BEI-S,8900001000134,Beige,S,Linen,Shirts,780,1899,32,Main Store,Loomcraft Textiles,
+Linen Casual Shirt,LIN-BEI-M,8900001000141,Beige,M,Linen,Shirts,780,1899,7,Main Store,Loomcraft Textiles,Limited edition
+Linen Casual Shirt,LIN-BEI-L,8900001000158,Beige,L,Linen,Shirts,780,1899,39,Central Warehouse,Loomcraft Textiles,New arrival
+Linen Casual Shirt,LIN-BEI-XL,8900001000165,Beige,XL,Linen,Shirts,780,1899,33,Main Store,Loomcraft Textiles,
+Linen Casual Shirt,LIN-OLI-S,8900001000172,Olive,S,Linen,Shirts,780,1899,13,Main Store,Loomcraft Textiles,
+Linen Casual Shirt,LIN-OLI-M,8900001000189,Olive,M,Linen,Shirts,780,1899,40,Main Store,Loomcraft Textiles,
+Linen Casual Shirt,LIN-OLI-L,8900001000196,Olive,L,Linen,Shirts,780,1899,25,Main Store,Loomcraft Textiles,
+Linen Casual Shirt,LIN-OLI-XL,8900001000202,Olive,XL,Linen,Shirts,780,1899,31,Main Store,Loomcraft Textiles,Seasonal
+Slim Fit Chinos,CHN-KHA-30,8900001000219,Khaki,30,Cotton Twill,Trousers,850,2199,6,Main Store,Urban Weave,
+Slim Fit Chinos,CHN-KHA-32,8900001000226,Khaki,32,Cotton Twill,Trousers,850,2199,39,Central Warehouse,Urban Weave,
+Slim Fit Chinos,CHN-KHA-34,8900001000233,Khaki,34,Cotton Twill,Trousers,850,2199,22,Main Store,Urban Weave,
+Slim Fit Chinos,CHN-KHA-36,8900001000240,Khaki,36,Cotton Twill,Trousers,850,2199,37,Central Warehouse,Urban Weave,
+Slim Fit Chinos,CHN-NAV-30,8900001000257,Navy,30,Cotton Twill,Trousers,850,2199,8,Central Warehouse,Urban Weave,
+Slim Fit Chinos,CHN-NAV-32,8900001000264,Navy,32,Cotton Twill,Trousers,850,2199,12,Main Store,Urban Weave,
+Slim Fit Chinos,CHN-NAV-34,8900001000271,Navy,34,Cotton Twill,Trousers,850,2199,17,Central Warehouse,Urban Weave,
+Slim Fit Chinos,CHN-NAV-36,8900001000288,Navy,36,Cotton Twill,Trousers,850,2199,23,Central Warehouse,Urban Weave,
+Slim Fit Chinos,CHN-BLA-30,8900001000295,Black,30,Cotton Twill,Trousers,850,2299,4,Main Store,Urban Weave,Best seller
+Slim Fit Chinos,CHN-BLA-32,8900001000301,Black,32,Cotton Twill,Trousers,850,2299,4,Main Store,Urban Weave,New arrival
+Slim Fit Chinos,CHN-BLA-34,8900001000318,Black,34,Cotton Twill,Trousers,850,2299,18,Main Store,Urban Weave,
+Slim Fit Chinos,CHN-BLA-36,8900001000325,Black,36,Cotton Twill,Trousers,850,2299,0,Main Store,Urban Weave,Seasonal
+Straight Fit Denim Jeans,DEN-IND-30,8900001000332,Indigo,30,Denim,Denim,980,2599,28,Main Store,Indigo Mills,
+Straight Fit Denim Jeans,DEN-IND-32,8900001000349,Indigo,32,Denim,Denim,980,2599,42,Central Warehouse,Indigo Mills,
+Straight Fit Denim Jeans,DEN-IND-34,8900001000356,Indigo,34,Denim,Denim,980,2599,14,Main Store,Indigo Mills,
+Straight Fit Denim Jeans,DEN-IND-36,8900001000363,Indigo,36,Denim,Denim,980,2599,38,Main Store,Indigo Mills,
+Straight Fit Denim Jeans,DEN-BLA-30,8900001000370,Black,30,Denim,Denim,980,2699,14,Central Warehouse,Indigo Mills,
+Straight Fit Denim Jeans,DEN-BLA-32,8900001000387,Black,32,Denim,Denim,980,2699,32,Main Store,Indigo Mills,Limited edition
+Straight Fit Denim Jeans,DEN-BLA-34,8900001000394,Black,34,Denim,Denim,980,2699,18,Main Store,Indigo Mills,New arrival
+Straight Fit Denim Jeans,DEN-BLA-36,8900001000400,Black,36,Denim,Denim,980,2699,10,Main Store,Indigo Mills,
+Merino Wool Sweater,MER-CHA-S,8900001000417,Charcoal,S,Merino Wool,Knitwear,1350,3499,7,Main Store,Himalaya Knits,
+Merino Wool Sweater,MER-CHA-M,8900001000424,Charcoal,M,Merino Wool,Knitwear,1350,3499,25,Main Store,Himalaya Knits,New arrival
+Merino Wool Sweater,MER-CHA-L,8900001000431,Charcoal,L,Merino Wool,Knitwear,1350,3499,35,Main Store,Himalaya Knits,Limited edition
+Merino Wool Sweater,MER-BUR-S,8900001000448,Burgundy,S,Merino Wool,Knitwear,1350,3499,2,Main Store,Himalaya Knits,
+Merino Wool Sweater,MER-BUR-M,8900001000455,Burgundy,M,Merino Wool,Knitwear,1350,3499,20,Main Store,Himalaya Knits,New arrival
+Merino Wool Sweater,MER-BUR-L,8900001000462,Burgundy,L,Merino Wool,Knitwear,1350,3499,8,Main Store,Himalaya Knits,Limited edition
+Cashmere Blend Scarf,CSH-GRE-ONESIZE,8900001000479,Grey,One Size,Cashmere Blend,Accessories,900,2499,0,Main Store,Himalaya Knits,Best seller
+Cashmere Blend Scarf,CSH-CAM-ONESIZE,8900001000486,Camel,One Size,Cashmere Blend,Accessories,900,2499,18,Main Store,Himalaya Knits,Best seller
+Silk Wrap Dress,SLK-EME-XS,8900001000493,Emerald,XS,Silk,Dresses,2100,5599,2,Central Warehouse,Royal Silk House,
+Silk Wrap Dress,SLK-EME-S,8900001000509,Emerald,S,Silk,Dresses,2100,5599,14,Main Store,Royal Silk House,Limited edition
+Silk Wrap Dress,SLK-EME-M,8900001000516,Emerald,M,Silk,Dresses,2100,5599,33,Main Store,Royal Silk House,New arrival
+Silk Wrap Dress,SLK-EME-L,8900001000523,Emerald,L,Silk,Dresses,2100,5599,17,Main Store,Royal Silk House,Seasonal
+Silk Wrap Dress,SLK-RUB-XS,8900001000530,Ruby,XS,Silk,Dresses,2100,5599,32,Main Store,Royal Silk House,Limited edition
+Silk Wrap Dress,SLK-RUB-S,8900001000547,Ruby,S,Silk,Dresses,2100,5599,36,Main Store,Royal Silk House,
+Silk Wrap Dress,SLK-RUB-M,8900001000554,Ruby,M,Silk,Dresses,2100,5599,23,Central Warehouse,Royal Silk House,Restock in 2 weeks
+Silk Wrap Dress,SLK-RUB-L,8900001000561,Ruby,L,Silk,Dresses,2100,5599,11,Central Warehouse,Royal Silk House,
+Silk Wrap Dress,SLK-BLA-XS,8900001000578,Black,XS,Silk,Dresses,2100,5599,17,Central Warehouse,Royal Silk House,
+Silk Wrap Dress,SLK-BLA-S,8900001000585,Black,S,Silk,Dresses,2100,5599,28,Main Store,Royal Silk House,
+Silk Wrap Dress,SLK-BLA-M,8900001000592,Black,M,Silk,Dresses,2100,5599,19,Main Store,Royal Silk House,Seasonal
+Silk Wrap Dress,SLK-BLA-L,8900001000608,Black,L,Silk,Dresses,2100,5599,42,Central Warehouse,Royal Silk House,
+Floral Midi Dress,FLM-BLU-XS,8900001000615,Blush,XS,Viscose,Dresses,1150,2999,23,Main Store,Bloom & Co,Limited edition
+Floral Midi Dress,FLM-BLU-S,8900001000622,Blush,S,Viscose,Dresses,1150,2999,3,Main Store,Bloom & Co,
+Floral Midi Dress,FLM-BLU-M,8900001000639,Blush,M,Viscose,Dresses,1150,2999,1,Central Warehouse,Bloom & Co,Limited edition
+Floral Midi Dress,FLM-BLU-L,8900001000646,Blush,L,Viscose,Dresses,1150,2999,12,Main Store,Bloom & Co,Seasonal
+Floral Midi Dress,FLM-TEA-XS,8900001000653,Teal,XS,Viscose,Dresses,1150,2999,10,Main Store,Bloom & Co,
+Floral Midi Dress,FLM-TEA-S,8900001000660,Teal,S,Viscose,Dresses,1150,2999,3,Main Store,Bloom & Co,
+Floral Midi Dress,FLM-TEA-M,8900001000677,Teal,M,Viscose,Dresses,1150,2999,22,Main Store,Bloom & Co,Best seller
+Floral Midi Dress,FLM-TEA-L,8900001000684,Teal,L,Viscose,Dresses,1150,2999,0,Main Store,Bloom & Co,Seasonal
+Cotton Kurta,KUR-MUS-S,8900001000691,Mustard,S,Cotton,Ethnic Wear,700,1799,3,Main Store,Jaipur Prints,
+Cotton Kurta,KUR-MUS-M,8900001000707,Mustard,M,Cotton,Ethnic Wear,700,1799,8,Central Warehouse,Jaipur Prints,
+Cotton Kurta,KUR-MUS-L,8900001000714,Mustard,L,Cotton,Ethnic Wear,700,1799,35,Main Store,Jaipur Prints,New arrival
+Cotton Kurta,KUR-MUS-XL,8900001000721,Mustard,XL,Cotton,Ethnic Wear,700,1799,38,Main Store,Jaipur Prints,Seasonal
+Cotton Kurta,KUR-MAR-S,8900001000738,Maroon,S,Cotton,Ethnic Wear,700,1799,28,Main Store,Jaipur Prints,
+Cotton Kurta,KUR-MAR-M,8900001000745,Maroon,M,Cotton,Ethnic Wear,700,1799,24,Main Store,Jaipur Prints,Seasonal
+Cotton Kurta,KUR-MAR-L,8900001000752,Maroon,L,Cotton,Ethnic Wear,700,1799,13,Main Store,Jaipur Prints,
+Cotton Kurta,KUR-MAR-XL,8900001000769,Maroon,XL,Cotton,Ethnic Wear,700,1799,7,Main Store,Jaipur Prints,
+Cotton Kurta,KUR-WHI-S,8900001000776,White,S,Cotton,Ethnic Wear,700,1799,1,Central Warehouse,Jaipur Prints,New arrival
+Cotton Kurta,KUR-WHI-M,8900001000783,White,M,Cotton,Ethnic Wear,700,1799,1,Main Store,Jaipur Prints,Limited edition
+Cotton Kurta,KUR-WHI-L,8900001000790,White,L,Cotton,Ethnic Wear,700,1799,25,Main Store,Jaipur Prints,
+Cotton Kurta,KUR-WHI-XL,8900001000806,White,XL,Cotton,Ethnic Wear,700,1799,4,Main Store,Jaipur Prints,Restock in 2 weeks
+Leather Belt,BLT-BLA-32,8900001000813,Black,32,Leather,Accessories,480,1299,20,Central Warehouse,Hide & Stitch,Limited edition
+Leather Belt,BLT-BLA-36,8900001000820,Black,36,Leather,Accessories,480,1299,40,Main Store,Hide & Stitch,
+Leather Belt,BLT-BLA-40,8900001000837,Black,40,Leather,Accessories,480,1299,15,Main Store,Hide & Stitch,Best seller
+Leather Belt,BLT-BRO-32,8900001000844,Brown,32,Leather,Accessories,480,1299,36,Main Store,Hide & Stitch,
+Leather Belt,BLT-BRO-36,8900001000851,Brown,36,Leather,Accessories,480,1299,1,Central Warehouse,Hide & Stitch,
+Leather Belt,BLT-BRO-40,8900001000868,Brown,40,Leather,Accessories,480,1299,0,Central Warehouse,Hide & Stitch,
+Canvas Sneakers,SNK-WHI-7,8900001000875,White,7,Canvas,Footwear,780,1999,27,Main Store,Stride Footwear,
+Canvas Sneakers,SNK-WHI-8,8900001000882,White,8,Canvas,Footwear,780,1999,0,Central Warehouse,Stride Footwear,Restock in 2 weeks
+Canvas Sneakers,SNK-WHI-9,8900001000899,White,9,Canvas,Footwear,780,1999,20,Main Store,Stride Footwear,Limited edition
+Canvas Sneakers,SNK-WHI-10,8900001000905,White,10,Canvas,Footwear,780,1999,31,Central Warehouse,Stride Footwear,
+Canvas Sneakers,SNK-BLA-7,8900001000912,Black,7,Canvas,Footwear,780,1999,20,Main Store,Stride Footwear,Seasonal
+Canvas Sneakers,SNK-BLA-8,8900001000929,Black,8,Canvas,Footwear,780,1999,18,Main Store,Stride Footwear,
+Canvas Sneakers,SNK-BLA-9,8900001000936,Black,9,Canvas,Footwear,780,1999,41,Central Warehouse,Stride Footwear,
+Canvas Sneakers,SNK-BLA-10,8900001000943,Black,10,Canvas,Footwear,780,1999,16,Main Store,Stride Footwear,Limited edition
+Leather Derby Shoes,DRB-TAN-7,8900001000950,Tan,7,Leather,Footwear,2200,5499,6,Central Warehouse,Hide & Stitch,
+Leather Derby Shoes,DRB-TAN-8,8900001000967,Tan,8,Leather,Footwear,2200,5499,8,Main Store,Hide & Stitch,New arrival
+Leather Derby Shoes,DRB-TAN-9,8900001000974,Tan,9,Leather,Footwear,2200,5499,40,Central Warehouse,Hide & Stitch,Limited edition
+Leather Derby Shoes,DRB-TAN-10,8900001000981,Tan,10,Leather,Footwear,2200,5499,12,Central Warehouse,Hide & Stitch,Best seller
+Leather Derby Shoes,DRB-BLA-7,8900001000998,Black,7,Leather,Footwear,2200,5599,25,Main Store,Hide & Stitch,
+Leather Derby Shoes,DRB-BLA-8,8900001001001,Black,8,Leather,Footwear,2200,5599,39,Central Warehouse,Hide & Stitch,Limited edition
+Leather Derby Shoes,DRB-BLA-9,8900001001018,Black,9,Leather,Footwear,2200,5599,12,Main Store,Hide & Stitch,
+Leather Derby Shoes,DRB-BLA-10,8900001001025,Black,10,Leather,Footwear,2200,5599,22,Main Store,Hide & Stitch,
+Athleisure Track Jacket,TRK-BLA-S,8900001001032,Black,S,Polyester Blend,Outerwear,1100,2899,18,Main Store,Stride Footwear,Seasonal
+Athleisure Track Jacket,TRK-BLA-M,8900001001049,Black,M,Polyester Blend,Outerwear,1100,2899,24,Main Store,Stride Footwear,
+Athleisure Track Jacket,TRK-BLA-L,8900001001056,Black,L,Polyester Blend,Outerwear,1100,2899,1,Central Warehouse,Stride Footwear,
+Athleisure Track Jacket,TRK-BLA-XL,8900001001063,Black,XL,Polyester Blend,Outerwear,1100,2899,28,Central Warehouse,Stride Footwear,
+Athleisure Track Jacket,TRK-NAV-S,8900001001070,Navy,S,Polyester Blend,Outerwear,1100,2799,1,Main Store,Stride Footwear,
+Athleisure Track Jacket,TRK-NAV-M,8900001001087,Navy,M,Polyester Blend,Outerwear,1100,2799,1,Central Warehouse,Stride Footwear,
+Athleisure Track Jacket,TRK-NAV-L,8900001001094,Navy,L,Polyester Blend,Outerwear,1100,2799,6,Central Warehouse,Stride Footwear,New arrival
+Athleisure Track Jacket,TRK-NAV-XL,8900001001100,Navy,XL,Polyester Blend,Outerwear,1100,2799,19,Main Store,Stride Footwear,
+Wool Blend Blazer,BLZ-CHA-38,8900001001117,Charcoal,38,Wool Blend,Outerwear,2800,6999,14,Main Store,Tailor & Thread,
+Wool Blend Blazer,BLZ-CHA-40,8900001001124,Charcoal,40,Wool Blend,Outerwear,2800,6999,10,Main Store,Tailor & Thread,
+Wool Blend Blazer,BLZ-CHA-42,8900001001131,Charcoal,42,Wool Blend,Outerwear,2800,6999,13,Main Store,Tailor & Thread,
+Wool Blend Blazer,BLZ-CHA-44,8900001001148,Charcoal,44,Wool Blend,Outerwear,2800,6999,2,Central Warehouse,Tailor & Thread,
+Wool Blend Blazer,BLZ-NAV-38,8900001001155,Navy,38,Wool Blend,Outerwear,2800,6999,28,Main Store,Tailor & Thread,New arrival
+Wool Blend Blazer,BLZ-NAV-40,8900001001162,Navy,40,Wool Blend,Outerwear,2800,6999,25,Main Store,Tailor & Thread,Restock in 2 weeks
+Wool Blend Blazer,BLZ-NAV-42,8900001001179,Navy,42,Wool Blend,Outerwear,2800,6999,4,Main Store,Tailor & Thread,
+Wool Blend Blazer,BLZ-NAV-44,8900001001186,Navy,44,Wool Blend,Outerwear,2800,6999,37,Main Store,Tailor & Thread,Limited edition

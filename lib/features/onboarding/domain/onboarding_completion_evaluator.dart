@@ -97,21 +97,25 @@ class OnboardingCompletionEvaluator {
     bool isTeamExplicitlyResolved = false,
   }) {
     final bool isLogin = isAuthenticated;
-    final bool isBiz = isBusinessSaved ??
+    final bool isBiz =
+        isBusinessSaved ??
         (progress.isBusinessCompleted &&
             (progress.businessName != null &&
                 progress.businessName!.trim().isNotEmpty));
     // Location is mandatory: at least 1 real location must exist.
-    final bool isLoc = isBiz &&
+    final bool isLoc =
+        isBiz &&
         (isLocationSaved ??
             (locationCount > 0 ||
                 progress.isLocationCompleted ||
                 progress.configuredLocations.isNotEmpty));
-    final bool isCom = isLoc &&
+    final bool isCom =
+        isLoc &&
         (isCommerceSaved ||
             progress.isCommerceCompleted ||
             progress.selectedSalesChannels.isNotEmpty);
-    final bool isInv = isCom &&
+    final bool isInv =
+        isCom &&
         (hasProducts ||
             isInventorySkipped ||
             progress.isInventoryCompleted ||
@@ -119,13 +123,15 @@ class OnboardingCompletionEvaluator {
             progress.inventorySetupStatus == 'skipped' ||
             (progress.inventoryStartMethod != null &&
                 progress.inventoryStartMethod!.isNotEmpty));
-    final bool isTeam = isInv &&
+    final bool isTeam =
+        isInv &&
         (isTeamExplicitlyResolved ||
-            progress.isTeamCompleted ||
-            progress.savedTeamInvites.isNotEmpty);
+            progress.isOnboardingCompleted ||
+            progress.teamSetupStatus == 'completed' ||
+            progress.teamSetupStatus == 'skipped' ||
+            progress.isTeamCompleted);
 
-    final bool canEnter =
-        isLogin && isBiz && isLoc && isCom && isInv && isTeam;
+    final bool canEnter = isLogin && isBiz && isLoc && isCom && isInv && isTeam;
 
     final int milestones;
     final int step;
@@ -193,56 +199,71 @@ class OnboardingCompletionEvaluator {
     );
   }
 
+  static final Map<String, Future<OnboardingEvaluation>> _inFlightEvaluations =
+      {};
+
   /// Authoritative evaluation function inspecting persisted milestones in Supabase.
-  Future<OnboardingEvaluation> evaluateOnboardingState(String businessId) async {
-    return evaluateBusiness(businessId);
+  Future<OnboardingEvaluation> evaluateOnboardingState(String businessId) {
+    if (_inFlightEvaluations.containsKey(businessId)) {
+      debugPrint(
+        '[OnboardingCompletionEvaluator] Reusing in-flight evaluation for $businessId',
+      );
+      return _inFlightEvaluations[businessId]!;
+    }
+    final future = evaluateBusiness(businessId).whenComplete(() {
+      _inFlightEvaluations.remove(businessId);
+    });
+    _inFlightEvaluations[businessId] = future;
+    return future;
   }
 
   /// Server-authoritative asynchronous evaluation querying Supabase and real repositories.
-  Future<OnboardingEvaluation> evaluateBusiness(String businessId) async {
+  Future<OnboardingEvaluation> evaluateBusiness(
+    String businessId, {
+    bool requireFresh = false,
+  }) async {
     final sb = _resolvedClient;
-    final user = (sb != null) ? sb.auth.currentUser : AuthService.instance.currentUser;
-    final bool isLogin = user != null || AuthService.instance.isAuthenticated;
+    final user = (sb != null)
+        ? sb.auth.currentUser
+        : AuthService.instance.currentUser;
+
+    if (sb == null || user == null) {
+      throw StateError(
+        'Evidence cannot be obtained: database client or authenticated user is unavailable for business $businessId',
+      );
+    }
+
+    final bool isLogin = true;
 
     // 1. Check business in DB or CurrentBusinessService
     bool isBiz = false;
-    if (sb != null && user != null) {
-      try {
-        final bizRow = await sb
-            .from('businesses')
-            .select('id, legal_name, business_type')
-            .eq('id', businessId)
-            .maybeSingle();
-        if (bizRow != null) {
-          final legalName = bizRow['legal_name'] as String? ?? '';
-          isBiz = legalName.trim().isNotEmpty;
-        }
-      } catch (e) {
-        debugPrint('[OnboardingCompletionEvaluator] Error checking business: $e');
-      }
+    final bizRows = await sb
+        .from('businesses')
+        .select('id, legal_name, business_type')
+        .eq('id', businessId);
+    if ((bizRows as List).isNotEmpty) {
+      final first = (bizRows as List).first;
+      final legalName = first['legal_name'] as String? ?? '';
+      isBiz = legalName.trim().isNotEmpty;
     }
-    if (!isBiz) {
+    if (!isBiz && !requireFresh) {
       final curBiz = CurrentBusinessService.instance.currentBusiness;
-      if (curBiz != null && curBiz.id == businessId && curBiz.legalName.trim().isNotEmpty) {
+      if (curBiz != null &&
+          curBiz.id == businessId &&
+          curBiz.legalName.trim().isNotEmpty) {
         isBiz = true;
       }
     }
 
     // 2. Check locations count in DB or LocationRepository (STRICT REQUIREMENT)
     int locationCount = 0;
-    if (sb != null && user != null) {
-      try {
-        final locRows = await sb
-            .from('locations')
-            .select('id')
-            .eq('business_id', businessId)
-            .eq('status', 'active');
-        locationCount = (locRows as List).length;
-      } catch (e) {
-        debugPrint('[OnboardingCompletionEvaluator] Error checking locations: $e');
-      }
-    }
-    if (locationCount == 0) {
+    final locRows = await sb
+        .from('locations')
+        .select('id')
+        .eq('business_id', businessId)
+        .eq('status', 'active');
+    locationCount = (locRows as List).length;
+    if (locationCount == 0 && !requireFresh) {
       final locRepo = LocationRepository(client: sb);
       final localLocs = await locRepo.getLocations(businessId: businessId);
       locationCount = localLocs.length;
@@ -250,86 +271,87 @@ class OnboardingCompletionEvaluator {
 
     // 3. Check commerce profile in DB (STRICT REQUIREMENT: business_commerce_profiles)
     bool isCommerceSaved = false;
-    if (sb != null && user != null) {
-      try {
-        final commerceRow = await sb
-            .from('business_commerce_profiles')
-            .select('business_id, sales_channels, preferred_payment_terms')
-            .eq('business_id', businessId)
-            .maybeSingle();
-        if (commerceRow != null) {
-          final channels = commerceRow['sales_channels'];
-          final terms = commerceRow['preferred_payment_terms'] as String?;
-          final hasChannels = channels != null && (channels is List && channels.isNotEmpty);
-          final hasTerms = terms != null && terms.trim().isNotEmpty;
-          if (hasChannels || hasTerms) {
-            isCommerceSaved = true;
-          }
-        }
-      } catch (e) {
-        debugPrint('[OnboardingCompletionEvaluator] Error checking commerce profile: $e');
+    final commerceRows = await sb
+        .from('business_commerce_profiles')
+        .select('business_id, sales_channels, preferred_payment_terms')
+        .eq('business_id', businessId);
+    if ((commerceRows as List).isNotEmpty) {
+      final commerceRow = (commerceRows as List).first;
+      final channels = commerceRow['sales_channels'];
+      final terms = commerceRow['preferred_payment_terms'] as String?;
+      final hasChannels =
+          channels != null && (channels is List && channels.isNotEmpty);
+      final hasTerms = terms != null && terms.trim().isNotEmpty;
+      if (hasChannels || hasTerms) {
+        isCommerceSaved = true;
       }
     }
 
     // 4. Check products and inventory start method
     bool hasProducts = false;
-    if (sb != null && user != null) {
-      try {
-        final prodRows = await sb
-            .from('products')
-            .select('id')
-            .eq('business_id', businessId)
-            .limit(1);
-        hasProducts = (prodRows as List).isNotEmpty;
-      } catch (_) {}
-    }
+    final prodRows = await sb
+        .from('products')
+        .select('id')
+        .eq('business_id', businessId)
+        .limit(1);
+    hasProducts = (prodRows as List).isNotEmpty;
 
+    // 5. Check onboarding sessions: inventory start method and team resolution
+    // Handles multiple session rows deterministically.
     bool isInventorySkipped = false;
-    if (sb != null && user != null) {
-      try {
-        final sessionRow = await sb
-            .from('onboarding_sessions')
-            .select('inventory_start_method, status')
-            .eq('business_id', businessId)
-            .maybeSingle();
-        if (sessionRow != null) {
-          final method = sessionRow['inventory_start_method'] as String?;
-          if (method != null && method.trim().isNotEmpty) {
-            isInventorySkipped = true;
-          }
-        }
-      } catch (_) {}
-    }
-
-    // 5. Check team completion (STRICT: Owner row does NOT count as team complete)
     bool isTeamExplicitlyResolved = false;
-    if (sb != null && user != null) {
-      try {
-        final members = await sb
-            .from('business_memberships')
-            .select('id')
-            .eq('business_id', businessId);
-        final count = (members as List).length;
-        if (count > 1) {
-          isTeamExplicitlyResolved = true;
-        }
-      } catch (_) {}
+    final sessionRows = await sb
+        .from('onboarding_sessions')
+        .select('status, completed_at, team_setup_status, inventory_start_method')
+        .eq('business_id', businessId)
+        .order('created_at', ascending: false);
+
+    for (final s in (sessionRows as List)) {
+      final method = s['inventory_start_method'] as String?;
+      if (method != null && method.trim().isNotEmpty) {
+        isInventorySkipped = true;
+      }
+
+      final teamStatus = s['team_setup_status'] as String?;
+      final sessionStatus = s['status'] as String?;
+      final completedAt = s['completed_at'];
+
+      // Established completion rule:
+      // An onboarding session with BOTH status='complete' AND non-null completed_at
+      // satisfies the Team milestone (as persisted by the skipToDashboard flow).
+      // Explicit team_setup_status='completed' or 'skipped' also satisfies it.
+      // Note: status='complete' alone without completed_at is strictly insufficient.
+      if (teamStatus == 'completed' || teamStatus == 'skipped') {
+        isTeamExplicitlyResolved = true;
+      } else if (sessionStatus == 'complete' && completedAt != null) {
+        isTeamExplicitlyResolved = true;
+      }
     }
 
     // Fallback: check in-memory progress if active business matches
-    final progress = OnboardingRepository.instance.currentProgress;
+    final cachedProgress = OnboardingRepository.instance.currentProgress;
+    final progress = !requireFresh && cachedProgress.businessId == businessId
+        ? cachedProgress
+        : OnboardingProgress(businessId: businessId);
     if (progress.businessId == businessId) {
-      if (!isCommerceSaved && (progress.isCommerceCompleted || progress.selectedSalesChannels.isNotEmpty)) {
+      if (!isCommerceSaved &&
+          (progress.isCommerceCompleted ||
+              progress.selectedSalesChannels.isNotEmpty)) {
         isCommerceSaved = true;
       }
       if (!isInventorySkipped &&
           (progress.isInventoryCompleted ||
-           progress.inventorySetupStatus == 'completed' ||
-           progress.inventorySetupStatus == 'skipped' ||
-           (progress.inventoryStartMethod != null && progress.inventoryStartMethod!.isNotEmpty))) {
+              progress.inventorySetupStatus == 'completed' ||
+              progress.inventorySetupStatus == 'skipped' ||
+              (progress.inventoryStartMethod != null &&
+                  progress.inventoryStartMethod!.isNotEmpty))) {
         isInventorySkipped = true;
       }
-      if (!isTeamExplicitlyResolved && (progress.isTeamCompleted || progress.savedTeamInvites.isNotEmpty)) {
+      if (!isTeamExplicitlyResolved &&
+          (progress.isOnboardingCompleted ||
+              progress.teamSetupStatus == 'completed' ||
+              progress.teamSetupStatus == 'skipped' ||
+              progress.isTeamCompleted)) {
         isTeamExplicitlyResolved = true;
       }
     }

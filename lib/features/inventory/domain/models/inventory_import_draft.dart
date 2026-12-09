@@ -147,3 +147,107 @@ class InventoryImportColumnMapper {
     return InventoryImportTargetField.skip;
   }
 }
+
+/// Shared validation summary calculator for the import wizard.
+class InventoryImportValidationSummary {
+  final int totalRows;
+  final int validCount;
+  final int warningCount;
+  final int errorCount;
+  final List<String> distinctLocations;
+
+  const InventoryImportValidationSummary({
+    required this.totalRows,
+    required this.validCount,
+    required this.warningCount,
+    required this.errorCount,
+    required this.distinctLocations,
+  });
+
+  static InventoryImportValidationSummary evaluate(
+    InventoryImportDraft? draft,
+    Map<String, InventoryImportTargetField> columnMappings,
+  ) {
+    if (draft == null || draft.rows.isEmpty) {
+      return const InventoryImportValidationSummary(
+        totalRows: 0,
+        validCount: 0,
+        warningCount: 0,
+        errorCount: 0,
+        distinctLocations: [],
+      );
+    }
+
+    int? indexFor(InventoryImportTargetField field) {
+      for (var i = 0; i < draft.headers.length; i++) {
+        if (columnMappings[draft.headers[i]] == field) {
+          return i;
+        }
+      }
+      return null;
+    }
+
+    String cell(List<String> row, InventoryImportTargetField field) {
+      final index = indexFor(field);
+      if (index == null || index >= row.length) {
+        return '';
+      }
+      return row[index].trim();
+    }
+
+    var valid = 0;
+    var warnings = 0;
+    var errors = 0;
+    final locations = <String>{};
+
+    for (final row in draft.rows) {
+      final sku = cell(row, InventoryImportTargetField.sku);
+      final name = cell(row, InventoryImportTargetField.productName);
+      final qty = cell(row, InventoryImportTargetField.quantity);
+      final cost = cell(row, InventoryImportTargetField.cost);
+      final retail = cell(row, InventoryImportTargetField.retailPrice);
+      final loc = cell(row, InventoryImportTargetField.location);
+
+      if (loc.isNotEmpty) {
+        locations.add(loc);
+      }
+
+      var isError = false;
+      var isWarning = false;
+
+      if (sku.isEmpty && name.isEmpty) {
+        isError = true;
+      } else if (sku.isEmpty) {
+        isError = true;
+      } else if (qty.isNotEmpty &&
+          int.tryParse(qty.replaceAll(',', '')) == null) {
+        isError = true;
+      } else if (qty.isNotEmpty &&
+          (int.tryParse(qty.replaceAll(',', '')) ?? 0) < 0) {
+        isError = true;
+      } else if (cost.isNotEmpty &&
+          double.tryParse(cost.replaceAll(',', '')) == null) {
+        isWarning = true;
+      } else if (retail.isNotEmpty &&
+          double.tryParse(retail.replaceAll(',', '')) == null) {
+        isWarning = true;
+      }
+
+      if (isError) {
+        errors++;
+      } else if (isWarning) {
+        warnings++;
+      } else {
+        valid++;
+      }
+    }
+
+    return InventoryImportValidationSummary(
+      totalRows: draft.totalRows,
+      validCount: valid,
+      warningCount: warnings,
+      errorCount: errors,
+      distinctLocations: locations.toList()..sort(),
+    );
+  }
+}

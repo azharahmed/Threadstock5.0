@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../core/auth/authorization_service.dart';
 import '../../features/inventory/data/product_repository.dart';
 
 enum CommandItemType { aiPrompt, navigation, product }
@@ -17,6 +18,7 @@ class CommandPaletteItem {
   final IconData? icon;
   final String? imageAsset;
   final CommandItemType type;
+  final String? permission;
   final VoidCallback? onSelect;
 
   const CommandPaletteItem({
@@ -29,6 +31,7 @@ class CommandPaletteItem {
     this.icon,
     this.imageAsset,
     required this.type,
+    this.permission,
     this.onSelect,
   });
 }
@@ -77,6 +80,7 @@ class CommandPaletteDialog extends StatefulWidget {
 class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   late final TextEditingController _searchController;
   late final FocusNode _inputFocusNode;
+  late final FocusNode _keyboardFocusNode;
   int _selectedIndex = 0;
 
   @override
@@ -84,6 +88,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
     super.initState();
     _searchController = TextEditingController(text: widget.initialQuery);
     _inputFocusNode = FocusNode();
+    _keyboardFocusNode = FocusNode();
 
     if (_searchController.text.isNotEmpty) {
       _searchController.selection = TextSelection.fromPosition(
@@ -100,6 +105,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   void dispose() {
     _searchController.dispose();
     _inputFocusNode.dispose();
+    _keyboardFocusNode.dispose();
     super.dispose();
   }
 
@@ -115,6 +121,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         title: 'Ask about your inventory',
         type: CommandItemType.aiPrompt,
         badge: 'AI Prompt',
+        permission: 'insights.view',
         onSelect: () {
           Navigator.of(context).pop();
           widget.onNavigateToIndex?.call(6); // AI Studio / Insights
@@ -127,6 +134,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         title: 'Find a product',
         type: CommandItemType.aiPrompt,
         badge: 'AI Prompt',
+        permission: 'inventory.view',
         onSelect: () {
           Navigator.of(context).pop();
           widget.onNavigateToIndex?.call(1); // Inventory
@@ -139,6 +147,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         title: 'Search suppliers',
         type: CommandItemType.aiPrompt,
         badge: 'AI Prompt',
+        permission: 'purchasing.view',
         onSelect: () {
           Navigator.of(context).pop();
           widget.onNavigateToIndex?.call(5); // Suppliers
@@ -154,6 +163,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         shortcut: '${mod}N',
         icon: Icons.add_rounded,
         type: CommandItemType.navigation,
+        permission: 'sales.create',
         onSelect: () {
           Navigator.of(context).pop();
           widget.onNavigateToIndex?.call(2); // Sales
@@ -168,6 +178,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         shortcut: '${mod}I',
         icon: Icons.inventory_2_outlined,
         type: CommandItemType.navigation,
+        permission: 'inventory.manage',
         onSelect: () {
           Navigator.of(context).pop();
           widget.onNavigateToIndex?.call(1); // Inventory
@@ -182,6 +193,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         shortcut: '${mod}T',
         icon: Icons.local_shipping_outlined,
         type: CommandItemType.navigation,
+        permission: 'transfers.manage',
         onSelect: () {
           Navigator.of(context).pop();
           widget.onNavigateToIndex?.call(4); // Transfers
@@ -195,11 +207,64 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         shortcut: '${mod}R',
         icon: Icons.sync_rounded,
         type: CommandItemType.navigation,
+        permission: 'sales.refund',
         onSelect: () {
           Navigator.of(context).pop();
           widget.onNavigateToIndex?.call(2); // Sales
           widget.onNavigateToSalesMode?.call('returnExchange');
           _showSnack('Opening Return / Exchange Processor...');
+        },
+      ),
+      CommandPaletteItem(
+        id: 'nav_customers',
+        section: 'QUICK NAVIGATION',
+        title: 'Customers Directory',
+        icon: Icons.group_outlined,
+        type: CommandItemType.navigation,
+        permission: 'customers.view',
+        onSelect: () {
+          Navigator.of(context).pop();
+          widget.onNavigateToIndex?.call(15); // Customers
+          _showSnack('Navigating to Customers...');
+        },
+      ),
+      CommandPaletteItem(
+        id: 'nav_purchasing',
+        section: 'QUICK NAVIGATION',
+        title: 'Purchasing & POs',
+        icon: Icons.shopping_bag_outlined,
+        type: CommandItemType.navigation,
+        permission: 'purchasing.view',
+        onSelect: () {
+          Navigator.of(context).pop();
+          widget.onNavigateToIndex?.call(3); // Purchasing
+          _showSnack('Navigating to Purchasing...');
+        },
+      ),
+      CommandPaletteItem(
+        id: 'nav_team',
+        section: 'QUICK NAVIGATION',
+        title: 'Team & Access',
+        icon: Icons.badge_outlined,
+        type: CommandItemType.navigation,
+        permission: 'team.view',
+        onSelect: () {
+          Navigator.of(context).pop();
+          widget.onNavigateToIndex?.call(16); // Team
+          _showSnack('Navigating to Team & Access...');
+        },
+      ),
+      CommandPaletteItem(
+        id: 'nav_settings',
+        section: 'QUICK NAVIGATION',
+        title: 'System Settings',
+        icon: Icons.settings_outlined,
+        type: CommandItemType.navigation,
+        permission: 'settings.view',
+        onSelect: () {
+          Navigator.of(context).pop();
+          widget.onNavigateToIndex?.call(9); // Settings
+          _showSnack('Navigating to Settings...');
         },
       ),
     ];
@@ -215,6 +280,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
           subtitle: p.description ?? p.status,
           badge: 'Inventory',
           type: CommandItemType.product,
+          permission: 'inventory.view',
           onSelect: () {
             Navigator.of(context).pop();
             widget.onNavigateToIndex?.call(1);
@@ -225,7 +291,10 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       );
     }
 
-    return items;
+    final auth = AuthorizationService.instance;
+    return items
+        .where((item) => item.permission == null || auth.can(item.permission!))
+        .toList();
   }
 
   void _showSnack(String message) {
@@ -261,6 +330,22 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   void _handleKeyDown(KeyEvent event) {
     if (event is! KeyDownEvent) return;
 
+    // Modifier-only keys (Alt, Control, Shift, Meta) alone are strict no-ops
+    if (event.logicalKey == LogicalKeyboardKey.alt ||
+        event.logicalKey == LogicalKeyboardKey.altLeft ||
+        event.logicalKey == LogicalKeyboardKey.altRight ||
+        event.logicalKey == LogicalKeyboardKey.control ||
+        event.logicalKey == LogicalKeyboardKey.controlLeft ||
+        event.logicalKey == LogicalKeyboardKey.controlRight ||
+        event.logicalKey == LogicalKeyboardKey.shift ||
+        event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+        event.logicalKey == LogicalKeyboardKey.shiftRight ||
+        event.logicalKey == LogicalKeyboardKey.meta ||
+        event.logicalKey == LogicalKeyboardKey.metaLeft ||
+        event.logicalKey == LogicalKeyboardKey.metaRight) {
+      return;
+    }
+
     final items = _getFilteredItems();
     if (items.isEmpty) return;
 
@@ -276,8 +361,6 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       if (_selectedIndex >= 0 && _selectedIndex < items.length) {
         items[_selectedIndex].onSelect?.call();
       }
-    } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-      Navigator.of(context).pop();
     }
   }
 
@@ -306,8 +389,9 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       grouped.putIfAbsent(item.section, () => []).add(item);
     }
 
+    // The dialog route handles Escape through Flutter's DismissIntent.
     return KeyboardListener(
-      focusNode: FocusNode(),
+      focusNode: _keyboardFocusNode,
       onKeyEvent: _handleKeyDown,
       child: Center(
         child: Material(
@@ -339,23 +423,27 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
 
                   // 2. Body List
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final entry in grouped.entries) ...[
-                          _buildSectionBlock(
-                            sectionName: entry.key,
-                            items: entry.value,
-                            allFilteredItems: filteredItems,
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      ],
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final entry in grouped.entries) ...[
+                              _buildSectionBlock(
+                                sectionName: entry.key,
+                                items: entry.value,
+                                allFilteredItems: filteredItems,
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
 

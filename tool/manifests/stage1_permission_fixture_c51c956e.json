@@ -1,0 +1,113 @@
+﻿{
+    "RunId":  "c51c956e",
+    "PostCleanupBaselineStatus":  "Verified intact (47 ledger, 22 POs, 1 supplier, 1 sale, 1 customer, 1 return, 19 transfers, Silk Trench 95/15)",
+    "CreatedAt":  "2026-10-17T02:18:21.6328924Z",
+    "CleanupResult":  {
+                          "Errors":  "Missing cleanup evidence",
+                          "Success":  true
+                      },
+    "PlannedIds":  {
+                       "BusinessId":  "8e978140-d8fb-4773-8630-82bc8bf36eec",
+                       "LocationIds":  [
+                                           "0376cf41-5227-456d-9cdb-0212b159bd34",
+                                           "9a79a00f-3dfe-40a7-9948-c112d12ac5c7"
+                                       ],
+                       "TransferId":  "6b5d17cd-0733-4fd8-a88a-0e4911b83993",
+                       "TransferLineId":  "051f11cd-4a35-4080-95e9-e56e3b64464a",
+                       "RoleIds":  [
+                                       "5dc9757d-a12e-4303-9053-23ceb9f39b6a",
+                                       "17a4c95e-3031-4ce1-976c-be1ac0909024",
+                                       "de108f25-a470-4148-b9f5-b1755750d63f"
+                                   ],
+                       "OwnerUserId":  "b521b299-b3b0-4204-9f0a-95e3cd20cad7",
+                       "VariantId":  "92849442-6cc7-4c89-8a5a-c265bf12b23c",
+                       "ProductId":  "cd4e1a78-02cd-44f4-9ed4-228135ef4e68"
+                   },
+    "CompletedAt":  "2026-10-17T02:18:28.5304153Z",
+    "PlannedUserMap":  {
+                           "0e348386-c171-4f6b-b5a5-e8185deda086":  "usr_bothtransfers_c51c956e@test.local",
+                           "74ab2237-443f-4eef-9456-eb0b18e0ef2e":  "usr_inactmem_c51c956e@test.local",
+                           "110897ec-3682-4ce8-ae0a-deaf2379bcf6":  "usr_inactteam_c51c956e@test.local",
+                           "b521b299-b3b0-4204-9f0a-95e3cd20cad7":  "owner_c51c956e@test.local",
+                           "0a529597-918a-4cfb-b397-97e39893f518":  "usr_manageonly_c51c956e@test.local",
+                           "4bc6223a-b1fc-4ac9-a1b1-eda88c7f8f01":  "usr_viewonly_c51c956e@test.local"
+                       },
+    "Success":  true,
+    "CreatedIds":  {
+                       "TransferLineId":  "051f11cd-4a35-4080-95e9-e56e3b64464a",
+                       "TeamMemberIds":  [
+                                             "966b222a-873f-4b81-b715-8aa317c2817e",
+                                             "cb059e36-431c-4af7-b83e-a318d5e80616",
+                                             "54010f6a-5a06-49a0-98bb-bba4b7d1fa07",
+                                             "9cc52b44-b97d-43ff-ba04-c7f7957f0bb3",
+                                             "ec95989e-2781-4c00-8c28-124b79d46bbc",
+                                             "f2495d36-efee-40bd-9280-f214fbb752ad"
+                                         ],
+                       "MembershipIds":  [
+                                             "1128b5ec-7533-49dd-8d1f-bf826e8b26c8",
+                                             "deee5744-f5f4-4fcf-8eba-bd6941feaeab",
+                                             "265dcc39-1cfa-43d1-9aeb-3e0875800b2d",
+                                             "a66a56a2-563e-4547-9bd1-050cc3434a19",
+                                             "94db2878-a5a6-4f89-819d-b744818f879b",
+                                             "177ffead-f724-4add-9ab7-b35ff4e746d1"
+                                         ],
+                       "RoleIds":  [
+                                       "2a2e68a4-9f26-4a82-bdd0-9f6d47f2ff28",
+                                       "92e0ae0b-277c-4e42-9e2d-65fce06922a9",
+                                       "9cd372aa-0d3d-4a11-be3f-e872dde5ac1d",
+                                       "46456375-ec5c-4242-ac2a-d827c071b738",
+                                       "5dc9757d-a12e-4303-9053-23ceb9f39b6a",
+                                       "17a4c95e-3031-4ce1-976c-be1ac0909024",
+                                       "de108f25-a470-4148-b9f5-b1755750d63f"
+                                   ],
+                       "AuthUserIds":  [
+                                           "b521b299-b3b0-4204-9f0a-95e3cd20cad7",
+                                           "4bc6223a-b1fc-4ac9-a1b1-eda88c7f8f01",
+                                           "0a529597-918a-4cfb-b397-97e39893f518",
+                                           "0e348386-c171-4f6b-b5a5-e8185deda086",
+                                           "74ab2237-443f-4eef-9456-eb0b18e0ef2e",
+                                           "110897ec-3682-4ce8-ae0a-deaf2379bcf6"
+                                       ],
+                       "ProductId":  "cd4e1a78-02cd-44f4-9ed4-228135ef4e68",
+                       "LocationIds":  [
+                                           "0376cf41-5227-456d-9cdb-0212b159bd34",
+                                           "9a79a00f-3dfe-40a7-9948-c112d12ac5c7"
+                                       ],
+                       "TransferId":  "6b5d17cd-0733-4fd8-a88a-0e4911b83993",
+                       "VariantId":  "92849442-6cc7-4c89-8a5a-c265bf12b23c"
+                   },
+    "BusinessId":  "8e978140-d8fb-4773-8630-82bc8bf36eec",
+    "PlannedIdentities":  [
+                              {
+                                  "Email":  "owner_c51c956e@test.local",
+                                  "Key":  "owner",
+                                  "UserId":  "b521b299-b3b0-4204-9f0a-95e3cd20cad7"
+                              },
+                              {
+                                  "Email":  "usr_viewonly_c51c956e@test.local",
+                                  "Key":  "view_only",
+                                  "UserId":  "4bc6223a-b1fc-4ac9-a1b1-eda88c7f8f01"
+                              },
+                              {
+                                  "Email":  "usr_manageonly_c51c956e@test.local",
+                                  "Key":  "manage_only",
+                                  "UserId":  "0a529597-918a-4cfb-b397-97e39893f518"
+                              },
+                              {
+                                  "Email":  "usr_bothtransfers_c51c956e@test.local",
+                                  "Key":  "both_transfers",
+                                  "UserId":  "0e348386-c171-4f6b-b5a5-e8185deda086"
+                              },
+                              {
+                                  "Email":  "usr_inactmem_c51c956e@test.local",
+                                  "Key":  "inactive_mem",
+                                  "UserId":  "74ab2237-443f-4eef-9456-eb0b18e0ef2e"
+                              },
+                              {
+                                  "Email":  "usr_inactteam_c51c956e@test.local",
+                                  "Key":  "inactive_team",
+                                  "UserId":  "110897ec-3682-4ce8-ae0a-deaf2379bcf6"
+                              }
+                          ],
+    "OwnerUserId":  "b521b299-b3b0-4204-9f0a-95e3cd20cad7"
+}

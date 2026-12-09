@@ -7,8 +7,10 @@ class ProductVariant {
   final int costPriceCents;
   final String status;
   final String? color;
+  final String? colorOptionValueId;
   final String? size;
   final String? material;
+  final int? lowStockThreshold;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -21,8 +23,10 @@ class ProductVariant {
     this.costPriceCents = 0,
     this.status = 'active',
     this.color,
+    this.colorOptionValueId,
     this.size,
     this.material,
+    this.lowStockThreshold,
     this.createdAt,
     this.updatedAt,
   });
@@ -37,8 +41,10 @@ class ProductVariant {
       costPriceCents: (json['cost_price_cents'] as num?)?.toInt() ?? 0,
       status: json['status'] as String? ?? 'active',
       color: json['color'] as String?,
+      colorOptionValueId: json['color_option_value_id'] as String?,
       size: json['size'] as String?,
       material: json['material'] as String?,
+      lowStockThreshold: (json['low_stock_threshold'] as num?)?.toInt(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'] as String)
           : null,
@@ -58,8 +64,10 @@ class ProductVariant {
       'cost_price_cents': costPriceCents,
       'status': status,
       if (color != null) 'color': color,
+      'color_option_value_id': colorOptionValueId,
       if (size != null) 'size': size,
       if (material != null) 'material': material,
+      if (lowStockThreshold != null) 'low_stock_threshold': lowStockThreshold,
       if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
       if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
     };
@@ -74,8 +82,11 @@ class ProductVariant {
     int? costPriceCents,
     String? status,
     String? color,
+    String? colorOptionValueId,
     String? size,
     String? material,
+    int? lowStockThreshold,
+    bool clearLowStockThreshold = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -88,8 +99,12 @@ class ProductVariant {
       costPriceCents: costPriceCents ?? this.costPriceCents,
       status: status ?? this.status,
       color: color ?? this.color,
+      colorOptionValueId: colorOptionValueId ?? this.colorOptionValueId,
       size: size ?? this.size,
       material: material ?? this.material,
+      lowStockThreshold: clearLowStockThreshold
+          ? null
+          : (lowStockThreshold ?? this.lowStockThreshold),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

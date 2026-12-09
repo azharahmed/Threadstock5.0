@@ -70,7 +70,9 @@ void main() {
   );
 
   group('THREADSTOCK SALE COMPLETED MODAL — CLOSE & DISMISS ACTION TESTS', () {
-    testWidgets('1. Modal renders close button (✕) in the top-right corner', (tester) async {
+    testWidgets('1. Modal renders close button (✕) in the top-right corner', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -96,84 +98,102 @@ void main() {
       expect(find.text('Sale Completed'), findsOneWidget);
 
       // Verify close button exists with Key
-      final closeButtonFinder = find.byKey(const Key('sale_complete_modal_close_button'));
+      final closeButtonFinder = find.byKey(
+        const Key('sale_complete_modal_close_button'),
+      );
       expect(closeButtonFinder, findsOneWidget);
 
       // Verify icon is close_rounded
-      expect(find.descendant(of: closeButtonFinder, matching: find.byIcon(Icons.close_rounded)), findsOneWidget);
+      expect(
+        find.descendant(
+          of: closeButtonFinder,
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('2. Clicking ✕ dismisses modal without triggering Start New Sale', (tester) async {
-      bool newSaleStarted = false;
+    testWidgets(
+      '2. Clicking ✕ dismisses modal without triggering Start New Sale',
+      (tester) async {
+        bool newSaleStarted = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (ctx) => ElevatedButton(
-                onPressed: () => SaleCompleteModal.show(
-                  context: ctx,
-                  invoice: testInvoice,
-                  onStartNewSale: () => newSaleStarted = true,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => ElevatedButton(
+                  onPressed: () => SaleCompleteModal.show(
+                    context: ctx,
+                    invoice: testInvoice,
+                    onStartNewSale: () => newSaleStarted = true,
+                  ),
+                  child: const Text('Open Modal'),
                 ),
-                child: const Text('Open Modal'),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      // Open modal
-      await tester.tap(find.text('Open Modal'));
-      await tester.pumpAndSettle();
-      expect(find.byType(SaleCompleteModal), findsOneWidget);
+        // Open modal
+        await tester.tap(find.text('Open Modal'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SaleCompleteModal), findsOneWidget);
 
-      // Click close button (✕)
-      await tester.tap(find.byKey(const Key('sale_complete_modal_close_button')));
-      await tester.pumpAndSettle();
+        // Click close button (✕)
+        await tester.tap(
+          find.byKey(const Key('sale_complete_modal_close_button')),
+        );
+        await tester.pumpAndSettle();
 
-      // Modal is dismissed
-      expect(find.byType(SaleCompleteModal), findsNothing);
-      // Start New Sale was NOT called
-      expect(newSaleStarted, isFalse);
-    });
+        // Modal is dismissed
+        expect(find.byType(SaleCompleteModal), findsNothing);
+        // Start New Sale was NOT called
+        expect(newSaleStarted, isFalse);
+      },
+    );
 
-    testWidgets('3. Pressing Escape key dismisses modal without triggering Start New Sale', (tester) async {
-      bool newSaleStarted = false;
+    testWidgets(
+      '3. Pressing Escape key dismisses modal without triggering Start New Sale',
+      (tester) async {
+        bool newSaleStarted = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (ctx) => ElevatedButton(
-                onPressed: () => SaleCompleteModal.show(
-                  context: ctx,
-                  invoice: testInvoice,
-                  onStartNewSale: () => newSaleStarted = true,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => ElevatedButton(
+                  onPressed: () => SaleCompleteModal.show(
+                    context: ctx,
+                    invoice: testInvoice,
+                    onStartNewSale: () => newSaleStarted = true,
+                  ),
+                  child: const Text('Open Modal'),
                 ),
-                child: const Text('Open Modal'),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      // Open modal
-      await tester.tap(find.text('Open Modal'));
-      await tester.pumpAndSettle();
-      expect(find.byType(SaleCompleteModal), findsOneWidget);
+        // Open modal
+        await tester.tap(find.text('Open Modal'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SaleCompleteModal), findsOneWidget);
 
-      // Simulate Escape key press
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+        // Simulate Escape key press
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
 
-      // Modal is dismissed
-      expect(find.byType(SaleCompleteModal), findsNothing);
-      // Start New Sale was NOT called
-      expect(newSaleStarted, isFalse);
-    });
+        // Modal is dismissed
+        expect(find.byType(SaleCompleteModal), findsNothing);
+        // Start New Sale was NOT called
+        expect(newSaleStarted, isFalse);
+      },
+    );
 
-    testWidgets('4. Clicking outside modal barrier dismisses modal', (tester) async {
+    testWidgets('4. Clicking outside modal barrier dismisses modal', (
+      tester,
+    ) async {
       bool newSaleStarted = false;
 
       await tester.pumpWidget(
@@ -207,40 +227,43 @@ void main() {
       expect(newSaleStarted, isFalse);
     });
 
-    testWidgets('5. Clicking Start New Sale dismisses modal AND triggers onStartNewSale', (tester) async {
-      bool newSaleStarted = false;
+    testWidgets(
+      '5. Clicking Start New Sale dismisses modal AND triggers onStartNewSale',
+      (tester) async {
+        bool newSaleStarted = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (ctx) => ElevatedButton(
-                onPressed: () => SaleCompleteModal.show(
-                  context: ctx,
-                  invoice: testInvoice,
-                  onStartNewSale: () => newSaleStarted = true,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => ElevatedButton(
+                  onPressed: () => SaleCompleteModal.show(
+                    context: ctx,
+                    invoice: testInvoice,
+                    onStartNewSale: () => newSaleStarted = true,
+                  ),
+                  child: const Text('Open Modal'),
                 ),
-                child: const Text('Open Modal'),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      // Open modal
-      await tester.tap(find.text('Open Modal'));
-      await tester.pumpAndSettle();
-      expect(find.byType(SaleCompleteModal), findsOneWidget);
+        // Open modal
+        await tester.tap(find.text('Open Modal'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SaleCompleteModal), findsOneWidget);
 
-      // Scroll to and click Start New Sale CTA
-      await tester.ensureVisible(find.text('Start New Sale'));
-      await tester.tap(find.text('Start New Sale'));
-      await tester.pumpAndSettle();
+        // Scroll to and click Start New Sale CTA
+        await tester.ensureVisible(find.text('Start New Sale'));
+        await tester.tap(find.text('Start New Sale'));
+        await tester.pumpAndSettle();
 
-      // Modal is dismissed
-      expect(find.byType(SaleCompleteModal), findsNothing);
-      // onStartNewSale callback was called
-      expect(newSaleStarted, isTrue);
-    });
+        // Modal is dismissed
+        expect(find.byType(SaleCompleteModal), findsNothing);
+        // onStartNewSale callback was called
+        expect(newSaleStarted, isTrue);
+      },
+    );
   });
 }

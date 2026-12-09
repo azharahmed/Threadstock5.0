@@ -1,14 +1,10 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/auth/auth_service.dart';
-import '../../core/auth/authorization_service.dart';
 import '../../core/business/app_bootstrap_service.dart';
-import '../../core/business/current_business_service.dart';
 import '../../core/navigation/navigation_guard.dart';
-import '../../features/onboarding/data/onboarding_repository.dart';
 import '../router/app_router.dart';
 import '../theme/app_theme.dart';
 
@@ -44,7 +40,7 @@ class _AppLoadingShellState extends State<AppLoadingShell> {
   }
 
   Future<void> _resolveBootstrap() async {
-    if (_isResolving || AppBootstrapService.isBootstrapping || _redirectScheduled) return;
+    if (_isResolving || _redirectScheduled) return;
     setState(() {
       _isResolving = true;
       _errorMessage = null;
@@ -55,56 +51,54 @@ class _AppLoadingShellState extends State<AppLoadingShell> {
       if (mounted && _isResolving && !_redirectScheduled) {
         setState(() {
           _isResolving = false;
-          _errorMessage = 'Workspace loading timed out. Tap to retry.';
+          _errorMessage = "We couldn't finish loading your workspace.";
         });
       }
     });
 
     try {
       final String destination;
-      if (!AppBootstrapService.isBootstrapped) {
-        final result = await AppBootstrapService.bootstrap();
-        if (!mounted) return;
+      final result = await AppBootstrapService.bootstrap();
+      if (!mounted) return;
 
-        if (!AuthService.instance.isAuthenticated) {
-          destination = AppRoutes.login;
-        } else if (result.isOnboardingComplete) {
-          destination = widget.targetRoute != null &&
-                  !_isOnboardingRoute(widget.targetRoute!)
-              ? widget.targetRoute!
-              : AppRoutes.overview;
-        } else {
-          destination = result.initialRoute;
-        }
+      if (result.initialRoute == AppRoutes.connectionError) {
+        destination = AppRoutes.connectionError;
+      } else if (!AuthService.instance.isAuthenticated) {
+        destination = AppRoutes.login;
+      } else if (result.isOnboardingComplete) {
+        destination =
+            widget.targetRoute != null &&
+                !_isOnboardingRoute(widget.targetRoute!)
+            ? widget.targetRoute!
+            : AppRoutes.overview;
       } else {
-        if (!mounted) return;
-        final lastResult = AppBootstrapService.lastResult;
-        if (lastResult != null && lastResult.isOnboardingComplete) {
-          destination = widget.targetRoute != null &&
-                  !_isOnboardingRoute(widget.targetRoute!)
-              ? widget.targetRoute!
-              : AppRoutes.overview;
-        } else if (lastResult != null) {
-          destination = lastResult.initialRoute;
-        } else {
-          destination = AppRoutes.overview;
-        }
+        destination = result.initialRoute;
       }
 
       _timeoutTimer?.cancel();
       if (_redirectScheduled || !mounted) return;
       _redirectScheduled = true;
-      await NavigationGuard.safePushReplacementNamed(
-        context,
-        destination,
-        source: 'AppLoadingShell._resolveBootstrap',
-      );
+      try {
+        await NavigationGuard.safePushReplacementNamed(
+          context,
+          destination,
+          source: 'AppLoadingShell._resolveBootstrap',
+        );
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _isResolving = false;
+            _redirectScheduled = false;
+            _errorMessage = "We couldn't finish loading your workspace.";
+          });
+        }
+      }
     } catch (e) {
       _timeoutTimer?.cancel();
       if (mounted) {
         setState(() {
           _isResolving = false;
-          _errorMessage = 'Failed to load workspace. Tap to retry.';
+          _errorMessage = "We couldn't finish loading your workspace.";
         });
       }
     }
@@ -118,8 +112,12 @@ class _AppLoadingShellState extends State<AppLoadingShell> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF141312) : ThreadStockTheme.ivory;
-    final primaryTextColor = isDark ? const Color(0xFFF6F1EA) : ThreadStockTheme.graphite;
-    final secondaryTextColor = isDark ? const Color(0xFFA69F94) : const Color(0xFF6B655B);
+    final primaryTextColor = isDark
+        ? const Color(0xFFF6F1EA)
+        : ThreadStockTheme.graphite;
+    final secondaryTextColor = isDark
+        ? const Color(0xFFA69F94)
+        : const Color(0xFF6B655B);
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -150,7 +148,7 @@ class _AppLoadingShellState extends State<AppLoadingShell> {
               Text(
                 'THREADSTOCK',
                 textAlign: TextAlign.center,
-                style: GoogleFonts.cormorantGaramond(
+                style: GoogleFonts.inter(
                   fontSize: 24,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 4,
@@ -174,12 +172,26 @@ class _AppLoadingShellState extends State<AppLoadingShell> {
                   textAlign: TextAlign.center,
                   style: GoogleFonts.inter(
                     fontSize: 13,
-                    color: Colors.redAccent,
+                    color: const Color(0xFFB42318),
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(height: 16),
                 OutlinedButton(
-                  onPressed: _resolveBootstrap,
+                  onPressed: () {
+                    _resolveBootstrap();
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: primaryTextColor,
+                    side: const BorderSide(color: Color(0xFFDCCFBD)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
                   child: const Text('Retry'),
                 ),
               ] else ...[
@@ -191,38 +203,6 @@ class _AppLoadingShellState extends State<AppLoadingShell> {
                     valueColor: AlwaysStoppedAnimation<Color>(
                       ThreadStockTheme.champagne,
                     ),
-                  ),
-                ),
-              ],
-              if (kDebugMode) ...[
-                const SizedBox(height: 28),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'DIAGNOSTICS',
-                        style: GoogleFonts.inter(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                          color: secondaryTextColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text('currentBusinessId: ${CurrentBusinessService.instance.currentBusinessId ?? "none"}', style: GoogleFonts.robotoMono(fontSize: 9.5, color: secondaryTextColor)),
-                      Text('onboarding status: ${OnboardingRepository.instance.currentProgress.isOnboardingCompleted ? "complete" : "in_progress"}', style: GoogleFonts.robotoMono(fontSize: 9.5, color: secondaryTextColor)),
-                      Text('authorization ready: ${AuthorizationService.instance.isOwner || AuthorizationService.instance.permissions.isNotEmpty}', style: GoogleFonts.robotoMono(fontSize: 9.5, color: secondaryTextColor)),
-                      Text('currentLocationId: ${CurrentBusinessService.instance.currentLocationId ?? "none"}', style: GoogleFonts.robotoMono(fontSize: 9.5, color: secondaryTextColor)),
-                      Text('target route: ${widget.targetRoute ?? NavigationGuard.currentRoute ?? "unknown"}', style: GoogleFonts.robotoMono(fontSize: 9.5, color: secondaryTextColor)),
-                      Text('navigation lock: ${NavigationGuard.isNavigating}', style: GoogleFonts.robotoMono(fontSize: 9.5, color: secondaryTextColor)),
-                    ],
                   ),
                 ),
               ],

@@ -1,0 +1,126 @@
+Existing unit/widget test run (flutter test) on 2026-09-30 (afternoon): 572 tests, 70 failed.
+
+sales_post_sale_invoice_test.dart  (17)
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots complete cash sale -> loads invoice strictly from persisted sale
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots complete card sale -> correct single payment shown in invoice
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots complete split sale -> each payment allocation displayed (Cash ₹2,228 + UPI ₹2,227)
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots persisted total = invoice total and persisted snapshots = invoice items
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots Tax values from persisted sale: never recalculated in Flutter
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots Business details: displays GSTIN only when gst_registered is true
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots Customer details: walk-in customer does not create fake customer record
+   - THREADSTOCK POST-SALE INVOICE — Domain & Persisted Snapshots cross-business sale cannot be accessed
+   - THREADSTOCK POST-SALE INVOICE — PDF Generation & WhatsApp/Share generate A4 invoice PDF produces valid PDF bytes
+   - THREADSTOCK POST-SALE INVOICE — PDF Generation & WhatsApp/Share generate 80mm receipt produces valid PDF bytes
+   - THREADSTOCK POST-SALE INVOICE — PDF Generation & WhatsApp/Share PDF survives regeneration after simulated restart
+   - THREADSTOCK POST-SALE INVOICE — PDF Generation & WhatsApp/Share suggested filename follows <business_name>_<sale_number>.pdf
+   - THREADSTOCK POST-SALE INVOICE — PDF Generation & WhatsApp/Share WhatsApp message format and recipient normalization
+   - THREADSTOCK POST-SALE INVOICE — PDF Generation & WhatsApp/Share failed share or print does not roll back completed sale
+   - THREADSTOCK POST-SALE INVOICE — PDF Generation & WhatsApp/Share Sales history: reprint and re-download works from persisted sale
+   - THREADSTOCK POST-SALE INVOICE — SaleCompleteModal UI Flow renders Sale Complete modal with correct total, badge, and breakdown
+   - THREADSTOCK POST-SALE INVOICE — SaleCompleteModal UI Flow Full invoice preview dialog renders item table, business and payments
+
+real_sales_workflow_test.dart  (10)
+   - Current Real Test Case — Product: qwd (Stock 100 -> 99) Completing a real sale for qwd decrements stock from 100 to 99 and records ledger entry
+   - Payment Selection Scenarios Cash sale completed successfully
+   - Payment Selection Scenarios Card-recorded sale stores recorded processing type without fake authorization
+   - Payment Selection Scenarios Split payment divides amount across Cash and Card
+   - Payment Selection Scenarios Customer attached sale records customer_id and customerName snapshot
+   - Discount Modes & Calculations Percentage discount 0.1% on ₹1500 yields ₹1.50 discount with exact paise
+   - Discount Modes & Calculations Flat amount discount applied correctly
+   - Idempotency & Double Click Protection Replaying same idempotency key returns consistent result
+   - Hold sale and resume holding qwd keeps stock at 100 and restores discount, note, and customer
+   - Hold sale and resume discarding a held sale removes it and does not require an inventory change
+
+inventory_three_dot_menu_permissions_test.dart  (4)
+   - THREADSTOCK INVENTORY THREE-DOT MENU PERMISSION & STATE TESTS 2. Restricted: inventory.view only enables View Details & Stock History
+   - THREADSTOCK INVENTORY THREE-DOT MENU PERMISSION & STATE TESTS 3. Restricted: inventory.manage only enables Edit, Add Variant, Tracking, Archive
+   - THREADSTOCK INVENTORY THREE-DOT MENU PERMISSION & STATE TESTS 4. Restricted: inventory.adjust only enables Adjust Stock
+   - THREADSTOCK INVENTORY THREE-DOT MENU PERMISSION & STATE TESTS 5. Bulk checkbox selection does NOT disable context menu actions
+
+inventory_row_ux_and_variant_management_test.dart  (3)
+   - THREADSTOCK PRODUCT LIST & VARIANT UX TESTS 2. mouse enter/leave product row → subtle warm ivory tint, no movement, stable table
+   - THREADSTOCK PRODUCT LIST & VARIANT UX TESTS 4. checkbox only → does not unexpectedly open preview
+   - THREADSTOCK PRODUCT LIST & VARIANT UX TESTS 7 & 8. create second variant → persists & Product Details → Variants (2)
+
+onboarding_inventory_step4_test.dart  (3)
+   - Manual selection opens the real Create Product inventory flow
+   - CSV selection opens the real inventory import flow
+   - Shopify selection reports integration not implemented
+
+onboarding_manual_publish_auto_team_test.dart  (3)
+   - Manual Product Publish: auto-completes Step 4 and automatically navigates to Team
+   - Publish failure remains on Create Product, Step 4 incomplete, Team locked
+   - Normal Inventory product publish does NOT navigate to onboarding Team
+
+product_variant_management_test.dart  (3)
+   - THREADSTOCK PRODUCT VARIANT MANAGEMENT TEST SUITE 1. Add Variant Dialog: fashion attributes optional, margin calculation, SKU generation
+   - THREADSTOCK PRODUCT VARIANT MANAGEMENT TEST SUITE 3. Product Details: dynamic Variants (2) and Total Stock aggregation
+   - THREADSTOCK PRODUCT VARIANT MANAGEMENT TEST SUITE 4. Variant 3-dot Action Menu: View, Edit Variant, Adjust Stock, Stock History, Disable
+
+add_stock_flow_and_breadcrumb_test.dart  (2)
+   - ThreadStock Stock Entry & Breadcrumb Verification 7. Product Details > Inventory: shows location columns (Location, Available, Committed, Damaged, Last Counted) & stock actions
+   - ThreadStock Stock Entry & Breadcrumb Verification 8. Product Details > Inventory: Tracking Disabled state shows "Enable Tracking" action
+
+dashboard_cleanup_and_shortcut_tutorial_test.dart  (2)
+   - 4. Command Palette Clean Suggestions & Platform Shortcut Contains only generic suggestions and no fake suppliers or products
+   - 4. Command Palette Clean Suggestions & Platform Shortcut Command Palette shows ⌘ on macOS
+
+onboarding_step1_continue_test.dart  (2)
+   - 2. Step 1 Continue button: Valid form saves business and navigates to Step 2
+   - 3. Step 1 Continue button: Loading state disables button and displays progress
+
+phase2b_real_auth_and_rbac_test.dart  (2)
+   - ThreadStock Phase 2B — Authorization Context & Real Role Permissions 10. Suspended or inactive member receives zero permissions
+   - ThreadStock Phase 2B — Authentication Screens Widget Tests 11. LoginPage renders with luxury elements and validates input
+
+product_imagery_pricing_inventory_test.dart  (2)
+   - Track Stock Levels Tests Track Stock Levels defaults to false and does not fabricate stock
+   - Track Stock Levels Tests Enabling Track Stock Levels exposes location and stock threshold fields
+
+product_save_draft_and_publish_test.dart  (2)
+   - Save Draft & Publish Product Functionality 5. Publish valid product: saves active product with inventory and invokes callback
+   - Save Draft & Publish Product Functionality 7. Draft -> edit -> publish updates the same record in-place without duplicates
+
+sales_customer_directory_persistence_test.dart  (2)
+   - Customer Directory Persistence & Operations 10. hold sale with customer -> resume restores customer_id and customer name
+   - Customer Directory Persistence & Operations 11. complete sale: customer_id is persisted on sale, cart customer cleared, DB customer preserved
+
+business_auth_and_brand_root_test.dart  (1)
+   - ThreadStock Auth & Business Bootstrap Root Tests 6. Duplicate brand in the same business is rejected with clean error message
+
+business_setup_save_and_reentry_test.dart  (1)
+   - ThreadStock — Business Setup Save & Completed Onboarding Reentry Tests 5. Onboarding update failure -> no route advance
+
+category_creation_and_back_navigation_test.dart  (1)
+   - Onboarding Step 4: Create Manually -> Create Product -> Back returns to Step 4 with data preserved
+
+dashboard_header_and_onboarding_completion_test.dart  (1)
+   - 4. Overview Topbar Header and Location Selector Overview with 1 location renders exactly ONE location selector dropdown in header
+
+import_inventory_back_navigation_test.dart  (1)
+   - onboarding CSV import Back returns to Step 4 with data intact
+
+inventory_location_switcher_test.dart  (1)
+   - THREADSTOCK INVENTORY LOCATION SWITCHER TESTS 6. Live refresh: changing CurrentBusinessService location notifies InventoryProductsView
+
+inventory_row_overlay_test.dart  (1)
+   - THREADSTOCK INVENTORY ROW OVERLAY FIX TESTS Verify idle, hover, selected, checkbox, and three-dot states produce ZERO dark/black/gray row overlay
+
+onboarding_country_aware_location_test.dart  (1)
+   - Step 2 Country-Aware Location Setup Widget Tests 2. Postal code validation in Step 2 rejects invalid Australian postcode and accepts 4-digit code
+
+onboarding_team_step5_test.dart  (1)
+   - Skip for now advances to Step 6 Ready
+
+sales_location_contract_test.dart  (1)
+   - THREADSTOCK SALES LOCATION CONTRACT 5. complete_sale payload uses authoritative selectedLocationId and does not wipe location on complete
+
+sales_unified_split_payment_test.dart  (1)
+   - THREADSTOCK UNIFIED SPLIT PAYMENT — UI & Complete Sale Flow 5. Completed split sale persists two sale_payments rows (Cash + UPI, NOT online)
+
+stabilization_phase1_test.dart  (1)
+   - Stabilization Phase 1 — Inventory Products View Supplier & Image Mapping Populates supplier name and renders products correctly
+
+widget_test.dart  (1)
+   - ThreadStock app boots with onboarding shell
+

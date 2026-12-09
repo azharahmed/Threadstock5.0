@@ -58,7 +58,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
             ),
             const SizedBox(width: 10),
             Text(
-              'Inventory Audit Log',
+              'Inventory Audit Log (Sample Data)',
               style: GoogleFonts.inter(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -74,7 +74,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Recent physical stock count audits and adjustments across Primary Facility (Zone A):',
+                'Simulated demonstration entries for Primary Facility (Zone A). Live immutable audit transactions are recorded in Stock History:',
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   color: const Color(0xFF6B6358),
@@ -83,17 +83,17 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
               const SizedBox(height: 14),
               _buildAuditRow(
                 'Today, 11:20 AM',
-                'Physical Count verified for inventory lines',
+                '[Sample] Physical Count verified for inventory lines',
                 '+12 units adjusted',
               ),
               _buildAuditRow(
                 'Yesterday, 04:45 PM',
-                'Cycle Count: Verified stock',
+                '[Sample] Cycle Count: Verified stock',
                 'Zero variance',
               ),
               _buildAuditRow(
                 '16 Sep, 02:15 PM',
-                'Transfer dispatch #TR-8829 to Regional Store',
+                '[Sample] Transfer dispatch #TR-8829 to Regional Store',
                 '-40 units dispatched',
               ),
             ],
@@ -178,7 +178,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
             ),
             const SizedBox(width: 10),
             Text(
-              'AI Stock Recommendations',
+              'AI Stock Recommendations (Simulated)',
               style: GoogleFonts.inter(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -194,7 +194,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AI Optimization Plan for Primary Facility (Zone A):',
+                'AI Optimization Plan (Sample Preview for Primary Facility Zone A):',
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -203,15 +203,15 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
               ),
               const SizedBox(height: 12),
               _buildRecItem(
-                '1. Inter-store Balancing',
+                '1. Inter-store Balancing [Sample]',
                 'Transfer 12% of seasonal surplus stock (48 units) to Regional Store to capture unmet regional peak demand.',
               ),
               _buildRecItem(
-                '2. Markdown Campaign',
+                '2. Markdown Campaign [Sample]',
                 'Initiate promotional markdown on slow-moving inventory to optimize carrying costs.',
               ),
               _buildRecItem(
-                '3. Replenishment Alert',
+                '3. Replenishment Alert [Sample]',
                 'Issue an expedited purchase order for low-stock SKUs before retail stock depletion in 48 hours.',
               ),
             ],
@@ -234,7 +234,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
-                    'AI recommendations queued for manager approval.',
+                    'Preview Mode: AI recommendation actions are simulated and do not modify live inventory.',
                     style: GoogleFonts.inter(fontSize: 13),
                   ),
                   backgroundColor: const Color(0xFF181512),
@@ -249,11 +249,86 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
               ),
             ),
             child: Text(
-              'Apply Plan',
+              'Apply Plan (Demo)',
               style: GoogleFonts.inter(
                 fontWeight: FontWeight.w600,
                 color: Colors.white,
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrototypeNoticeBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.science_outlined,
+              size: 20,
+              color: Color(0xFFD97706),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'PROTOTYPE PREVIEW — DEMONSTRATION DATA',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF92400E),
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: const Color(0xFFF59E0B)),
+                      ),
+                      child: Text(
+                        'NOT LIVE DATA',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFB45309),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'This screen is an interactive UI preview illustrating upcoming seasonal distribution analytics and AI stock rebalancing. All metrics, facility names ("Primary Facility Zone A"), SKU counts, and recommendations shown below are simulated sample data and do NOT reflect or affect your real PostgreSQL inventory.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: const Color(0xFF78350F),
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -271,6 +346,10 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 0. Prominent Prototype Notice Banner
+          _buildPrototypeNoticeBanner(),
+          const SizedBox(height: 16),
+
           // 1. Filter and Action Bar
           _buildFilterBar(),
           const SizedBox(height: 16),
@@ -510,7 +589,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
                   Expanded(
                     child: _buildKpiCard(
                       icon: Icons.inventory_2_outlined,
-                      title: 'Total Active SKUs',
+                      title: 'Total Active SKUs [Sample]',
                       value: '4,247',
                       growth: '↑ 12%',
                       subtitleLeft: '2,842 styles listed',
@@ -521,7 +600,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
                   Expanded(
                     child: _buildKpiCard(
                       icon: Icons.toll_outlined,
-                      title: 'Stock Value',
+                      title: 'Stock Value [Sample]',
                       value: '₹2.8Cr',
                       growth: '↑ 8%',
                       subtitleLeft: 'Cost basis valuation',
@@ -536,7 +615,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
                   Expanded(
                     child: _buildKpiCard(
                       icon: Icons.sync_rounded,
-                      title: 'Turnover Rate',
+                      title: 'Turnover Rate [Sample]',
                       value: '4.2x',
                       growth: '↑ 0.6x',
                       subtitleLeft: 'Optimal target: 5.0x',
@@ -547,7 +626,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
                   Expanded(
                     child: _buildKpiCard(
                       icon: Icons.percent_rounded,
-                      title: 'Average Fill Rate',
+                      title: 'Average Fill Rate [Sample]',
                       value: '94%',
                       growth: '↑ 2%',
                       subtitleLeft: '98% on core basics',
@@ -575,7 +654,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Overall Inventory Health',
+            'Overall Inventory Health [Sample]',
             style: GoogleFonts.inter(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -744,12 +823,16 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
                 child: Icon(icon, size: 18, color: const Color(0xFF8C5E33)),
               ),
               const SizedBox(width: 10),
-              Text(
-                title,
-                style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF6B6358),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF6B6358),
+                  ),
                 ),
               ),
             ],
@@ -789,14 +872,19 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                subtitleLeft,
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w400,
-                  color: const Color(0xFF6B6358),
+              Flexible(
+                child: Text(
+                  subtitleLeft,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w400,
+                    color: const Color(0xFF6B6358),
+                  ),
                 ),
               ),
+              const SizedBox(width: 4),
               Text(
                 subtitleRight,
                 style: GoogleFonts.inter(
@@ -839,7 +927,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Seasonality Stock Distribution Matrix',
+            'Seasonality Stock Distribution Matrix [Sample]',
             style: GoogleFonts.inter(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -848,7 +936,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Stock health by category and season.',
+            'Sample demonstration of seasonal stock distribution across categories.',
             style: GoogleFonts.inter(
               fontSize: 12,
               fontWeight: FontWeight.w400,
@@ -1127,20 +1215,25 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Active Inventory Alerts',
-                style: GoogleFonts.inter(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF181512),
+              Expanded(
+                child: Text(
+                  'Active Inventory Alerts [Simulated]',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF181512),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               InkWell(
                 onTap: () {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        'Viewing all 14 inventory alerts across all zones.',
+                        'Preview: 14 simulated alerts displayed for interface demonstration.',
                         style: GoogleFonts.inter(fontSize: 13),
                       ),
                       backgroundColor: const Color(0xFF181512),
@@ -1153,7 +1246,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'View All',
+                      'View All [Sample]',
                       style: GoogleFonts.inter(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -1177,21 +1270,21 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
           _buildAlertItem(
             icon: Icons.warning_amber_rounded,
             iconColor: const Color(0xFFDC2626),
-            title: 'STOCKOUT RISK',
+            title: 'STOCKOUT RISK [Sample]',
             titleColor: const Color(0xFFDC2626),
             priorityLabel: 'High Priority',
             priorityBg: const Color(0xFFFEE2E2),
             priorityColor: const Color(0xFFDC2626),
             description:
-                'Key apparel inventory is running critically low in retail node (3 units left).',
-            actionText: 'Trigger Transfer →',
+                '[Sample Alert] Key apparel inventory is running critically low in retail node (3 units left).',
+            actionText: 'Trigger Transfer (Demo) →',
             onAction:
                 widget.onTriggerTransfer ??
                 () {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        'Initiating urgent stock transfer #TR-9041 for replenishment to retail branch.',
+                        'Preview Mode: Transfer #TR-9041 is a demonstration placeholder. Actual transfers are created in Stock Transfers.',
                         style: GoogleFonts.inter(fontSize: 13),
                       ),
                       backgroundColor: const Color(0xFF181512),
@@ -1206,21 +1299,21 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
           _buildAlertItem(
             icon: Icons.warning_amber_rounded,
             iconColor: const Color(0xFFD97706),
-            title: 'OVERSTOCK WARNING',
+            title: 'OVERSTOCK WARNING [Sample]',
             titleColor: const Color(0xFFB45309),
             priorityLabel: 'Medium',
             priorityBg: const Color(0xFFFEF3C7),
             priorityColor: const Color(0xFFB45309),
             description:
-                'Overstocked variants have stayed stagnant for 45 days.',
-            actionText: 'Plan Markdown →',
+                '[Sample Alert] Overstocked variants have stayed stagnant for 45 days.',
+            actionText: 'Plan Markdown (Demo) →',
             onAction:
                 widget.onPlanMarkdown ??
                 () {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        'Opening Markdown Planning tool for slow-moving inventory.',
+                        'Preview Mode: Markdown planning is simulated. Real markdowns are configured in Catalog.',
                         style: GoogleFonts.inter(fontSize: 13),
                       ),
                       backgroundColor: const Color(0xFF181512),
@@ -1235,21 +1328,21 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
           _buildAlertItem(
             icon: Icons.info_outline_rounded,
             iconColor: const Color(0xFF475569),
-            title: 'SLOW-MOVER DETECTED',
+            title: 'SLOW-MOVER DETECTED [Sample]',
             titleColor: const Color(0xFF334155),
             priorityLabel: 'Low',
             priorityBg: const Color(0xFFF1F5F9),
             priorityColor: const Color(0xFF64748B),
             description:
-                'Linen Blazer — Cream has a low turnover index of 0.8x this season.',
-            actionText: 'Investigate →',
+                '[Sample Alert] Linen Blazer — Cream has a low turnover index of 0.8x this season.',
+            actionText: 'Investigate (Demo) →',
             onAction:
                 widget.onInvestigate ??
                 () {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        'Opening SKU Diagnostics for Linen Blazer — Cream...',
+                        'Preview Mode: SKU Diagnostics are simulated. Real analytics are in Product Details.',
                         style: GoogleFonts.inter(fontSize: 13),
                       ),
                       backgroundColor: const Color(0xFF181512),
@@ -1289,16 +1382,20 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
             children: [
               Icon(icon, size: 18, color: iconColor),
               const SizedBox(width: 8),
-              Text(
-                title,
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: titleColor,
-                  letterSpacing: 0.3,
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                    letterSpacing: 0.3,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
@@ -1428,7 +1525,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'AI Insight',
+                  'AI Insight [Simulated Preview]',
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -1465,7 +1562,7 @@ class _InventoryAnalyticsViewState extends State<InventoryAnalyticsView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'View Recommendations',
+                    'View Recommendations (Demo)',
                     style: GoogleFonts.inter(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,

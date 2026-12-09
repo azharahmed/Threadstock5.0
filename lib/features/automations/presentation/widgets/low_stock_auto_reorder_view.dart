@@ -1,9 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+
+import '../../../../core/auth/auth_service.dart';
+import '../../../../core/auth/authorization_service.dart';
+import '../../../../core/business/current_business_service.dart';
+import '../../data/automation_repository.dart';
+import '../../domain/models/automation_rule.dart';
+import '../../domain/models/automation_run.dart';
 
 class LowStockAutoReorderView extends StatefulWidget {
   const LowStockAutoReorderView({
     super.key,
+    this.ruleId,
+    this.selectedRule,
+    this.repository,
+    this.businessIdOverride,
+    this.userIdOverride,
+    this.userPermissionsOverride,
+    this.isOwnerOverride,
     this.onEditConfiguration,
     this.onEditAutomation,
     this.onPauseAutomation,
@@ -12,8 +27,16 @@ class LowStockAutoReorderView extends StatefulWidget {
     this.onViewRecommendations,
     this.onViewAllActivity,
     this.onViewProductSkus,
+    this.onSelectRun,
   });
 
+  final String? ruleId;
+  final AutomationRule? selectedRule;
+  final AutomationRepository? repository;
+  final String? businessIdOverride;
+  final String? userIdOverride;
+  final Set<String>? userPermissionsOverride;
+  final bool? isOwnerOverride;
   final VoidCallback? onEditConfiguration;
   final VoidCallback? onEditAutomation;
   final VoidCallback? onPauseAutomation;
@@ -22,85 +45,452 @@ class LowStockAutoReorderView extends StatefulWidget {
   final VoidCallback? onViewRecommendations;
   final VoidCallback? onViewAllActivity;
   final void Function(String skuGroup)? onViewProductSkus;
+  final void Function(String runId)? onSelectRun;
 
   @override
   State<LowStockAutoReorderView> createState() =>
       _LowStockAutoReorderViewState();
 }
 
-class _ActivityLogItem {
-  const _ActivityLogItem({
-    required this.dateTime,
-    required this.trigger,
-    required this.products,
-    required this.actionTaken,
-    required this.result,
-    required this.duration,
-  });
-
-  final String dateTime;
-  final String trigger;
-  final String products;
-  final String actionTaken;
-  final String result;
-  final String duration;
-}
-
 class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
-  bool _isPaused = false;
+  AutomationRule? _rule;
+  List<AutomationRun> _runs = const [];
+  bool _isLoading = false;
+  bool _isUpdatingStatus = false;
+  AutomationRepositoryException? _loadError;
+  bool _tenantMismatch = false;
+  int _loadGeneration = 0;
+  int _sessionGeneration = 0;
+  int _statusMutationGeneration = 0;
 
-  final List<_ActivityLogItem> _activityLogs = const [
-    _ActivityLogItem(
-      dateTime: 'Sep 15, 09:30',
-      trigger: 'Stock below safety',
-      products: '3 SKUs',
-      actionTaken: 'PO-2891 created',
-      result: 'Success',
-      duration: '2.1s',
-    ),
-    _ActivityLogItem(
-      dateTime: 'Sep 14, 14:15',
-      trigger: 'Stock below safety',
-      products: '1 SKU',
-      actionTaken: 'PO-2884 created',
-      result: 'Success',
-      duration: '1.8s',
-    ),
-    _ActivityLogItem(
-      dateTime: 'Sep 12, 11:05',
-      trigger: 'Stock below safety',
-      products: '5 SKUs',
-      actionTaken: 'PO-2879 created',
-      result: 'Success',
-      duration: '2.5s',
-    ),
-    _ActivityLogItem(
-      dateTime: 'Sep 10, 08:00',
-      trigger: 'Stock below safety',
-      products: '2 SKUs',
-      actionTaken: 'PO-2872 created',
-      result: 'Success',
-      duration: '1.9s',
-    ),
-  ];
+  String? _lastObservedBusinessId;
+  String? _lastObservedUserId;
 
-  void _showToast(String message) {
+  AutomationRepository get _repo =>
+      widget.repository ?? AutomationRepository.instance;
+
+  String? get _effectiveBusinessId =>
+      widget.businessIdOverride ??
+      CurrentBusinessService.instance.currentBusinessId;
+
+  String? get _effectiveUserId =>
+      widget.userIdOverride ?? AuthService.instance.currentUser?.id;
+
+  bool get _usesExplicitAuthOverride =>
+      widget.userPermissionsOverride != null || widget.isOwnerOverride != null;
+
+  bool get _isAuthorizationResolved {
+    if (_usesExplicitAuthOverride) return true;
+    final auth = AuthorizationService.instance;
+    return auth.isLoaded &&
+        !auth.isLoading &&
+        !auth.hasLoadError &&
+        auth.lastRefreshedBusinessId == _effectiveBusinessId &&
+        auth.lastRefreshedUserId == _effectiveUserId;
+  }
+
+  bool get _canManageAutomations {
+    final bizId = _effectiveBusinessId;
+    final userId = _effectiveUserId;
+    if (bizId == null ||
+        !CurrentBusinessService.isValidUuid(bizId) ||
+        userId == null ||
+        !CurrentBusinessService.isValidUuid(userId)) {
+      return false;
+    }
+    if (_usesExplicitAuthOverride) {
+      return (widget.isOwnerOverride ?? false) ||
+          (widget.userPermissionsOverride?.contains('settings.manage') ??
+              false);
+    }
+    return _isAuthorizationResolved &&
+        AuthorizationService.instance.can('settings.manage');
+  }
+
+  void _showStatusFeedback(String message, {bool isWarning = false}) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           message,
           style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
         ),
-        backgroundColor: const Color(0xFF1E1C1A),
+        backgroundColor: isWarning
+            ? const Color(0xFF991B1B)
+            : const Color(0xFF1E1C1A),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        duration: const Duration(seconds: 2),
       ),
     );
   }
 
+  Future<void> _handleToggleRuleStatus(AutomationRule rule) async {
+    if (_isUpdatingStatus || !_canManageAutomations) return;
+    final bizId = _effectiveBusinessId;
+    final userId = _effectiveUserId;
+    if (bizId == null ||
+        userId == null ||
+        rule.businessId != bizId ||
+        rule.status == AutomationRuleStatus.archived) {
+      return;
+    }
+
+    final targetStatus = rule.isActive
+        ? AutomationRuleStatus.paused
+        : AutomationRuleStatus.active;
+    if (targetStatus == AutomationRuleStatus.active) {
+      final errors = rule.validateForActivation();
+      if (errors.isNotEmpty) {
+        _showStatusFeedback(
+          'Cannot activate rule: ${errors.join(' ')}',
+          isWarning: true,
+        );
+        return;
+      }
+    }
+
+    final sessionGen = _sessionGeneration;
+    final mutGen = ++_statusMutationGeneration;
+    setState(() => _isUpdatingStatus = true);
+    try {
+      final updated = await _repo.updateStatus(bizId, rule.id, targetStatus);
+      if (!mounted ||
+          sessionGen != _sessionGeneration ||
+          mutGen != _statusMutationGeneration ||
+          _effectiveBusinessId != bizId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+      setState(() {
+        _rule = updated;
+        _isUpdatingStatus = false;
+      });
+      _showStatusFeedback(
+        updated.isActive
+            ? 'Automation activated (${updated.name}).'
+            : 'Automation paused (${updated.name}).',
+      );
+      widget.onPauseAutomation?.call();
+    } on AutomationRepositoryException catch (e) {
+      if (!mounted ||
+          sessionGen != _sessionGeneration ||
+          mutGen != _statusMutationGeneration ||
+          _effectiveBusinessId != bizId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+      setState(() => _isUpdatingStatus = false);
+      _showStatusFeedback(
+        'Failed to update rule status: ${e.message}',
+        isWarning: true,
+      );
+    } catch (e) {
+      if (!mounted ||
+          sessionGen != _sessionGeneration ||
+          mutGen != _statusMutationGeneration ||
+          _effectiveBusinessId != bizId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+      setState(() => _isUpdatingStatus = false);
+      _showStatusFeedback('Failed to update rule status: $e', isWarning: true);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _lastObservedBusinessId = _effectiveBusinessId;
+    _lastObservedUserId = _effectiveUserId;
+
+    CurrentBusinessService.instance.addListener(_handleTenantOrAuthChanged);
+    AuthService.instance.addListener(_handleTenantOrAuthChanged);
+
+    _loadRuleAndRuns();
+  }
+
+  @override
+  void didUpdateWidget(covariant LowStockAutoReorderView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final tenantOrAuthChanged =
+        oldWidget.businessIdOverride != widget.businessIdOverride ||
+        oldWidget.userIdOverride != widget.userIdOverride;
+    final selectionChanged =
+        oldWidget.ruleId != widget.ruleId ||
+        oldWidget.selectedRule?.id != widget.selectedRule?.id ||
+        oldWidget.selectedRule?.businessId != widget.selectedRule?.businessId;
+    final repoChanged = oldWidget.repository != widget.repository;
+
+    if (tenantOrAuthChanged || selectionChanged || repoChanged) {
+      _lastObservedBusinessId = _effectiveBusinessId;
+      _lastObservedUserId = _effectiveUserId;
+      _clearStateAndReload();
+    }
+  }
+
+  @override
+  void dispose() {
+    _loadGeneration++;
+    CurrentBusinessService.instance.removeListener(_handleTenantOrAuthChanged);
+    AuthService.instance.removeListener(_handleTenantOrAuthChanged);
+    super.dispose();
+  }
+
+  void _handleTenantOrAuthChanged() {
+    final nextBiz = _effectiveBusinessId;
+    final nextUser = _effectiveUserId;
+    if (nextBiz == _lastObservedBusinessId && nextUser == _lastObservedUserId) {
+      return;
+    }
+    _lastObservedBusinessId = nextBiz;
+    _lastObservedUserId = nextUser;
+    _clearStateAndReload();
+  }
+
+  void _clearStateAndReload() {
+    _loadGeneration++;
+    _sessionGeneration++;
+    _statusMutationGeneration++;
+    if (!mounted) return;
+    setState(() {
+      _rule = null;
+      _runs = const [];
+      _loadError = null;
+      _tenantMismatch = false;
+      _isLoading = false;
+      _isUpdatingStatus = false;
+    });
+    _loadRuleAndRuns();
+  }
+
+  bool _isLowStockTrigger(AutomationTriggerType type) =>
+      type == AutomationTriggerType.inventoryBelowThreshold ||
+      type == AutomationTriggerType.inventoryLowStock ||
+      type == AutomationTriggerType.inventoryOutOfStock;
+
+  Future<void> _loadRuleAndRuns() async {
+    final generation = ++_loadGeneration;
+    final bizId = _effectiveBusinessId;
+    final userId = _effectiveUserId;
+
+    if (bizId == null ||
+        !CurrentBusinessService.isValidUuid(bizId) ||
+        userId == null ||
+        !CurrentBusinessService.isValidUuid(userId)) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _rule = null;
+        _runs = const [];
+        _isLoading = false;
+        _tenantMismatch = false;
+        _loadError = const AutomationRepositoryException(
+          kind: AutomationErrorKind.authentication,
+          code: 'MISSING_AUTH_OR_BUSINESS_CONTEXT',
+          message:
+              'Sign in with a valid account and select an active business to view low-stock automation details.',
+        );
+      });
+      return;
+    }
+
+    if (widget.selectedRule != null &&
+        widget.selectedRule!.businessId != bizId) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _rule = null;
+        _runs = const [];
+        _isLoading = false;
+        _loadError = null;
+        _tenantMismatch = true;
+      });
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+        _tenantMismatch = false;
+      });
+    }
+
+    try {
+      AutomationRule? targetRule;
+
+      if (widget.selectedRule != null &&
+          widget.selectedRule!.businessId == bizId) {
+        targetRule = widget.selectedRule;
+      } else if (widget.ruleId != null &&
+          CurrentBusinessService.isValidUuid(widget.ruleId!)) {
+        targetRule = await _repo.getRule(bizId, widget.ruleId!);
+      } else {
+        final rules = await _repo.listRules(bizId);
+        if (!mounted ||
+            generation != _loadGeneration ||
+            _effectiveBusinessId != bizId ||
+            _effectiveUserId != userId) {
+          return;
+        }
+        for (final r in rules) {
+          if (r.businessId == bizId && _isLowStockTrigger(r.triggerType)) {
+            targetRule = r;
+            break;
+          }
+        }
+      }
+
+      if (!mounted ||
+          generation != _loadGeneration ||
+          _effectiveBusinessId != bizId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+
+      if (targetRule == null) {
+        setState(() {
+          _rule = null;
+          _runs = const [];
+          _isLoading = false;
+          _loadError = null;
+        });
+        return;
+      }
+
+      final fetchedRuns = await _repo.listRuns(bizId, targetRule.id);
+      if (!mounted ||
+          generation != _loadGeneration ||
+          _effectiveBusinessId != bizId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+
+      final scopedRuns = fetchedRuns
+          .where((r) => r.businessId == bizId)
+          .toList(growable: false);
+
+      setState(() {
+        _rule = targetRule;
+        _runs = List<AutomationRun>.unmodifiable(scopedRuns);
+        _isLoading = false;
+        _loadError = null;
+      });
+    } on AutomationRepositoryException catch (e) {
+      if (!mounted ||
+          generation != _loadGeneration ||
+          _effectiveBusinessId != bizId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+      setState(() {
+        _rule = null;
+        _runs = const [];
+        _isLoading = false;
+        _loadError = e;
+      });
+    } catch (e) {
+      if (!mounted ||
+          generation != _loadGeneration ||
+          _effectiveBusinessId != bizId ||
+          _effectiveUserId != userId) {
+        return;
+      }
+      setState(() {
+        _rule = null;
+        _runs = const [];
+        _isLoading = false;
+        _loadError = AutomationRepositoryException(
+          kind: AutomationErrorKind.unknown,
+          message: 'Unable to load low-stock automation details: $e',
+        );
+      });
+    }
+  }
+
+  String _formatDate(DateTime dt) =>
+      DateFormat('MMM d, yyyy').format(dt.toLocal());
+
+  String _formatDateTime(DateTime dt) =>
+      DateFormat('MMM d, HH:mm').format(dt.toLocal());
+
+  String _formatDuration(Duration? duration) {
+    if (duration == null) return '—';
+    final ms = duration.inMilliseconds;
+    if (ms < 100) return '< 0.1s';
+    return '${(ms / 1000).toStringAsFixed(1)}s';
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return _buildStateCard(
+        key: const Key('low_stock_loading_state'),
+        icon: Icons.hourglass_top_rounded,
+        iconColor: const Color(0xFF9E6516),
+        title: 'Loading low-stock automation...',
+        subtitle: 'Fetching tenant-scoped rule configuration and run records.',
+        trailing: const SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(strokeWidth: 2.2),
+        ),
+      );
+    }
+
+    if (_tenantMismatch) {
+      return _buildStateCard(
+        key: const Key('low_stock_tenant_mismatch_state'),
+        icon: Icons.block_rounded,
+        iconColor: const Color(0xFFDC2626),
+        title: 'Tenant Mismatch',
+        subtitle:
+            'The selected rule belongs to another business and cannot be displayed here.',
+        actionLabel: widget.onEditConfiguration != null
+            ? 'Open Rules Workspace'
+            : null,
+        onAction: widget.onEditConfiguration,
+      );
+    }
+
+    if (_loadError != null) {
+      final err = _loadError!;
+      final title = err.isAuthorizationError
+          ? 'Access Denied'
+          : err.isAuthenticationError
+          ? 'Sign-In & Business Context Required'
+          : err.isConfigurationError
+          ? 'Automation Backend Not Configured'
+          : 'Unable to Load Low-Stock Automation';
+      return _buildStateCard(
+        key: const Key('low_stock_error_state'),
+        icon: err.isAuthorizationError || err.isAuthenticationError
+            ? Icons.lock_outline_rounded
+            : Icons.error_outline_rounded,
+        iconColor: err.isAuthenticationError
+            ? const Color(0xFFD97706)
+            : const Color(0xFFDC2626),
+        title: title,
+        subtitle: err.message,
+        actionLabel: err.isAuthenticationError ? null : 'Retry',
+        onAction: err.isAuthenticationError ? null : _loadRuleAndRuns,
+      );
+    }
+
+    if (_rule == null) {
+      return _buildStateCard(
+        key: const Key('low_stock_empty_state'),
+        icon: Icons.inventory_2_outlined,
+        iconColor: const Color(0xFF8A8275),
+        title: 'No Low-Stock Automation Configured',
+        subtitle:
+            'No persisted low-stock reorder rule was found for this business. Create a draft rule in Rules Workspace to configure thresholds and actions.',
+        actionLabel: widget.onEditConfiguration != null
+            ? 'Open Rules Workspace'
+            : null,
+        onAction: widget.onEditConfiguration,
+      );
+    }
+
+    final rule = _rule!;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 980;
@@ -108,38 +498,30 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Page Header: Title + ACTIVE Badge + Subtitle
-            _buildPageHeader(),
+            _buildPageHeader(rule),
             const SizedBox(height: 20),
-
-            // Two-column layout or stacked layout for narrower screens
             if (isWide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Left Column (~73% width)
                   Expanded(
                     flex: 73,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // 4 KPI Cards
                         _buildKpiCardsRow(),
                         const SizedBox(height: 18),
-
-                        // Configuration Summary Card
-                        _buildConfigurationSummaryCard(),
+                        _buildConfigurationSummaryCard(rule),
                         const SizedBox(height: 18),
-
-                        // Recent Activity Log Card
                         _buildRecentActivityLogCard(),
                       ],
                     ),
                   ),
                   const SizedBox(width: 20),
-
-                  // Right Column (~27% width)
-                  SizedBox(width: 280, child: _buildAutomationActionsCard()),
+                  SizedBox(
+                    width: 280,
+                    child: _buildAutomationActionsCard(rule),
+                  ),
                 ],
               )
             else
@@ -148,60 +530,108 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
                 children: [
                   _buildKpiCardsRow(),
                   const SizedBox(height: 18),
-                  _buildConfigurationSummaryCard(),
+                  _buildConfigurationSummaryCard(rule),
                   const SizedBox(height: 18),
                   _buildRecentActivityLogCard(),
                   const SizedBox(height: 18),
-                  _buildAutomationActionsCard(),
+                  _buildAutomationActionsCard(rule),
                 ],
               ),
-
             const SizedBox(height: 18),
-
-            // Bottom Automation Insight Banner
-            _buildAutomationInsightBanner(),
+            _buildInsightsUnavailableBanner(),
           ],
         );
       },
     );
   }
 
-  // ==========================================
-  // 1. PAGE HEADER
-  // ==========================================
-  Widget _buildPageHeader() {
+  Widget _buildStateCard({
+    Key? key,
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Widget? trailing,
+  }) {
+    return Container(
+      key: key,
+      width: double.infinity,
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEADBCA)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          trailing ?? Icon(icon, size: 28, color: iconColor),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF181513),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              color: const Color(0xFF6E675F),
+            ),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 14),
+            OutlinedButton(onPressed: onAction, child: Text(actionLabel)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPageHeader(AutomationRule rule) {
+    final isActive = rule.status == AutomationRuleStatus.active;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              'Low Stock Auto-Reorder',
-              style: GoogleFonts.inter(
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF181513),
-                letterSpacing: -0.4,
+            Flexible(
+              child: Text(
+                rule.name,
+                style: GoogleFonts.inter(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF181513),
+                  letterSpacing: -0.4,
+                ),
               ),
             ),
             const SizedBox(width: 12),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
-                color: _isPaused
-                    ? const Color(0xFFF3ECE1)
-                    : const Color(0xFFEAF7EE),
+                color: isActive
+                    ? const Color(0xFFEAF7EE)
+                    : const Color(0xFFF3ECE1),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
-                _isPaused ? 'PAUSED' : 'ACTIVE',
+                rule.status.toDisplayName().toUpperCase(),
                 style: GoogleFonts.inter(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
-                  color: _isPaused
-                      ? const Color(0xFF8C5A2B)
-                      : const Color(0xFF1E7E45),
+                  color: isActive
+                      ? const Color(0xFF1E7E45)
+                      : const Color(0xFF8C5A2B),
                   letterSpacing: 0.4,
                 ),
               ),
@@ -210,195 +640,126 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
         ),
         const SizedBox(height: 5),
         Text(
-          'Automatically creates purchase orders for low stock items to prevent stockouts.',
+          (rule.description != null && rule.description!.trim().isNotEmpty)
+              ? rule.description!
+              : 'Trigger: ${rule.triggerType.toDisplayName()}',
           style: GoogleFonts.inter(
             fontSize: 13.5,
             color: const Color(0xFF6E675F),
-            fontWeight: FontWeight.w400,
           ),
         ),
       ],
     );
   }
 
-  // ==========================================
-  // 2. 4 KPI METRICS CARDS ROW
-  // ==========================================
   Widget _buildKpiCardsRow() {
+    final total = _runs.length;
+    final succeeded = _runs
+        .where((r) => r.status == AutomationRunStatus.succeeded)
+        .length;
+    final failed = _runs
+        .where((r) => r.status == AutomationRunStatus.failed)
+        .length;
+    final successRateText = total > 0
+        ? '${(succeeded / total * 100).round()}%'
+        : '—';
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cardWidth = (constraints.maxWidth - (3 * 14)) / 4;
+        final isCompact = constraints.maxWidth < 680;
+        final cards = [
+          _buildMetricCard(
+            iconWidget: const Icon(
+              Icons.play_arrow_outlined,
+              size: 20,
+              color: Color(0xFFBA8A55),
+            ),
+            label: 'Recorded Runs',
+            value: '$total Run${total == 1 ? '' : 's'}',
+            footer: Text(
+              '$succeeded succeeded',
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                color: const Color(0xFF8C8276),
+              ),
+            ),
+          ),
+          _buildMetricCard(
+            iconWidget: const Icon(
+              Icons.description_outlined,
+              size: 19,
+              color: Color(0xFFBA8A55),
+            ),
+            label: 'POs Created',
+            value: 'Unavailable',
+            footer: Text(
+              'PO linkage unavailable in run schema',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                color: const Color(0xFF8C8276),
+              ),
+            ),
+          ),
+          _buildMetricCard(
+            iconWidget: const Icon(
+              Icons.account_balance_wallet_outlined,
+              size: 18,
+              color: Color(0xFFBA8A55),
+            ),
+            label: 'Auto-Ordered Value',
+            value: 'Unavailable',
+            footer: Text(
+              'Financial totals unavailable',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                color: const Color(0xFF8C8276),
+              ),
+            ),
+          ),
+          _buildMetricCard(
+            iconWidget: const Icon(
+              Icons.track_changes_rounded,
+              size: 19,
+              color: Color(0xFFBA8A55),
+            ),
+            label: 'Success Rate',
+            value: successRateText,
+            footer: Text(
+              total > 0 ? '$failed failed of $total' : 'No runs recorded',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                color: failed > 0
+                    ? const Color(0xFFDC2626)
+                    : const Color(0xFF8C8276),
+              ),
+            ),
+          ),
+        ];
 
+        if (isCompact) {
+          return Column(
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(height: 10),
+                cards[i],
+              ],
+            ],
+          );
+        }
+
+        final cardWidth = (constraints.maxWidth - (3 * 14)) / 4;
         return Row(
           children: [
-            // Card 1: Runs This Month
-            SizedBox(
-              width: cardWidth,
-              child: _buildMetricCard(
-                iconWidget: const Icon(
-                  Icons.play_arrow_outlined,
-                  size: 20,
-                  color: Color(0xFFBA8A55),
-                ),
-                label: 'Runs This Month',
-                value: '47 Runs',
-                footer: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEAF7EE),
-                        borderRadius: BorderRadius.circular(3.5),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.arrow_upward_rounded,
-                            size: 10,
-                            color: Color(0xFF1E7E45),
-                          ),
-                          const SizedBox(width: 1),
-                          Text(
-                            '98%',
-                            style: GoogleFonts.inter(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF1E7E45),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Success rate',
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: const Color(0xFF8C8276),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Card 2: POs Created
-            SizedBox(
-              width: cardWidth,
-              child: _buildMetricCard(
-                iconWidget: const Icon(
-                  Icons.description_outlined,
-                  size: 19,
-                  color: Color(0xFFBA8A55),
-                ),
-                label: 'POs Created',
-                value: '12 POs',
-                footer: Text(
-                  'Auto-generated',
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    color: const Color(0xFF8C8276),
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Card 3: Auto-Ordered Value
-            SizedBox(
-              width: cardWidth,
-              child: _buildMetricCard(
-                iconWidget: Center(
-                  child: Text(
-                    '₹',
-                    style: GoogleFonts.inter(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFFBA8A55),
-                    ),
-                  ),
-                ),
-                label: 'Auto-Ordered Value',
-                value: '₹3,40,000',
-                footer: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEAF7EE),
-                    borderRadius: BorderRadius.circular(3.5),
-                  ),
-                  child: Text(
-                    'Within budget',
-                    style: GoogleFonts.inter(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF1E7E45),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-
-            // Card 4: Success Rate
-            SizedBox(
-              width: cardWidth,
-              child: _buildMetricCard(
-                iconWidget: const Icon(
-                  Icons.track_changes_rounded,
-                  size: 19,
-                  color: Color(0xFFBA8A55),
-                ),
-                label: 'Success Rate',
-                value: '98%',
-                footer: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFDE8E8),
-                        borderRadius: BorderRadius.circular(3.5),
-                      ),
-                      child: Text(
-                        '1 failure',
-                        style: GoogleFonts.inter(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFFDC2626),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Out of 47 runs',
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: const Color(0xFF8C8276),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(width: 14),
+              SizedBox(width: cardWidth, child: cards[i]),
+            ],
           ],
         );
       },
@@ -450,8 +811,10 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
                 const SizedBox(height: 4),
                 Text(
                   value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
-                    fontSize: 20,
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
                     color: const Color(0xFF181513),
                     letterSpacing: -0.3,
@@ -467,10 +830,16 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
     );
   }
 
-  // ==========================================
-  // 3. CONFIGURATION SUMMARY CARD
-  // ==========================================
-  Widget _buildConfigurationSummaryCard() {
+  Widget _buildConfigurationSummaryCard(AutomationRule rule) {
+    final conditionSummary = rule.conditions.isEmpty
+        ? 'No additional conditions configured.'
+        : rule.conditions
+              .map(
+                (c) =>
+                    '${c.label ?? c.field} ${c.operator.toDisplayString()} ${c.value}',
+              )
+              .join(' AND ');
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -481,7 +850,6 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Row
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -503,51 +871,19 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
                   ),
                 ],
               ),
-              InkWell(
-                onTap:
-                    widget.onEditConfiguration ??
-                    () => _showToast('Opening configuration editor...'),
-                borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFDCC8B0)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.edit_outlined,
-                        size: 14,
-                        color: Color(0xFF8C5A2B),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Edit Configuration',
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF8C5A2B),
-                        ),
-                      ),
-                    ],
-                  ),
+              if (widget.onEditConfiguration != null)
+                OutlinedButton.icon(
+                  onPressed: widget.onEditConfiguration,
+                  icon: const Icon(Icons.edit_outlined, size: 14),
+                  label: const Text('Open Rules Workspace'),
                 ),
-              ),
             ],
           ),
-          const SizedBox(height: 18),
-
-          // Row 1: Trigger
+          const SizedBox(height: 16),
           _buildConfigRow(
             label: 'Trigger',
             child: Text(
-              'When any product falls below safety stock level',
+              rule.triggerType.toDisplayName(),
               style: GoogleFonts.inter(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
@@ -555,83 +891,57 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-
-          // Row 2: Conditions
+          const SizedBox(height: 12),
           _buildConfigRow(
             label: 'Conditions',
-            child: RichText(
-              text: TextSpan(
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  color: const Color(0xFF181513),
-                  fontWeight: FontWeight.w400,
-                ),
-                children: [
-                  const TextSpan(text: 'Product is active '),
-                  TextSpan(
-                    text: 'AND',
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFFA86E38),
-                    ),
-                  ),
-                  const TextSpan(text: ' supplier is verified '),
-                  TextSpan(
-                    text: 'AND',
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFFA86E38),
-                    ),
-                  ),
-                  const TextSpan(text: ' order value > ₹500'),
-                ],
+            child: Text(
+              conditionSummary,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFF181513),
               ),
             ),
           ),
-          const SizedBox(height: 14),
-
-          // Row 3: Actions (Steps Flow)
+          const SizedBox(height: 12),
           _buildConfigRow(
             label: 'Actions',
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  // Step 1
-                  _buildActionStep(
-                    icon: Icons.description_outlined,
-                    label: 'Create draft PO',
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10),
-                    child: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 16,
-                      color: Color(0xFF9E958A),
+            child: rule.actions.isEmpty
+                ? Text(
+                    'No actions configured.',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      color: const Color(0xFF6E675F),
                     ),
+                  )
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: rule.actions
+                        .map(
+                          (a) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFBF9F6),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFDFD4C5),
+                              ),
+                            ),
+                            child: Text(
+                              a.type.toDisplayName(),
+                              style: GoogleFonts.inter(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(0xFF181513),
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(growable: false),
                   ),
-                  // Step 2
-                  _buildActionStep(
-                    icon: Icons.check_circle_outline_rounded,
-                    label: 'Route for approval',
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10),
-                    child: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 16,
-                      color: Color(0xFF9E958A),
-                    ),
-                  ),
-                  // Step 3
-                  _buildActionStep(
-                    icon: Icons.notifications_none_outlined,
-                    label: 'Notify purchasing team',
-                  ),
-                ],
-              ),
-            ),
           ),
         ],
       ),
@@ -640,7 +950,7 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
 
   Widget _buildConfigRow({required String label, required Widget child}) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: 90,
@@ -649,7 +959,6 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
             style: GoogleFonts.inter(
               fontSize: 13,
               color: const Color(0xFF6E675F),
-              fontWeight: FontWeight.w400,
             ),
           ),
         ),
@@ -658,35 +967,6 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
     );
   }
 
-  Widget _buildActionStep({required IconData icon, required String label}) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: const Color(0xFFDFD4C5)),
-          ),
-          child: Icon(icon, size: 15, color: const Color(0xFF8C5A2B)),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            color: const Color(0xFF181513),
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ==========================================
-  // 4. RECENT ACTIVITY LOG CARD
-  // ==========================================
   Widget _buildRecentActivityLogCard() {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -698,7 +978,6 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Row
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -710,190 +989,177 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
                   color: const Color(0xFF181513),
                 ),
               ),
-              InkWell(
-                onTap:
-                    widget.onViewAllActivity ??
-                    () => _showToast('Navigating to full activity logs...'),
-                borderRadius: BorderRadius.circular(4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'View All',
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF8C5A2B),
+              if (widget.onViewAllActivity != null)
+                InkWell(
+                  onTap: widget.onViewAllActivity,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'View All',
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF8C5A2B),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 14,
-                      color: Color(0xFF8C5A2B),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 14,
+                        color: Color(0xFF8C5A2B),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 14),
-
-          // Table Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFBF9F6),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Row(
-              children: [
-                _buildTableHeaderCell('Date & Time', flex: 11),
-                _buildTableHeaderCell('Trigger', flex: 15),
-                _buildTableHeaderCell('Products', flex: 10),
-                _buildTableHeaderCell('Action Taken', flex: 14),
-                _buildTableHeaderCell('Result', flex: 10),
-                _buildTableHeaderCell('Duration', flex: 8),
-                const SizedBox(width: 28), // Menu column
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
-
-          // Table Data Rows
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _activityLogs.length,
-            separatorBuilder: (context, index) => const Divider(
-              color: Color(0xFFF2ECE4),
-              height: 1,
-              thickness: 1,
-            ),
-            itemBuilder: (context, index) {
-              final log = _activityLogs[index];
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
+          if (_runs.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFBF9F6),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'No execution runs recorded for this rule yet.',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF6E675F),
                 ),
-                child: Row(
-                  children: [
-                    // Date & Time
-                    Expanded(
-                      flex: 11,
-                      child: Text(
-                        log.dateTime,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF181513),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    // Trigger
-                    Expanded(
-                      flex: 15,
-                      child: Text(
-                        log.trigger,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF181513),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    // Products (Blue link)
-                    Expanded(
-                      flex: 10,
-                      child: InkWell(
-                        onTap: () {
-                          if (widget.onViewProductSkus != null) {
-                            widget.onViewProductSkus!(log.products);
-                          } else {
-                            _showToast('Viewing ${log.products} for log run');
-                          }
-                        },
-                        child: Text(
-                          log.products,
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            color: const Color(0xFF2563EB),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Action Taken
-                    Expanded(
-                      flex: 14,
-                      child: Text(
-                        log.actionTaken,
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: const Color(0xFF181513),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    // Result
-                    Expanded(
-                      flex: 10,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAF7EE),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            log.result,
-                            style: GoogleFonts.inter(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF1E7E45),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Duration
-                    Expanded(
-                      flex: 8,
-                      child: Text(
-                        log.duration,
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF6E675F),
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    // 3 dots action menu
-                    InkWell(
-                      onTap: () => _showToast(
-                        'Log entry options for ${log.actionTaken}',
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                      child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(
-                          Icons.more_vert_rounded,
-                          size: 16,
-                          color: Color(0xFF9E958A),
-                        ),
-                      ),
-                    ),
-                  ],
+              ),
+            )
+          else ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFBF9F6),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                children: [
+                  _buildTableHeaderCell('Date & Time', flex: 14),
+                  _buildTableHeaderCell('Trigger', flex: 18),
+                  _buildTableHeaderCell('Outcome', flex: 20),
+                  _buildTableHeaderCell('Status', flex: 12),
+                  _buildTableHeaderCell('Duration', flex: 10),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            for (var i = 0; i < _runs.take(10).length; i++) ...[
+              if (i > 0)
+                const Divider(
+                  color: Color(0xFFF2ECE4),
+                  height: 1,
+                  thickness: 1,
                 ),
-              );
-            },
-          ),
+              _buildRunRow(_runs[i]),
+            ],
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildRunRow(AutomationRun run) {
+    final isSuccess = run.status == AutomationRunStatus.succeeded;
+    final isFailed = run.status == AutomationRunStatus.failed;
+    final outcome = isFailed
+        ? (run.errorMessage ?? 'Execution failed')
+        : run.status.toDisplayName();
+
+    return InkWell(
+      onTap: widget.onSelectRun != null
+          ? () => widget.onSelectRun!(run.id)
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 14,
+              child: Text(
+                _formatDateTime(run.startedAt),
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 18,
+              child: Text(
+                run.triggerType,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF181513),
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 20,
+              child: Text(
+                outcome,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: isFailed
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF181513),
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 12,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSuccess
+                        ? const Color(0xFFEAF7EE)
+                        : isFailed
+                        ? const Color(0xFFFDE8E8)
+                        : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    run.status.toDisplayName(),
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: isSuccess
+                          ? const Color(0xFF1E7E45)
+                          : isFailed
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF475569),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 10,
+              child: Text(
+                _formatDuration(run.duration),
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: const Color(0xFF6E675F),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -912,10 +1178,7 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
     );
   }
 
-  // ==========================================
-  // 5. AUTOMATION ACTIONS CARD (RIGHT COLUMN)
-  // ==========================================
-  Widget _buildAutomationActionsCard() {
+  Widget _buildAutomationActionsCard(AutomationRule rule) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -935,173 +1198,75 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
             ),
           ),
           const SizedBox(height: 16),
-
-          // Button 1: Edit Automation (Dark Solid)
-          InkWell(
-            onTap:
-                widget.onEditAutomation ??
-                () => _showToast('Opening Automation Rule Builder...'),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 11),
-              decoration: BoxDecoration(
-                color: const Color(0xFF181513),
-                borderRadius: BorderRadius.circular(8),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: widget.onEditAutomation,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF181513),
+                foregroundColor: Colors.white,
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.play_circle_outline_rounded,
-                    size: 18,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Edit Automation',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
+              icon: const Icon(Icons.rule_folder_outlined, size: 17),
+              label: const Text('Open Rules Workspace'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const Key('low_stock_toggle_status_button'),
+              onPressed:
+                  (_canManageAutomations &&
+                      !_isUpdatingStatus &&
+                      rule.businessId == _effectiveBusinessId &&
+                      rule.status != AutomationRuleStatus.archived)
+                  ? () => _handleToggleRuleStatus(rule)
+                  : null,
+              icon: _isUpdatingStatus
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      rule.isActive
+                          ? Icons.pause_circle_outline_rounded
+                          : Icons.play_circle_outline_rounded,
+                      size: 17,
                     ),
-                  ),
-                ],
+              label: Text(
+                rule.isActive
+                    ? 'Pause Rule'
+                    : (rule.status == AutomationRuleStatus.draft
+                          ? 'Activate Rule'
+                          : 'Resume Rule'),
               ),
             ),
           ),
           const SizedBox(height: 10),
-
-          // Button 2: Pause Automation (White Outline)
-          InkWell(
-            onTap: () {
-              setState(() {
-                _isPaused = !_isPaused;
-              });
-              if (widget.onPauseAutomation != null) {
-                widget.onPauseAutomation!();
-              } else {
-                _showToast(
-                  _isPaused ? 'Automation paused' : 'Automation resumed',
-                );
-              }
-            },
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 10.5),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFDFD7CB)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    _isPaused
-                        ? Icons.play_circle_outline_rounded
-                        : Icons.pause_circle_outline_rounded,
-                    size: 18,
-                    color: const Color(0xFF181513),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _isPaused ? 'Resume Automation' : 'Pause Automation',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF181513),
-                    ),
-                  ),
-                ],
-              ),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: widget.onViewRunLogs,
+              icon: const Icon(Icons.history_rounded, size: 17),
+              label: const Text('View Run Logs'),
             ),
           ),
           const SizedBox(height: 10),
-
-          // Button 3: View Run Logs (White Outline)
-          InkWell(
-            onTap:
-                widget.onViewRunLogs ??
-                () => _showToast(
-                  'Fetching complete run logs for Low Stock Auto-Reorder...',
-                ),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 10.5),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFDFD7CB)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.history_rounded,
-                    size: 18,
-                    color: Color(0xFF181513),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'View Run Logs',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF181513),
-                    ),
-                  ),
-                ],
-              ),
+          const SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              key: Key('low_stock_delete_unavailable_button'),
+              onPressed: null,
+              child: Text('Delete Unavailable'),
             ),
           ),
+          const SizedBox(height: 20),
+          _buildMetaRow('Version', 'v${rule.version}'),
           const SizedBox(height: 10),
-
-          // Button 4: Delete Automation (Red Outline)
-          InkWell(
-            onTap:
-                widget.onDeleteAutomation ??
-                () => _showToast('Delete confirmation triggered'),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 10.5),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFFCA5A5)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.delete_outline_rounded,
-                    size: 18,
-                    color: Color(0xFFDC2626),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Delete Automation',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFFDC2626),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 22),
-
-          // Metadata key-values
-          _buildMetaRow('Created by', 'Store Admin'),
-          const SizedBox(height: 12),
-          _buildMetaRow('Created on', 'Aug 12, 2026'),
-          const SizedBox(height: 12),
-          _buildMetaRow('Last modified', 'Sep 01, 2026'),
+          _buildMetaRow('Created on', _formatDate(rule.createdAt)),
+          const SizedBox(height: 10),
+          _buildMetaRow('Last modified', _formatDate(rule.updatedAt)),
         ],
       ),
     );
@@ -1116,7 +1281,6 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
           style: GoogleFonts.inter(
             fontSize: 12.5,
             color: const Color(0xFF6E675F),
-            fontWeight: FontWeight.w400,
           ),
         ),
         Text(
@@ -1131,10 +1295,7 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
     );
   }
 
-  // ==========================================
-  // 6. BOTTOM AUTOMATION INSIGHT BANNER
-  // ==========================================
-  Widget _buildAutomationInsightBanner() {
+  Widget _buildInsightsUnavailableBanner() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
@@ -1146,69 +1307,39 @@ class _LowStockAutoReorderViewState extends State<LowStockAutoReorderView> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const Icon(
-            Icons.lightbulb_outline_rounded,
-            size: 26,
+            Icons.info_outline_rounded,
+            size: 24,
             color: Color(0xFFB45309),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Automation Insight',
+                  'Automation Insights Unavailable',
                   style: GoogleFonts.inter(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: const Color(0xFF181513),
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
-                  'Consider increasing safety stock for fast-moving knitwear items to reduce reorder frequency by ~20%.',
+                  'Automated safety-stock optimization recommendations are not configured in this release.',
                   style: GoogleFonts.inter(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     color: const Color(0xFF6E675F),
-                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 16),
-          InkWell(
-            onTap:
-                widget.onViewRecommendations ??
-                () => _showToast('Opening safety stock recommendations...'),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFC8A275)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'View Recommendations',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF8C5A2B),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 14,
-                    color: Color(0xFF8C5A2B),
-                  ),
-                ],
-              ),
-            ),
+          const SizedBox(width: 12),
+          const OutlinedButton(
+            onPressed: null,
+            child: Text('Recommendations Unavailable'),
           ),
         ],
       ),

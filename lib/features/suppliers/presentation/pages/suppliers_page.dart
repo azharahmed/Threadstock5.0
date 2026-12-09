@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../inventory/data/supplier_repository.dart';
 import '../../../inventory/domain/models/supplier.dart';
+import '../../../purchasing/data/purchasing_repository.dart';
 import '../widgets/partner_directory_view.dart';
 
 enum SuppliersViewMode { directory, profile }
@@ -15,6 +16,7 @@ class SuppliersPage extends StatefulWidget {
     this.supplierId = '',
     this.supplierName = '',
     this.onNavigateToPo,
+    this.onNavigateToCreatePo,
     this.onTitleChanged,
   });
 
@@ -22,6 +24,8 @@ class SuppliersPage extends StatefulWidget {
   final String supplierId;
   final String supplierName;
   final ValueChanged<String>? onNavigateToPo;
+  final void Function(String supplierId, String supplierName)?
+  onNavigateToCreatePo;
   final ValueChanged<String>? onTitleChanged;
 
   @override
@@ -82,8 +86,40 @@ class _SuppliersPageState extends State<SuppliersPage> {
         }
         _isLoading = false;
       });
+      if (_selectedTab == 1) {
+        _loadSupplierPurchaseOrders();
+      }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  List<Map<String, dynamic>> _supplierPurchaseOrders = [];
+  bool _isLoadingPo = false;
+
+  Future<void> _loadSupplierPurchaseOrders() async {
+    final sId = _selectedSupplier?.id;
+    if (sId == null || sId.isEmpty) return;
+    setState(() => _isLoadingPo = true);
+    try {
+      final bizId = await _supplierRepo.resolveCurrentBusinessId() ?? '';
+      final orders = await PurchasingRepository().getPurchaseOrders(
+        businessId: bizId,
+      );
+      final filtered = orders.where((po) {
+        final suppObj = po['suppliers'] as Map<String, dynamic>?;
+        final suppId =
+            suppObj?['id']?.toString() ?? po['supplier_id']?.toString() ?? '';
+        return suppId == sId;
+      }).toList();
+      if (mounted) {
+        setState(() {
+          _supplierPurchaseOrders = filtered;
+          _isLoadingPo = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingPo = false);
     }
   }
 
@@ -219,7 +255,9 @@ class _SuppliersPageState extends State<SuppliersPage> {
           _loadSupplier();
           widget.onTitleChanged?.call(partner.name);
         },
-        onAddSupplier: () => _showFeedback('Add Supplier modal'),
+        onCreatePurchaseOrder: (id, name) {
+          widget.onNavigateToCreatePo?.call(id, name);
+        },
       );
     }
     if (_mode == SuppliersViewMode.profile && _isLoading) {
@@ -294,65 +332,92 @@ class _SuppliersPageState extends State<SuppliersPage> {
               _buildTabsRow(),
               const SizedBox(height: 24),
 
-              // 3. Supplier KPIs (Honest State)
-              _buildMetricCardsRow(),
-              const SizedBox(height: 24),
+              if (_selectedTab == 0) ...[
+                // 3. Supplier KPIs (Honest State)
+                _buildMetricCardsRow(),
+                const SizedBox(height: 24),
 
-              // 4. Main 2-Column Section
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 1060;
+                // 4. Main 2-Column Section
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 1060;
 
-                  if (isWide) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    if (isWide) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Left Column (~58%)
+                          Expanded(
+                            flex: 58,
+                            child: Column(
+                              children: [
+                                _buildContactInfoCard(),
+                                const SizedBox(height: 20),
+                                _buildLogisticsTermsCard(),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 24),
+
+                          // Right Column (~42%)
+                          Expanded(
+                            flex: 42,
+                            child: Column(
+                              children: [
+                                _buildActivePurchaseOrdersCard(),
+                                const SizedBox(height: 20),
+                                _buildRecentActivityCard(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+
+                    // Stacked for narrow viewports
+                    return Column(
                       children: [
-                        // Left Column (~58%)
-                        Expanded(
-                          flex: 58,
-                          child: Column(
-                            children: [
-                              _buildContactInfoCard(),
-                              const SizedBox(height: 20),
-                              _buildLogisticsTermsCard(),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-
-                        // Right Column (~42%)
-                        Expanded(
-                          flex: 42,
-                          child: Column(
-                            children: [
-                              _buildActivePurchaseOrdersCard(),
-                              const SizedBox(height: 20),
-                              _buildRecentActivityCard(),
-                            ],
-                          ),
-                        ),
+                        _buildContactInfoCard(),
+                        const SizedBox(height: 20),
+                        _buildLogisticsTermsCard(),
+                        const SizedBox(height: 20),
+                        _buildActivePurchaseOrdersCard(),
+                        const SizedBox(height: 20),
+                        _buildRecentActivityCard(),
                       ],
                     );
-                  }
+                  },
+                ),
+                const SizedBox(height: 24),
 
-                  // Stacked for narrow viewports
-                  return Column(
-                    children: [
-                      _buildContactInfoCard(),
-                      const SizedBox(height: 20),
-                      _buildLogisticsTermsCard(),
-                      const SizedBox(height: 20),
-                      _buildActivePurchaseOrdersCard(),
-                      const SizedBox(height: 20),
-                      _buildRecentActivityCard(),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-
-              // 5. Bottom AI Supplier Insights Banner
-              _buildAiInsightsBanner(),
+                // 5. Bottom AI Supplier Insights Banner
+                _buildAiInsightsBanner(),
+              ] else if (_selectedTab == 1) ...[
+                _buildPurchaseOrdersTab(),
+              ] else if (_selectedTab == 2) ...[
+                _buildSimpleTabCard(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Products Supplied',
+                  message:
+                      'No products currently linked to this supplier. You can assign suppliers when editing product details.',
+                ),
+              ] else if (_selectedTab == 3) ...[
+                _buildSimpleTabCard(
+                  icon: Icons.folder_open_rounded,
+                  title: 'Supplier Documents',
+                  message:
+                      'No contracts, invoices, or compliance documents uploaded for this supplier yet.',
+                ),
+              ] else if (_selectedTab == 4) ...[
+                _buildSimpleTabCard(
+                  icon: Icons.verified_outlined,
+                  title: 'Compliance & Standards',
+                  message:
+                      'No open compliance audits or certification requirements flagged for this supplier.',
+                ),
+              ] else if (_selectedTab == 5) ...[
+                _buildRecentActivityCard(),
+              ],
               const SizedBox(height: 32),
             ],
           ),
@@ -392,11 +457,10 @@ class _SuppliersPageState extends State<SuppliersPage> {
               alignment: Alignment.center,
               child: Text(
                 initials,
-                style: GoogleFonts.cormorantGaramond(
-                  fontSize: 22,
+                style: GoogleFonts.inter(
+                  fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: const Color(0xFF181513),
-                  letterSpacing: -0.5,
                 ),
               ),
             ),
@@ -543,7 +607,12 @@ class _SuppliersPageState extends State<SuppliersPage> {
           children: List.generate(_tabs.length, (idx) {
             final isSelected = _selectedTab == idx;
             return InkWell(
-              onTap: () => setState(() => _selectedTab = idx),
+              onTap: () {
+                setState(() => _selectedTab = idx);
+                if (idx == 1) {
+                  _loadSupplierPurchaseOrders();
+                }
+              },
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -749,6 +818,234 @@ class _SuppliersPageState extends State<SuppliersPage> {
     );
   }
 
+  Widget _poTableHeader(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      child: Text(
+        text,
+        style: GoogleFonts.inter(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF475569),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPurchaseOrdersTab() {
+    final supplierName = _selectedSupplier?.name ?? _currentSupplierName;
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.description_outlined,
+                    color: Color(0xFF92400E),
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Purchase Orders ($supplierName)',
+                    style: GoogleFonts.inter(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF111827),
+                    ),
+                  ),
+                ],
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  widget.onNavigateToCreatePo?.call(
+                    _selectedSupplier?.id ?? '',
+                    _selectedSupplier?.name ?? '',
+                  );
+                },
+                icon: const Icon(Icons.add_shopping_cart_outlined, size: 16),
+                label: const Text('Create Purchase Order'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF181513),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  textStyle: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          if (_isLoadingPo)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 30),
+                child: CircularProgressIndicator(color: Color(0xFFC59A68)),
+              ),
+            )
+          else if (_supplierPurchaseOrders.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 36),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFBF4EB),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.receipt_long_outlined,
+                        size: 28,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'No Purchase Orders found for $supplierName',
+                      style: GoogleFonts.inter(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF1F2937),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Initiate your first purchase order with this supplier to record procurement.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        color: const Color(0xFF6B7280),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            Table(
+              columnWidths: const {
+                0: FlexColumnWidth(2),
+                1: FlexColumnWidth(2),
+                2: FlexColumnWidth(2),
+                3: FlexColumnWidth(2),
+                4: FlexColumnWidth(1.5),
+              },
+              children: [
+                TableRow(
+                  decoration: const BoxDecoration(color: Color(0xFFF8FAFC)),
+                  children: [
+                    _poTableHeader('PO Number'),
+                    _poTableHeader('Created Date'),
+                    _poTableHeader('Total Amount'),
+                    _poTableHeader('Status'),
+                    _poTableHeader('Actions'),
+                  ],
+                ),
+                ..._supplierPurchaseOrders.map((po) {
+                  final poNum = po['po_number']?.toString() ?? '—';
+                  final createdAt = po['created_at']?.toString() ?? '—';
+                  final totalCents = po['total_amount_cents'] as num? ?? 0;
+                  final status = po['status']?.toString() ?? 'draft';
+                  return TableRow(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 8,
+                        ),
+                        child: Text(
+                          poNum,
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 8,
+                        ),
+                        child: Text(
+                          createdAt.split('T').first,
+                          style: GoogleFonts.inter(fontSize: 12.5),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 8,
+                        ),
+                        child: Text(
+                          '₹${(totalCents / 100).toStringAsFixed(2)}',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 8,
+                        ),
+                        child: Text(
+                          status.toUpperCase(),
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF15803D),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 8,
+                        ),
+                        child: InkWell(
+                          onTap: () => widget.onNavigateToPo?.call(poNum),
+                          child: Text(
+                            'View Order',
+                            style: GoogleFonts.inter(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   // 6. Active Purchase Orders Card (Honest state)
   Widget _buildActivePurchaseOrdersCard() {
     return Container(
@@ -920,6 +1217,70 @@ class _SuppliersPageState extends State<SuppliersPage> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSimpleTabCard({
+    required IconData icon,
+    required String title,
+    required String message,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: const Color(0xFF92400E), size: 20),
+              const SizedBox(width: 10),
+              Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF111827),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Column(
+                children: [
+                  Icon(icon, size: 32, color: const Color(0xFFD1D5DB)),
+                  const SizedBox(height: 10),
+                  Text(
+                    title,
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF374151),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: const Color(0xFF9CA3AF),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

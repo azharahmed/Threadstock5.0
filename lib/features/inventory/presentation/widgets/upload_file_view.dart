@@ -203,6 +203,20 @@ class _UploadFileViewState extends State<UploadFileView> {
       focusNode: _pageFocusNode,
       autofocus: true,
       onKeyEvent: (node, event) {
+        if (event.logicalKey == LogicalKeyboardKey.alt ||
+            event.logicalKey == LogicalKeyboardKey.altLeft ||
+            event.logicalKey == LogicalKeyboardKey.altRight ||
+            event.logicalKey == LogicalKeyboardKey.control ||
+            event.logicalKey == LogicalKeyboardKey.controlLeft ||
+            event.logicalKey == LogicalKeyboardKey.controlRight ||
+            event.logicalKey == LogicalKeyboardKey.shift ||
+            event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+            event.logicalKey == LogicalKeyboardKey.shiftRight ||
+            event.logicalKey == LogicalKeyboardKey.meta ||
+            event.logicalKey == LogicalKeyboardKey.metaLeft ||
+            event.logicalKey == LogicalKeyboardKey.metaRight) {
+          return KeyEventResult.ignored;
+        }
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.escape) {
           _handleBack();

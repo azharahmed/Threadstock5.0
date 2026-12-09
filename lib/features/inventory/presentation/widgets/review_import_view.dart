@@ -1,8 +1,9 @@
-// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../core/business/current_business_service.dart';
+import '../../domain/inventory_change_notifier.dart';
 import '../../domain/models/inventory_import_draft.dart';
 
 /// Review & Import — Step 4 (final) of the inventory import wizard.
@@ -30,6 +31,12 @@ class _ReviewImportViewState extends State<ReviewImportView> {
   bool _createSnapshot = true;
   bool _isImporting = false;
   double _importProgress = 0.0;
+
+  InventoryImportValidationSummary get _summary =>
+      InventoryImportValidationSummary.evaluate(
+        widget.draft,
+        widget.columnMappings,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -204,6 +211,23 @@ class _ReviewImportViewState extends State<ReviewImportView> {
   }
 
   Widget _buildImportSummaryCard() {
+    final summary = _summary;
+    final draft = widget.draft;
+    final fileName = draft?.fileName ?? '—';
+    final mappedCols = widget.columnMappings.values
+        .where((v) => v != InventoryImportTargetField.skip)
+        .length;
+    final totalCols = draft?.headers.length ?? 0;
+
+    String locationLabel;
+    if (summary.distinctLocations.isNotEmpty) {
+      locationLabel = summary.distinctLocations.length <= 2
+          ? summary.distinctLocations.join(', ')
+          : '${summary.distinctLocations.length} locations (from file)';
+    } else {
+      locationLabel = 'Default store location';
+    }
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -233,27 +257,23 @@ class _ReviewImportViewState extends State<ReviewImportView> {
             ],
           ),
           const SizedBox(height: 16),
-          _buildSummaryRow(
-            'Source File',
-            'ThreadStock_Inventory_Jan2027.xlsx',
-            isFile: true,
-          ),
-          _buildSummaryRow('Target Location', 'Primary Facility (Zone A)'),
-          _buildSummaryRow('Total Rows in File', '2,456'),
-          _buildSummaryRow('Mapped Columns', '10 of 11'),
+          _buildSummaryRow('Source File', fileName, isFile: true),
+          _buildSummaryRow('Target Location', locationLabel),
+          _buildSummaryRow('Total Rows in File', '${summary.totalRows}'),
+          _buildSummaryRow('Mapped Columns', '$mappedCols of $totalCols'),
           _buildSummaryRow(
             'Valid Rows',
-            '2,315',
+            '${summary.validCount}',
             valueColor: const Color(0xFF16A34A),
           ),
           _buildSummaryRow(
             'Rows with Warnings',
-            '98',
+            '${summary.warningCount}',
             valueColor: const Color(0xFFD97706),
           ),
           _buildSummaryRow(
             'Invalid Rows (Skipped)',
-            '43',
+            '${summary.errorCount}',
             valueColor: const Color(0xFFDC2626),
             isLast: true,
           ),
@@ -367,7 +387,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
           _buildOptionToggle(
             label: 'Skip invalid rows',
             subtitle:
-                'Import only the 2,315 valid rows; 43 error rows will be excluded.',
+                'Import only the ${_summary.validCount} valid rows; ${_summary.errorCount} error rows will be excluded.',
             value: _skipErrors,
             onChanged: (v) => setState(() => _skipErrors = v),
           ),
@@ -427,7 +447,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
         Switch(
           value: value,
           onChanged: onChanged,
-          activeColor: const Color(0xFF8C5E33),
+          activeThumbColor: const Color(0xFF8C5E33),
           activeTrackColor: const Color(0xFFDFBB95),
           inactiveThumbColor: const Color(0xFFD5C9BC),
           inactiveTrackColor: const Color(0xFFF1EBE3),
@@ -437,6 +457,19 @@ class _ReviewImportViewState extends State<ReviewImportView> {
   }
 
   Widget _buildLocationTargetCard() {
+    final summary = _summary;
+    final hasFileLocations = summary.distinctLocations.isNotEmpty;
+    final locTitle = hasFileLocations
+        ? (summary.distinctLocations.length == 1
+              ? summary.distinctLocations.first
+              : 'Multi-Location Import')
+        : 'Store Location';
+    final locSubtitle = hasFileLocations
+        ? (summary.distinctLocations.length == 1
+              ? 'From file location column'
+              : summary.distinctLocations.join(' • '))
+        : 'Assigned to active store location';
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -495,7 +528,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Primary Facility',
+                        locTitle,
                         style: GoogleFonts.inter(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -503,7 +536,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
                         ),
                       ),
                       Text(
-                        'Zone A  •  3,200 sqft capacity',
+                        locSubtitle,
                         style: GoogleFonts.inter(
                           fontSize: 12.5,
                           color: const Color(0xFF7E766B),
@@ -593,7 +626,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
                     ),
                   ),
                   Text(
-                    '2,315 valid rows',
+                    '${_summary.validCount} valid rows',
                     style: GoogleFonts.inter(
                       fontSize: 12.5,
                       color: const Color(0xFF7E766B),
@@ -610,19 +643,19 @@ class _ReviewImportViewState extends State<ReviewImportView> {
           // Quick stats
           _buildConfirmStat(
             'Valid rows to import',
-            '2,315',
+            '${_summary.validCount}',
             const Color(0xFF22C55E),
           ),
           const SizedBox(height: 8),
           _buildConfirmStat(
             'Rows with warnings',
-            '98',
+            '${_summary.warningCount}',
             const Color(0xFFD97706),
           ),
           const SizedBox(height: 8),
           _buildConfirmStat(
             'Rows to skip (errors)',
-            '43',
+            '${_summary.errorCount}',
             const Color(0xFFEF4444),
           ),
           const SizedBox(height: 16),
@@ -651,7 +684,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
             ),
             const SizedBox(height: 6),
             Text(
-              '${(_importProgress * 2315).toInt()} / 2,315 rows',
+              '${(_importProgress * _summary.validCount).toInt()} / ${_summary.validCount} rows',
               style: GoogleFonts.inter(
                 fontSize: 12,
                 color: const Color(0xFF7E766B),
@@ -814,61 +847,192 @@ class _ReviewImportViewState extends State<ReviewImportView> {
         throw StateError('Sign in required to create an import job.');
       }
 
-      setState(() => _importProgress = 0.35);
+      setState(() => _importProgress = 0.25);
 
-      // Resolve the caller's first active business membership.
-      final membership = await client
-          .from('memberships')
-          .select('business_id')
-          .eq('user_id', userId)
-          .eq('status', 'active')
-          .limit(1)
-          .maybeSingle();
+      // Resolve the business ID from current service or membership.
+      var businessId = CurrentBusinessService.instance.currentBusinessId;
+      if (businessId == null || businessId.isEmpty) {
+        final membership = await client
+            .from('memberships')
+            .select('business_id')
+            .eq('user_id', userId)
+            .eq('status', 'active')
+            .limit(1)
+            .maybeSingle();
+        businessId = membership?['business_id'] as String?;
+      }
 
-      final businessId = membership?['business_id'] as String?;
       if (businessId == null || businessId.isEmpty) {
         throw StateError(
           'No active business membership found for this account.',
         );
       }
 
+      setState(() => _importProgress = 0.4);
+
+      final jobInsert = await client
+          .from('inventory_import_jobs')
+          .insert({
+            'business_id': businessId,
+            'source_filename': draft.fileName,
+            'source_format': draft.fileExtension,
+            'status': 'importing',
+            'total_rows': draft.totalRows,
+            'accepted_rows': 0,
+            'rejected_rows': 0,
+            'column_mappings': {
+              for (final entry in widget.columnMappings.entries)
+                entry.key: entry.value.name,
+            },
+            'created_by': userId,
+          })
+          .select('id')
+          .single();
+
+      final jobId = jobInsert['id'] as String;
+
       setState(() => _importProgress = 0.6);
 
-      final acceptedEstimate = draft.totalRows;
-      await client.from('inventory_import_jobs').insert({
-        'business_id': businessId,
-        'source_filename': draft.fileName,
-        'source_format': draft.fileExtension,
-        'status': 'pending_review',
-        'total_rows': draft.totalRows,
-        'accepted_rows': 0,
-        'rejected_rows': 0,
-        'column_mappings': {
-          for (final entry in widget.columnMappings.entries)
-            entry.key: entry.value.name,
+      // Map column headers to target fields
+      final mappings = Map<String, InventoryImportTargetField>.from(
+        widget.columnMappings,
+      );
+      if (mappings.isEmpty) {
+        for (final header in draft.headers) {
+          mappings[header] = InventoryImportColumnMapper.suggest(header);
+        }
+      }
+
+      final colToField = <int, InventoryImportTargetField>{};
+      for (var i = 0; i < draft.headers.length; i++) {
+        final header = draft.headers[i];
+        final field =
+            mappings[header] ?? InventoryImportColumnMapper.suggest(header);
+        if (field != InventoryImportTargetField.skip) {
+          colToField[i] = field;
+        }
+      }
+
+      final rowsPayload = <Map<String, dynamic>>[];
+      for (var rowIndex = 0; rowIndex < draft.rows.length; rowIndex++) {
+        final r = draft.rows[rowIndex];
+        final rowMap = <String, dynamic>{'row_number': rowIndex + 1};
+        for (final entry in colToField.entries) {
+          final colIdx = entry.key;
+          if (colIdx < r.length) {
+            final val = r[colIdx];
+            switch (entry.value) {
+              case InventoryImportTargetField.productName:
+                rowMap['product_name'] = val;
+                break;
+              case InventoryImportTargetField.sku:
+                rowMap['sku'] = val;
+                break;
+              case InventoryImportTargetField.barcode:
+                rowMap['barcode'] = val;
+                break;
+              case InventoryImportTargetField.color:
+                rowMap['color'] = val;
+                break;
+              case InventoryImportTargetField.size:
+                rowMap['size'] = val;
+                break;
+              case InventoryImportTargetField.fabric:
+                rowMap['material'] = val;
+                break;
+              case InventoryImportTargetField.category:
+                rowMap['category'] = val;
+                break;
+              case InventoryImportTargetField.cost:
+                rowMap['cost_price'] = val;
+                break;
+              case InventoryImportTargetField.retailPrice:
+                rowMap['retail_price'] = val;
+                break;
+              case InventoryImportTargetField.quantity:
+                rowMap['quantity'] = val;
+                break;
+              case InventoryImportTargetField.location:
+                rowMap['location'] = val;
+                break;
+              case InventoryImportTargetField.supplier:
+                rowMap['supplier'] = val;
+                break;
+              case InventoryImportTargetField.notes:
+                rowMap['notes'] = val;
+                break;
+              case InventoryImportTargetField.variant:
+              case InventoryImportTargetField.skip:
+                break;
+            }
+          }
+        }
+        rowsPayload.add(rowMap);
+      }
+
+      setState(() => _importProgress = 0.8);
+
+      final rpcRes = await client.rpc(
+        'process_inventory_import',
+        params: {
+          'payload': {
+            'job_id': jobId,
+            'business_id': businessId,
+            'skip_errors': _skipErrors,
+            'rows': rowsPayload,
+          },
         },
-        'created_by': userId,
-      });
+      );
+
+      int acceptedCount = draft.totalRows;
+      int rejectedCount = 0;
+      if (rpcRes is Map) {
+        if (rpcRes['accepted_rows'] is num) {
+          acceptedCount = (rpcRes['accepted_rows'] as num).toInt();
+        }
+        if (rpcRes['rejected_rows'] is num) {
+          rejectedCount = (rpcRes['rejected_rows'] as num).toInt();
+        }
+      }
 
       setState(() => _importProgress = 1.0);
+
+      // Notify entire app of inventory changes if rows were committed
+      if (acceptedCount > 0) {
+        InventoryChangeNotifier.instance.notifyInventoryChanged();
+      }
 
       if (!mounted) {
         return;
       }
 
+      if (acceptedCount == 0 && rejectedCount > 0) {
+        _showError(
+          'Import failed: 0 of ${draft.totalRows} rows imported ($rejectedCount rows rejected).',
+        );
+        return;
+      }
+
+      final isPartial = rejectedCount > 0;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Row(
             children: [
-              const Icon(
-                Icons.check_circle_rounded,
-                color: Color(0xFFD5A46C),
+              Icon(
+                isPartial
+                    ? Icons.warning_amber_rounded
+                    : Icons.check_circle_rounded,
+                color: isPartial
+                    ? const Color(0xFFF59E0B)
+                    : const Color(0xFFD5A46C),
                 size: 18,
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Import job created for ${draft.fileName} ($acceptedEstimate rows). Confirm sync after review.',
+                  isPartial
+                      ? 'Partial import completed: $acceptedCount imported, $rejectedCount rejected of ${draft.totalRows} rows.'
+                      : 'Import completed successfully: $acceptedCount of ${draft.totalRows} rows imported.',
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
@@ -878,11 +1042,13 @@ class _ReviewImportViewState extends State<ReviewImportView> {
               ),
             ],
           ),
-          backgroundColor: const Color(0xFF1E1B18),
+          backgroundColor: isPartial
+              ? const Color(0xFF292524)
+              : const Color(0xFF1E1B18),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           margin: const EdgeInsets.all(20),
-          duration: const Duration(seconds: 3),
+          duration: const Duration(seconds: 4),
         ),
       );
 
@@ -892,9 +1058,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
       if (!mounted) {
         return;
       }
-      _showError(
-        'Unable to create import job. Apply the inventory import SQL migration and sign in, then try again.',
-      );
+      _showError('Unable to create import job: $error');
     } finally {
       if (mounted) {
         setState(() => _isImporting = false);

@@ -29,6 +29,7 @@ class OnboardingProgress {
 
   // Step 5: Team
   final List<Map<String, dynamic>> savedTeamInvites;
+  final String? teamSetupStatus;
 
   const OnboardingProgress({
     this.isBusinessCompleted = false,
@@ -49,10 +50,16 @@ class OnboardingProgress {
     this.inventoryStartMethod,
     this.inventorySetupStatus,
     this.savedTeamInvites = const [],
+    this.teamSetupStatus,
   });
 
   bool get isInventorySkipped => inventorySetupStatus == 'skipped';
-  bool get isTeamSkipped => false;
+  bool get isTeamSkipped => teamSetupStatus == 'skipped';
+  bool get isTeamResolved =>
+      isOnboardingCompleted ||
+      teamSetupStatus == 'completed' ||
+      teamSetupStatus == 'skipped' ||
+      isTeamCompleted;
 
   /// Total milestones in the onboarding journey:
   /// 1. Login
@@ -194,9 +201,7 @@ class OnboardingProgress {
     if (step == 2) return isBusinessCompleted;
     if (step == 3) return isBusinessCompleted && isLocationCompleted;
     if (step == 4) {
-      return isBusinessCompleted &&
-          isLocationCompleted &&
-          isCommerceCompleted;
+      return isBusinessCompleted && isLocationCompleted && isCommerceCompleted;
     }
     if (step == 5) {
       return isBusinessCompleted &&
@@ -289,6 +294,7 @@ class OnboardingProgress {
     String? inventoryStartMethod,
     String? inventorySetupStatus,
     List<Map<String, dynamic>>? savedTeamInvites,
+    String? teamSetupStatus,
   }) {
     return OnboardingProgress(
       isBusinessCompleted: isBusinessCompleted ?? this.isBusinessCompleted,
@@ -311,6 +317,7 @@ class OnboardingProgress {
       inventoryStartMethod: inventoryStartMethod ?? this.inventoryStartMethod,
       inventorySetupStatus: inventorySetupStatus ?? this.inventorySetupStatus,
       savedTeamInvites: savedTeamInvites ?? this.savedTeamInvites,
+      teamSetupStatus: teamSetupStatus ?? this.teamSetupStatus,
     );
   }
 
@@ -334,6 +341,7 @@ class OnboardingProgress {
       'inventoryStartMethod': inventoryStartMethod,
       'inventorySetupStatus': inventorySetupStatus,
       'savedTeamInvites': savedTeamInvites,
+      'teamSetupStatus': teamSetupStatus,
     };
   }
 
@@ -346,7 +354,11 @@ class OnboardingProgress {
     final rawInv =
         (json['isInventoryCompleted'] as bool? ?? false) &&
         (allComplete || setupStatus == null || setupStatus == 'completed');
-    final rawTeam = json['isTeamCompleted'] as bool? ?? false;
+    final rawTeamStatus = json['teamSetupStatus'] as String?;
+    final rawTeam =
+        (json['isTeamCompleted'] as bool? ?? false) ||
+        rawTeamStatus == 'completed' ||
+        rawTeamStatus == 'skipped';
 
     // Enforce sequential progression: downstream steps cannot be complete if upstream steps are not.
     final bizComplete = allComplete || rawBiz;
@@ -386,6 +398,7 @@ class OnboardingProgress {
               ?.map((e) => Map<String, dynamic>.from(e as Map))
               .toList() ??
           const [],
+      teamSetupStatus: rawTeamStatus,
     );
   }
 }

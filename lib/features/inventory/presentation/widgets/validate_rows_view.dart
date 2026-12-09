@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../domain/models/inventory_import_draft.dart';
@@ -447,7 +448,38 @@ class _ValidateRowsViewState extends State<ValidateRowsView> {
           const Spacer(),
           // Export button
           InkWell(
-            onTap: () {},
+            onTap: () {
+              final issues = _rows
+                  .where((r) => r.status != _RowStatus.valid)
+                  .toList();
+              if (issues.isEmpty) {
+                ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('No validation issues to export.'),
+                  ),
+                );
+                return;
+              }
+              final buf = StringBuffer(
+                'row_number,product_name,sku,status,issue\n',
+              );
+              for (final r in issues) {
+                String esc(String v) => '"${v.replaceAll('"', '""')}"';
+                buf.writeln(
+                  '${esc(r.rowNumber)},${esc(r.productName)},${esc(r.sku)},${esc(r.status.name)},${esc(r.error ?? '')}',
+                );
+              }
+              Clipboard.setData(ClipboardData(text: buf.toString()));
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Copied ${issues.length} validation issue(s) as CSV to clipboard.',
+                  ),
+                ),
+              );
+            },
             borderRadius: BorderRadius.circular(8),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),

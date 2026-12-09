@@ -192,8 +192,37 @@ Win32Window::MessageHandler(HWND hwnd,
       HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
       UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
       double scale_factor = dpi > 0 ? (dpi / 96.0) : 1.0;
-      info->ptMinTrackSize.x = static_cast<LONG>(1100 * scale_factor);
-      info->ptMinTrackSize.y = static_cast<LONG>(720 * scale_factor);
+
+      // Outer window minimum tracking size aligned to an 800x600 logical client viewport.
+      // Account for DPI scaling and non-client frame decorations (title bar, resize borders).
+      RECT rect = {
+          0,
+          0,
+          static_cast<LONG>(800 * scale_factor),
+          static_cast<LONG>(600 * scale_factor),
+      };
+      DWORD style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_STYLE));
+      DWORD ex_style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_EXSTYLE));
+      if (style == 0) {
+        style = WS_OVERLAPPEDWINDOW;
+      }
+      BOOL adjusted = FALSE;
+      HMODULE user32 = GetModuleHandleA("user32.dll");
+      if (user32 != nullptr) {
+        using AdjustWindowRectExForDpiFunc = BOOL(WINAPI*)(
+            LPRECT lpRect, DWORD dwStyle, BOOL bMenu, DWORD dwExStyle, UINT dpi);
+        auto adjust_for_dpi = reinterpret_cast<AdjustWindowRectExForDpiFunc>(
+            GetProcAddress(user32, "AdjustWindowRectExForDpi"));
+        if (adjust_for_dpi != nullptr) {
+          adjusted = adjust_for_dpi(&rect, style, FALSE, ex_style, dpi > 0 ? dpi : 96);
+        }
+      }
+      if (!adjusted) {
+        AdjustWindowRectEx(&rect, style, FALSE, ex_style);
+      }
+
+      info->ptMinTrackSize.x = rect.right - rect.left;
+      info->ptMinTrackSize.y = rect.bottom - rect.top;
       return 0;
     }
     case WM_DPICHANGED: {

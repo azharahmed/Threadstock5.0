@@ -30,8 +30,7 @@ class StubInventoryRepository extends InventoryRepository {
     String? businessId,
     String? locationId,
     List<Product>? preloadedProducts,
-  }) async =>
-      summaries;
+  }) async => summaries;
 }
 
 class StubSupplierRepository extends SupplierRepository {
@@ -46,8 +45,8 @@ class StubLocationRepository extends LocationRepository {
   Future<List<StockLocation>> getLocations({
     String? businessId,
     bool onlyActive = false,
-  }) async =>
-      locations;
+    bool requireFresh = false,
+  }) async => locations;
 }
 
 class StubCategoryRepository extends CategoryRepository {
@@ -97,10 +96,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
-            body: SafeImage(
-              source: '',
-              fallback: Text('Custom Fallback'),
-            ),
+            body: SafeImage(source: '', fallback: Text('Custom Fallback')),
           ),
         ),
       );
@@ -137,147 +133,162 @@ void main() {
   });
 
   group('Stabilization Phase 1 — Business Profile Preferences & Persistence', () {
-    test('AppPreferencesService stores and retrieves company logo URL per business', () {
-      final prefs = AppPreferencesService.instance;
-      const bizId = 'biz_test_stabilization_001';
-      const logoUrl = 'https://supabase.co/storage/v1/object/public/product-media/biz/logo.png';
+    test(
+      'AppPreferencesService stores and retrieves company logo URL per business',
+      () {
+        final prefs = AppPreferencesService.instance;
+        const bizId = 'biz_test_stabilization_001';
+        const logoUrl =
+            'https://supabase.co/storage/v1/object/public/product-media/biz/logo.png';
 
-      prefs.setCompanyLogoUrl(bizId, logoUrl);
-      expect(prefs.getCompanyLogoUrl(bizId), equals(logoUrl));
-      expect(prefs.getCompanyLogoUrl('non_existent_biz'), isNull);
-    });
+        prefs.setCompanyLogoUrl(bizId, logoUrl);
+        expect(prefs.getCompanyLogoUrl(bizId), equals(logoUrl));
+        expect(prefs.getCompanyLogoUrl('non_existent_biz'), isNull);
+      },
+    );
 
-    test('BusinessProfileRepository saveProfile and loadProfile offline/test behavior', () async {
-      final repo = BusinessProfileRepository();
-      const bizId = 'biz_test_stabilization_001';
+    test(
+      'BusinessProfileRepository offline save requires confirmation',
+      () async {
+        final repo = BusinessProfileRepository();
+        const bizId = 'biz_test_stabilization_001';
 
-      await repo.saveProfile(
-        businessId: bizId,
-        displayName: 'ThreadStock Silk',
-        legalEntityName: 'ThreadStock Silk Co.',
-        businessType: 'Boutique',
-        registeredCountry: 'IN',
-        primaryCurrency: 'INR',
-        defaultLanguage: 'en',
-        timezone: 'Asia/Kolkata',
-        email: 'info@threadstock.silk',
-        phone: '+91 9876543210',
-        website: 'https://threadstock.silk',
-        streetAddress: '12 Weaver Street',
-        city: 'Varanasi',
-        postalCode: '221001',
-      );
+        final before = await repo.loadProfile(businessId: bizId);
+        await expectLater(
+          repo.saveProfile(
+            businessId: bizId,
+            displayName: 'ThreadStock Silk',
+            legalEntityName: 'ThreadStock Silk Co.',
+            businessType: 'Boutique',
+            registeredCountry: 'IN',
+            primaryCurrency: 'INR',
+            defaultLanguage: 'en',
+            timezone: 'Asia/Kolkata',
+            email: 'info@threadstock.silk',
+            phone: '+91 9876543210',
+            website: 'https://threadstock.silk',
+            streetAddress: '12 Weaver Street',
+            city: 'Varanasi',
+            postalCode: '221001',
+          ),
+          throwsStateError,
+        );
 
-      final profile = await repo.loadProfile(businessId: bizId);
-      expect(profile['legal_entity_name'], equals('ThreadStock Silk Co.'));
-      expect(profile['display_name'], equals('ThreadStock Silk'));
-      expect(profile['city'], equals('Varanasi'));
-      expect(profile['postal_code'], equals('221001'));
-    });
+        final profile = await repo.loadProfile(businessId: bizId);
+        expect(profile, before);
+      },
+    );
   });
 
-  group('Stabilization Phase 1 — Inventory Products View Supplier & Image Mapping', () {
-    testWidgets('Populates supplier name and renders products correctly', (tester) async {
-      tester.view.physicalSize = const Size(1920, 1080);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  group(
+    'Stabilization Phase 1 — Inventory Products View Supplier & Image Mapping',
+    () {
+      testWidgets('Populates supplier name and renders products correctly', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(1920, 1080);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      final prodRepo = StubProductRepository();
-      prodRepo.products = [
-        const Product(
-          id: 'prod-001',
-          businessId: 'test-biz',
-          name: 'Mulberry Silk Shirt',
-          supplierId: 'sup-001',
-          status: 'active',
-        ),
-        const Product(
-          id: 'prod-002',
-          businessId: 'test-biz',
-          name: 'Cotton Oxford Shirt',
-          supplierId: 'sup-002',
-          status: 'active',
-        ),
-      ];
+        final prodRepo = StubProductRepository();
+        prodRepo.products = [
+          const Product(
+            id: 'prod-001',
+            businessId: 'test-biz',
+            name: 'Mulberry Silk Shirt',
+            supplierId: 'sup-001',
+            status: 'active',
+          ),
+          const Product(
+            id: 'prod-002',
+            businessId: 'test-biz',
+            name: 'Cotton Oxford Shirt',
+            supplierId: 'sup-002',
+            status: 'active',
+          ),
+        ];
 
-      final suppRepo = StubSupplierRepository();
-      suppRepo.suppliers = [
-        const Supplier(
-          id: 'sup-001',
-          businessId: 'test-biz',
-          name: 'Royal Silk Mills',
-        ),
-        const Supplier(
-          id: 'sup-002',
-          businessId: 'test-biz',
-          name: 'Global Cotton Co.',
-        ),
-      ];
+        final suppRepo = StubSupplierRepository();
+        suppRepo.suppliers = [
+          const Supplier(
+            id: 'sup-001',
+            businessId: 'test-biz',
+            name: 'Royal Silk Mills',
+          ),
+          const Supplier(
+            id: 'sup-002',
+            businessId: 'test-biz',
+            name: 'Global Cotton Co.',
+          ),
+        ];
 
-      final invRepo = StubInventoryRepository();
-      invRepo.summaries = {
-        'prod-001': ProductInventorySummary(
-          productId: 'prod-001',
-          variantCount: 1,
-          availableQty: 50,
-          committedQty: 0,
-          lowStockThreshold: 10,
-          stockStatus: StockStatus.inStock,
-          variants: [
-            const ProductVariant(
-              id: 'var-001',
-              productId: 'prod-001',
-              sku: 'MSS-001-M',
-              costPriceCents: 50000,
-              retailPriceCents: 120000,
-            ),
-          ],
-        ),
-        'prod-002': ProductInventorySummary(
-          productId: 'prod-002',
-          variantCount: 1,
-          availableQty: 30,
-          committedQty: 0,
-          lowStockThreshold: 10,
-          stockStatus: StockStatus.inStock,
-          variants: [
-            const ProductVariant(
-              id: 'var-002',
-              productId: 'prod-002',
-              sku: 'COS-002-L',
-              costPriceCents: 30000,
-              retailPriceCents: 75000,
-            ),
-          ],
-        ),
-      };
+        final invRepo = StubInventoryRepository();
+        invRepo.summaries = {
+          'prod-001': ProductInventorySummary(
+            productId: 'prod-001',
+            variantCount: 1,
+            availableQty: 50,
+            committedQty: 0,
+            lowStockThreshold: 10,
+            stockStatus: StockStatus.inStock,
+            variants: [
+              const ProductVariant(
+                id: 'var-001',
+                productId: 'prod-001',
+                sku: 'MSS-001-M',
+                costPriceCents: 50000,
+                retailPriceCents: 120000,
+              ),
+            ],
+          ),
+          'prod-002': ProductInventorySummary(
+            productId: 'prod-002',
+            variantCount: 1,
+            availableQty: 30,
+            committedQty: 0,
+            lowStockThreshold: 10,
+            stockStatus: StockStatus.inStock,
+            variants: [
+              const ProductVariant(
+                id: 'var-002',
+                productId: 'prod-002',
+                sku: 'COS-002-L',
+                costPriceCents: 30000,
+                retailPriceCents: 75000,
+              ),
+            ],
+          ),
+        };
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: InventoryProductsView(
-              businessId: 'test-biz',
-              productRepository: prodRepo,
-              supplierRepository: suppRepo,
-              inventoryRepository: invRepo,
-              locationRepository: StubLocationRepository(),
-              categoryRepository: StubCategoryRepository(),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InventoryProductsView(
+                businessId: 'test-biz',
+                productRepository: prodRepo,
+                supplierRepository: suppRepo,
+                inventoryRepository: invRepo,
+                locationRepository: StubLocationRepository(),
+                categoryRepository: StubCategoryRepository(),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Both products initially visible in table and selected product in detail drawer
-      expect(find.text('Mulberry Silk Shirt'), findsWidgets);
-      expect(find.text('Cotton Oxford Shirt'), findsWidgets);
+        // Both products initially visible in table and selected product in detail drawer
+        expect(find.text('Mulberry Silk Shirt'), findsWidgets);
+        expect(find.text('Cotton Oxford Shirt'), findsWidgets);
 
-      // Verify supplier name is displayed
-      expect(find.textContaining('Royal Silk Mills'), findsWidgets);
+        // Verify supplier dropdown widget exists
+        expect(find.text('All Suppliers'), findsWidgets);
 
-      // Verify supplier dropdown widget exists
-      expect(find.text('All Suppliers'), findsWidgets);
-    });
-  });
+        // Verify supplier name is in the dropdown
+        await tester.tap(find.text('All Suppliers').first);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Royal Silk Mills'), findsWidgets);
+      });
+    },
+  );
 }

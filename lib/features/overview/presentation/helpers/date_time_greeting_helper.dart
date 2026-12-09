@@ -110,7 +110,10 @@ class DateTimeGreetingHelper {
     final trimmed = tzString.trim();
 
     // Match GMT/UTC/offset pattern: e.g. "GMT+5:30", "UTC+05:30", "GMT-5", "+05:30"
-    final regex = RegExp(r'(?:GMT|UTC)?\s*([+-])(\d{1,2})(?::(\d{2}))?', caseSensitive: false);
+    final regex = RegExp(
+      r'(?:GMT|UTC)?\s*([+-])(\d{1,2})(?::(\d{2}))?',
+      caseSensitive: false,
+    );
     final match = regex.firstMatch(trimmed);
     if (match != null) {
       final sign = match.group(1) == '-' ? -1 : 1;
@@ -120,19 +123,28 @@ class DateTimeGreetingHelper {
     }
 
     final lower = trimmed.toLowerCase();
-    if (lower.contains('kolkata') || lower.contains('calcutta') || lower.contains('ist') || lower.contains('india')) {
+    if (lower.contains('kolkata') ||
+        lower.contains('calcutta') ||
+        lower.contains('ist') ||
+        lower.contains('india')) {
       return const Duration(hours: 5, minutes: 30);
     }
-    if (lower.contains('dubai') || lower.contains('uae') || lower.contains('gst')) {
+    if (lower.contains('dubai') ||
+        lower.contains('uae') ||
+        lower.contains('gst')) {
       return const Duration(hours: 4);
     }
     if (lower.contains('singapore') || lower.contains('sgt')) {
       return const Duration(hours: 8);
     }
-    if (lower.contains('london') || lower.contains('gmt') || lower.contains('utc')) {
+    if (lower.contains('london') ||
+        lower.contains('gmt') ||
+        lower.contains('utc')) {
       return Duration.zero;
     }
-    if (lower.contains('johannesburg') || lower.contains('south africa') || lower.contains('sast')) {
+    if (lower.contains('johannesburg') ||
+        lower.contains('south africa') ||
+        lower.contains('sast')) {
       return const Duration(hours: 2);
     }
     if (lower.contains('new york') || lower.contains('est')) {
@@ -151,8 +163,29 @@ class DateTimeGreetingHelper {
   }
 
   static String _fallbackFormat(DateTime dt, {required bool includeDayOfWeek}) {
-    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
 
     final dayName = days[(dt.weekday - 1).clamp(0, 6)];
     final monthName = months[(dt.month - 1).clamp(0, 11)];

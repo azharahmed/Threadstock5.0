@@ -56,7 +56,10 @@ void main() {
 
     test('8:00 AM & 8:30 AM shows Good morning', () {
       final morningTime = DateTime(2026, 9, 28, 8, 30);
-      expect(DateTimeGreetingHelper.getGreetingWord(morningTime), 'Good morning');
+      expect(
+        DateTimeGreetingHelper.getGreetingWord(morningTime),
+        'Good morning',
+      );
       expect(
         DateTimeGreetingHelper.formatGreeting(
           userName: 'Azhar Ahmed',
@@ -68,7 +71,10 @@ void main() {
 
     test('2:00 PM shows Good afternoon', () {
       final afternoonTime = DateTime(2026, 9, 28, 14, 0);
-      expect(DateTimeGreetingHelper.getGreetingWord(afternoonTime), 'Good afternoon');
+      expect(
+        DateTimeGreetingHelper.getGreetingWord(afternoonTime),
+        'Good afternoon',
+      );
       expect(
         DateTimeGreetingHelper.formatGreeting(
           userName: 'Azhar Ahmed',
@@ -80,7 +86,10 @@ void main() {
 
     test('7:30 PM shows Good evening', () {
       final eveningTime = DateTime(2026, 9, 28, 19, 30);
-      expect(DateTimeGreetingHelper.getGreetingWord(eveningTime), 'Good evening');
+      expect(
+        DateTimeGreetingHelper.getGreetingWord(eveningTime),
+        'Good evening',
+      );
       expect(
         DateTimeGreetingHelper.formatGreeting(
           userName: 'Azhar Ahmed',
@@ -95,49 +104,74 @@ void main() {
       expect(DateTimeGreetingHelper.getGreetingWord(t5am), 'Good morning');
     });
 
-    test('Boundary test: 11:59 AM is Good morning, 12:00 PM starts Good afternoon', () {
-      final t1159am = DateTime(2026, 9, 28, 11, 59);
-      final t12pm = DateTime(2026, 9, 28, 12, 0);
-      expect(DateTimeGreetingHelper.getGreetingWord(t1159am), 'Good morning');
-      expect(DateTimeGreetingHelper.getGreetingWord(t12pm), 'Good afternoon');
-    });
+    test(
+      'Boundary test: 11:59 AM is Good morning, 12:00 PM starts Good afternoon',
+      () {
+        final t1159am = DateTime(2026, 9, 28, 11, 59);
+        final t12pm = DateTime(2026, 9, 28, 12, 0);
+        expect(DateTimeGreetingHelper.getGreetingWord(t1159am), 'Good morning');
+        expect(DateTimeGreetingHelper.getGreetingWord(t12pm), 'Good afternoon');
+      },
+    );
 
-    test('Boundary test: 4:59 PM is Good afternoon, 5:00 PM starts Good evening', () {
-      final t459pm = DateTime(2026, 9, 28, 16, 59);
-      final t5pm = DateTime(2026, 9, 28, 17, 0);
-      expect(DateTimeGreetingHelper.getGreetingWord(t459pm), 'Good afternoon');
-      expect(DateTimeGreetingHelper.getGreetingWord(t5pm), 'Good evening');
-    });
+    test(
+      'Boundary test: 4:59 PM is Good afternoon, 5:00 PM starts Good evening',
+      () {
+        final t459pm = DateTime(2026, 9, 28, 16, 59);
+        final t5pm = DateTime(2026, 9, 28, 17, 0);
+        expect(
+          DateTimeGreetingHelper.getGreetingWord(t459pm),
+          'Good afternoon',
+        );
+        expect(DateTimeGreetingHelper.getGreetingWord(t5pm), 'Good evening');
+      },
+    );
 
-    test('Boundary test: 8:59 PM is Good evening, 9:00 PM starts Good night', () {
-      final t859pm = DateTime(2026, 9, 28, 20, 59);
-      final t9pm = DateTime(2026, 9, 28, 21, 0);
-      expect(DateTimeGreetingHelper.getGreetingWord(t859pm), 'Good evening');
-      expect(DateTimeGreetingHelper.getGreetingWord(t9pm), 'Good night');
-    });
+    test(
+      'Boundary test: 8:59 PM is Good evening, 9:00 PM starts Good night',
+      () {
+        final t859pm = DateTime(2026, 9, 28, 20, 59);
+        final t9pm = DateTime(2026, 9, 28, 21, 0);
+        expect(DateTimeGreetingHelper.getGreetingWord(t859pm), 'Good evening');
+        expect(DateTimeGreetingHelper.getGreetingWord(t9pm), 'Good night');
+      },
+    );
 
     test('Boundary test: 4:59 AM is Good night', () {
       final t459am = DateTime(2026, 9, 28, 4, 59);
       expect(DateTimeGreetingHelper.getGreetingWord(t459am), 'Good night');
     });
 
-    test('Greeting without username falls back to time-appropriate greeting word', () {
-      final nightTime = DateTime(2026, 9, 28, 22, 0);
-      expect(
-        DateTimeGreetingHelper.formatGreeting(userName: null, dateTime: nightTime),
-        'Good night 👋',
-      );
-      expect(
-        DateTimeGreetingHelper.formatGreeting(userName: '', dateTime: nightTime, includeWave: false),
-        'Good night',
-      );
-    });
+    test(
+      'Greeting without username falls back to time-appropriate greeting word',
+      () {
+        final nightTime = DateTime(2026, 9, 28, 22, 0);
+        expect(
+          DateTimeGreetingHelper.formatGreeting(
+            userName: null,
+            dateTime: nightTime,
+          ),
+          'Good night 👋',
+        );
+        expect(
+          DateTimeGreetingHelper.formatGreeting(
+            userName: '',
+            dateTime: nightTime,
+            includeWave: false,
+          ),
+          'Good night',
+        );
+      },
+    );
 
     test('GreetingService delegates cleanly to DateTimeGreetingHelper', () {
       final morningTime = DateTime(2026, 9, 28, 9, 0);
       expect(GreetingService.getGreetingWord(morningTime), 'Good morning');
       expect(
-        GreetingService.formatGreeting(userName: 'Azhar', dateTime: morningTime),
+        GreetingService.formatGreeting(
+          userName: 'Azhar',
+          dateTime: morningTime,
+        ),
         'Good morning, Azhar 👋',
       );
     });
@@ -187,23 +221,24 @@ void main() {
       expect(DateTimeGreetingHelper.getGreetingWord(istTime), 'Good night');
     });
 
-    test('Timezone application: falls back safely to local device time when offset is null', () {
-      final local = DateTimeGreetingHelper.nowInTimezone();
-      expect(local, isNotNull);
-    });
+    test(
+      'Timezone application: falls back safely to local device time when offset is null',
+      () {
+        final local = DateTimeGreetingHelper.nowInTimezone();
+        expect(local, isNotNull);
+      },
+    );
   });
 
   group('LIVE DATE/TIME & HEADER WIDGET TESTS', () {
-    testWidgets('LiveDateTimeText renders clock icon and formatted date-time', (tester) async {
+    testWidgets('LiveDateTimeText renders clock icon and formatted date-time', (
+      tester,
+    ) async {
       final fixedTime = DateTime(2026, 9, 28, 22, 55);
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: LiveDateTimeText(
-              customNow: fixedTime,
-            ),
-          ),
+          home: Scaffold(body: LiveDateTimeText(customNow: fixedTime)),
         ),
       );
       await tester.pumpAndSettle();
@@ -212,33 +247,41 @@ void main() {
       expect(find.text('Monday, 28 Sep 2026 • 10:55 PM'), findsOneWidget);
     });
 
-    testWidgets('LiveDashboardHeader renders time-aware greeting and live date-time at 10:55 PM', (tester) async {
-      final nightTime = DateTime(2026, 9, 28, 22, 55);
+    testWidgets(
+      'LiveDashboardHeader renders time-aware greeting and live date-time at 10:55 PM',
+      (tester) async {
+        final nightTime = DateTime(2026, 9, 28, 22, 55);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: LiveDashboardHeader(
-              userName: 'Azhar Ahmed',
-              businessName: 'LaunchGrid',
-              locationName: 'FCD (JHB)',
-              isFreshMode: false,
-              customNow: nightTime,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: LiveDashboardHeader(
+                userName: 'Azhar Ahmed',
+                businessName: 'LaunchGrid',
+                locationName: 'FCD (JHB)',
+                isFreshMode: false,
+                customNow: nightTime,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Greeting
-      expect(find.text('Good night, Azhar Ahmed 👋'), findsOneWidget);
-      // Date & time
-      expect(find.text('Monday, 28 Sep 2026 • 10:55 PM'), findsOneWidget);
-      // Operational update subtitle
-      expect(find.text('Here is your operational update for FCD (JHB).'), findsOneWidget);
-    });
+        // Greeting
+        expect(find.text('Good night, Azhar Ahmed 👋'), findsOneWidget);
+        // Date & time
+        expect(find.text('Monday, 28 Sep 2026 • 10:55 PM'), findsOneWidget);
+        // Operational update subtitle
+        expect(
+          find.text('Here is your operational update for FCD (JHB).'),
+          findsOneWidget,
+        );
+      },
+    );
 
-    testWidgets('LiveDashboardHeader renders morning greeting at 8:30 AM', (tester) async {
+    testWidgets('LiveDashboardHeader renders morning greeting at 8:30 AM', (
+      tester,
+    ) async {
       final morningTime = DateTime(2026, 9, 28, 8, 30);
 
       await tester.pumpWidget(
@@ -260,39 +303,42 @@ void main() {
       expect(find.textContaining('LaunchGrid is ready.'), findsOneWidget);
     });
 
-    testWidgets('OverviewPage displays time-aware greeting and visible date/time at night', (tester) async {
-      DateTimeGreetingHelper.testNowOverride = DateTime(2026, 9, 28, 22, 55);
+    testWidgets(
+      'OverviewPage displays time-aware greeting and visible date/time at night',
+      (tester) async {
+        DateTimeGreetingHelper.testNowOverride = DateTime(2026, 9, 28, 22, 55);
 
-      const data = DashboardData(
-        userName: 'Azhar Ahmed',
-        locationName: 'fcd',
-        currencySymbol: '₹',
-        todaySalesCents: 0,
-        totalStockCount: 0,
-        lowStockCount: 0,
-        completedSalesCount: 0,
-      );
+        const data = DashboardData(
+          userName: 'Azhar Ahmed',
+          locationName: 'fcd',
+          currencySymbol: '₹',
+          todaySalesCents: 0,
+          totalStockCount: 0,
+          lowStockCount: 0,
+          completedSalesCount: 0,
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: OverviewPage(
-              dashboardRepository: _TestDashboardRepository(data),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OverviewPage(
+                dashboardRepository: _TestDashboardRepository(data),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // At 10:55 PM, it shows Good night (NOT Good morning)
-      expect(find.text('Good night, Azhar Ahmed 👋'), findsOneWidget);
-      expect(find.text('Good morning, Azhar Ahmed 👋'), findsNothing);
+        // At 10:55 PM, it shows Good night (NOT Good morning)
+        expect(find.text('Good night, Azhar Ahmed 👋'), findsOneWidget);
+        expect(find.text('Good morning, Azhar Ahmed 👋'), findsNothing);
 
-      // Visible date and time
-      expect(find.text('Monday, 28 Sep 2026 • 10:55 PM'), findsOneWidget);
+        // Visible date and time
+        expect(find.text('Monday, 28 Sep 2026 • 10:55 PM'), findsOneWidget);
 
-      // Fresh hero subtitle
-      expect(find.textContaining('LaunchGrid is ready.'), findsOneWidget);
-    });
+        // Fresh hero subtitle
+        expect(find.textContaining('LaunchGrid is ready.'), findsOneWidget);
+      },
+    );
   });
 }

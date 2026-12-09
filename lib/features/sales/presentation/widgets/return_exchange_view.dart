@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/business/current_business_service.dart';
+import '../../../../core/widgets/threadstock_hover_row.dart';
 import '../../data/sales_repository.dart';
 import '../../domain/models/sale.dart';
 import '../../domain/models/sale_item.dart';
+import '../../domain/services/return_authorization_policy.dart';
+import 'return_items_dialog.dart';
 
 class ReturnExchangeView extends StatefulWidget {
   const ReturnExchangeView({super.key, this.onBackToSales});
@@ -42,12 +45,16 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
     });
     try {
       final businessId = CurrentBusinessService.instance.currentBusinessId;
-      if (businessId == null || businessId.isEmpty || businessId.startsWith('biz_')) {
+      if (businessId == null ||
+          businessId.isEmpty ||
+          businessId.startsWith('biz_')) {
         if (mounted) setState(() => _isLoadingSales = false);
         return;
       }
 
-      final sales = await SalesRepository.instance.getSales(businessId: businessId);
+      final sales = await SalesRepository.instance.getSales(
+        businessId: businessId,
+      );
       final completed = sales.where((s) => s.status == 'completed').toList();
 
       if (mounted) {
@@ -89,8 +96,18 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
   String _formatDate(DateTime? dt) {
     if (dt == null) return '—';
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
   }
@@ -111,7 +128,11 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.arrow_back_rounded, size: 18, color: Color(0xFF181513)),
+                  const Icon(
+                    Icons.arrow_back_rounded,
+                    size: 18,
+                    color: Color(0xFF181513),
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     'Back to Sales',
@@ -129,7 +150,7 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
 
           // Header
           Text(
-            'Return / Exchange',
+            'Return Items',
             style: GoogleFonts.inter(
               fontSize: 22,
               fontWeight: FontWeight.w700,
@@ -139,8 +160,11 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Select a completed sale to start a return or exchange process.',
-            style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF6B7280)),
+            'Select a completed sale, then choose individual items to return.',
+            style: GoogleFonts.inter(
+              fontSize: 13.5,
+              color: const Color(0xFF6B7280),
+            ),
           ),
           const SizedBox(height: 24),
 
@@ -215,11 +239,18 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.refresh_rounded, size: 15, color: Color(0xFF6B7280)),
+                    const Icon(
+                      Icons.refresh_rounded,
+                      size: 15,
+                      color: Color(0xFF6B7280),
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       'Refresh',
-                      style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF6B7280)),
+                      style: GoogleFonts.inter(
+                        fontSize: 12.5,
+                        color: const Color(0xFF6B7280),
+                      ),
                     ),
                   ],
                 ),
@@ -257,12 +288,19 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFFD97706)),
+              const Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: Color(0xFFD97706),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Return processing is not yet enabled. You can browse completed sales and plan a return, but processing must be handled manually.',
-                  style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF92400E)),
+                  'Returns record refund accounting. External payment-provider refunds and exchanges are not automated.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    color: const Color(0xFF92400E),
+                  ),
                 ),
               ),
             ],
@@ -275,23 +313,26 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
   Widget _buildSaleRow(Sale sale, {bool isLast = false}) {
     final date = _formatDate(sale.completedAt ?? sale.createdAt);
     final total = '₹${_formatCurrency(sale.total)}';
-    final customer = sale.customerName?.isNotEmpty == true ? sale.customerName! : 'Walk-in';
+    final customer = sale.customerName?.isNotEmpty == true
+        ? sale.customerName!
+        : 'Walk-in';
     final itemCount = sale.items.length;
     final itemSummary = itemCount == 0
         ? '—'
         : '$itemCount item${itemCount == 1 ? '' : 's'}';
 
-    return InkWell(
+    final isSelected = _selectedSale?.id == sale.id;
+
+    return ThreadStockHoverRow(
+      isSelected: isSelected,
       onTap: () => setState(() => _selectedSale = sale),
+      border: isLast
+          ? null
+          : const Border(
+              bottom: BorderSide(color: Color(0xFFF1F5F9), width: 0.8),
+            ),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        decoration: BoxDecoration(
-          border: isLast
-              ? null
-              : const Border(
-                  bottom: BorderSide(color: Color(0xFFF1F5F9), width: 0.8),
-                ),
-        ),
         child: Row(
           children: [
             // Sale number + date
@@ -311,7 +352,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                   const SizedBox(height: 2),
                   Text(
                     date,
-                    style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF6B7280)),
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: const Color(0xFF6B7280),
+                    ),
                   ),
                 ],
               ),
@@ -324,7 +368,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 customer,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF374151)),
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF374151),
+                ),
               ),
             ),
 
@@ -333,7 +380,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
               flex: 12,
               child: Text(
                 itemSummary,
-                style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF6B7280)),
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF6B7280),
+                ),
               ),
             ),
 
@@ -353,7 +403,11 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
 
             // Select chevron
             const SizedBox(width: 12),
-            const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF9CA3AF)),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: Color(0xFF9CA3AF),
+            ),
           ],
         ),
       ),
@@ -378,7 +432,11 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 color: Color(0xFFFBF4EB),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.receipt_long_outlined, size: 36, color: Color(0xFF92400E)),
+              child: const Icon(
+                Icons.receipt_long_outlined,
+                size: 36,
+                color: Color(0xFF92400E),
+              ),
             ),
             const SizedBox(height: 16),
             Text(
@@ -392,7 +450,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
             const SizedBox(height: 6),
             Text(
               'Completed sales will appear here and can be selected for return processing.',
-              style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF6B7280)),
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFF6B7280),
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 18),
@@ -404,8 +465,13 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF181513),
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                 ),
               ),
           ],
@@ -426,7 +492,11 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, size: 32, color: Color(0xFFEF4444)),
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 32,
+              color: Color(0xFFEF4444),
+            ),
             const SizedBox(height: 12),
             Text(
               'Failed to load sales',
@@ -476,7 +546,7 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
               const SizedBox(height: 16),
               _buildCustomerInfoCard(sale),
               const SizedBox(height: 16),
-              _buildReturnNotAvailableCard(),
+              _buildProcessReturnCard(sale),
             ],
           ),
         ),
@@ -494,7 +564,11 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.receipt_long_rounded, size: 18, color: Color(0xFF16A34A)),
+          const Icon(
+            Icons.receipt_long_rounded,
+            size: 18,
+            color: Color(0xFF16A34A),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -510,7 +584,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 ),
                 Text(
                   '${_formatDate(sale.completedAt ?? sale.createdAt)} · ₹${_formatCurrency(sale.total)}',
-                  style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF166534)),
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: const Color(0xFF166534),
+                  ),
                 ),
               ],
             ),
@@ -557,8 +634,11 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Items from this sale. Return processing must be handled manually.',
-            style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF6B7280)),
+            'Original purchased items. Select Return Items to review returnable quantities and choose what to return.',
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              color: const Color(0xFF6B7280),
+            ),
           ),
           const SizedBox(height: 20),
           if (sale.items.isEmpty)
@@ -567,7 +647,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 padding: const EdgeInsets.all(24),
                 child: Text(
                   'No item details available for this sale.',
-                  style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF9CA3AF)),
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: const Color(0xFF9CA3AF),
+                  ),
                 ),
               ),
             )
@@ -579,8 +662,12 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
   }
 
   Widget _buildItemRow(SaleItem item) {
-    final name = item.productNameSnapshot.isNotEmpty ? item.productNameSnapshot : 'Product';
-    final variant = item.variantTitleSnapshot?.isNotEmpty == true ? item.variantTitleSnapshot! : '';
+    final name = item.productNameSnapshot.isNotEmpty
+        ? item.productNameSnapshot
+        : 'Product';
+    final variant = item.variantTitleSnapshot?.isNotEmpty == true
+        ? item.variantTitleSnapshot!
+        : '';
     final sku = item.skuSnapshot.isNotEmpty ? item.skuSnapshot : '';
     final lineTotal = item.lineTotalMinor / 100.0;
 
@@ -602,15 +689,24 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 ),
                 if (variant.isNotEmpty || sku.isNotEmpty)
                   Text(
-                    [if (variant.isNotEmpty) variant, if (sku.isNotEmpty) sku].join(' · '),
-                    style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF6B7280)),
+                    [
+                      if (variant.isNotEmpty) variant,
+                      if (sku.isNotEmpty) sku,
+                    ].join(' · '),
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: const Color(0xFF6B7280),
+                    ),
                   ),
               ],
             ),
           ),
           Text(
             '× ${item.quantity}',
-            style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF6B7280)),
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: const Color(0xFF6B7280),
+            ),
           ),
           const SizedBox(width: 20),
           Text(
@@ -650,7 +746,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
           _buildSummaryLine('Subtotal', '₹${_formatCurrency(sale.subtotal)}'),
           const SizedBox(height: 10),
           if (sale.discount > 0) ...[
-            _buildSummaryLine('Discount', '-₹${_formatCurrency(sale.discount)}'),
+            _buildSummaryLine(
+              'Discount',
+              '-₹${_formatCurrency(sale.discount)}',
+            ),
             const SizedBox(height: 10),
           ],
           if (sale.tax > 0) ...[
@@ -661,13 +760,15 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
           const SizedBox(height: 10),
 
           // Payments breakdown
-          ...sale.payments.map((p) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: _buildSummaryLine(
-                  _paymentMethodLabel(p.paymentMethod),
-                  '₹${_formatCurrency(p.amountMinor / 100.0)}',
-                ),
-              )),
+          ...sale.payments.map(
+            (p) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _buildSummaryLine(
+                _paymentMethodLabel(p.paymentMethod),
+                '₹${_formatCurrency(p.amountMinor / 100.0)}',
+              ),
+            ),
+          ),
 
           const SizedBox(height: 10),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -720,19 +821,24 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
               child: DropdownButton<String>(
                 value: _refundMethod,
                 isExpanded: true,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF64748B)),
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: Color(0xFF64748B),
+                ),
                 items: const [
                   DropdownMenuItem(
                     value: 'Original Payment Method',
                     child: Text('Original Payment Method'),
                   ),
-                  DropdownMenuItem(value: 'Cash Refund', child: Text('Cash Refund')),
-                  DropdownMenuItem(value: 'Store Credit Voucher', child: Text('Store Credit Voucher')),
                 ],
                 onChanged: (val) {
                   if (val != null) setState(() => _refundMethod = val);
                 },
-                style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF1E293B)),
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF1E293B),
+                ),
               ),
             ),
           ),
@@ -747,7 +853,10 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
       children: [
         Text(
           label,
-          style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF6B7280)),
+          style: GoogleFonts.inter(
+            fontSize: 12.5,
+            color: const Color(0xFF6B7280),
+          ),
         ),
         Text(
           value,
@@ -762,7 +871,9 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
   }
 
   Widget _buildCustomerInfoCard(Sale sale) {
-    final name = sale.customerName?.isNotEmpty == true ? sale.customerName! : 'Walk-in Customer';
+    final name = sale.customerName?.isNotEmpty == true
+        ? sale.customerName!
+        : 'Walk-in Customer';
     final phone = sale.customerPhone;
 
     return Container(
@@ -830,7 +941,24 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
     );
   }
 
-  Widget _buildReturnNotAvailableCard() {
+  Future<void> _processReturn(Sale sale) async {
+    final authResult = ReturnAuthorizationPolicy.instance.evaluate(sale: sale);
+    if (!authResult.canInitiateReturn) return;
+    final result = await ReturnItemsDialog.show(
+      context,
+      businessId: sale.businessId,
+      saleId: sale.id,
+    );
+    if (mounted && result != null) {
+      setState(() => _selectedSale = null);
+      await _loadCompletedSales();
+    }
+  }
+
+  Widget _buildProcessReturnCard(Sale sale) {
+    final authResult = ReturnAuthorizationPolicy.instance.evaluate(sale: sale);
+    final canReturn = authResult.canInitiateReturn;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -843,10 +971,18 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
         children: [
           Row(
             children: [
-              const Icon(Icons.lock_outline_rounded, size: 16, color: Color(0xFF9CA3AF)),
+              Icon(
+                canReturn
+                    ? Icons.assignment_return_rounded
+                    : Icons.lock_outline_rounded,
+                size: 16,
+                color: canReturn
+                    ? const Color(0xFF16A34A)
+                    : const Color(0xFF9CA3AF),
+              ),
               const SizedBox(width: 8),
               Text(
-                'Complete Return / Exchange',
+                'Complete Return / Refund',
                 style: GoogleFonts.inter(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -857,25 +993,49 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
           ),
           const SizedBox(height: 10),
           Text(
-            'Return processing is not yet supported in the backend. Processing must be completed manually.',
-            style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF6B7280)),
+            canReturn
+                ? 'Choose individual items, quantities and restock conditions. Review the server-calculated refund before confirming.'
+                : (authResult.disabledReason ??
+                    'Return processing requires the sales.refund permission.'),
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              color: const Color(0xFF6B7280),
+            ),
           ),
           const SizedBox(height: 14),
 
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: null,
-              style: ElevatedButton.styleFrom(
-                disabledBackgroundColor: const Color(0xFFE2E8F0),
-                disabledForegroundColor: const Color(0xFF94A3B8),
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                elevation: 0,
-              ),
-              child: Text(
-                'Process Return (Not Available)',
-                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
+          Tooltip(
+            message: canReturn ? '' : (authResult.disabledReason ?? ''),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: canReturn ? () => _processReturn(sale) : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF181513),
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: const Color(0xFFE2E8F0),
+                  disabledForegroundColor: const Color(0xFF94A3B8),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  elevation: 0,
+                ),
+                child: Text(
+                  canReturn
+                      ? 'Select Return Items'
+                      : authResult.isLoading
+                          ? 'Verifying Permissions…'
+                          : authResult.isError
+                              ? 'Retry Permission Verification'
+                              : authResult.isUnauthorized
+                                  ? 'Process Return (Permission Required)'
+                                  : 'Process Return (Not Eligible)',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ),
@@ -889,11 +1049,16 @@ class _ReturnExchangeViewState extends State<ReturnExchangeView> {
                 side: const BorderSide(color: Color(0xFFE2E8F0)),
                 backgroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               child: Text(
                 'Select a Different Sale',
-                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500),
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ),

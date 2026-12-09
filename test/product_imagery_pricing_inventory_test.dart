@@ -6,6 +6,7 @@ import 'package:threadstock/features/inventory/data/location_repository.dart';
 import 'package:threadstock/features/inventory/data/product_media_repository.dart';
 import 'package:threadstock/features/inventory/domain/models/product_image_item.dart';
 import 'package:threadstock/features/inventory/presentation/widgets/create_new_product_view.dart';
+import 'helpers/test_supabase_harness.dart';
 
 class MockProductMediaRepository extends ProductMediaRepository {
   List<ProductImageItem> mockPickedFiles = [];
@@ -17,6 +18,10 @@ class MockProductMediaRepository extends ProductMediaRepository {
 }
 
 void main() {
+  setUpAll(() async {
+    await TestSupabaseHarness.initialize();
+  });
+
   setUp(() {
     CategoryRepository.clearLocalState();
     ProductMediaRepository.clearLocalState();
@@ -40,16 +45,22 @@ void main() {
     (w) => w is RichText && w.text.toPlainText().contains(text),
   );
 
+  Finder findRichTextExact(String text) => find.byWidgetPredicate((w) {
+    if (w is! RichText) return false;
+    final raw = w.text.toPlainText().replaceAll('*', '').trim();
+    return raw == text;
+  });
+
   group('Product Imagery Tests', () {
     testWidgets(
       'Initial state starts with 0 images and shows Upload from computer CTA',
       (tester) async {
         await pumpDesktop(tester, const Scaffold(body: CreateNewProductView()));
 
-        expect(find.text('No images yet'), findsOneWidget);
+        expect(find.text('No general images yet'), findsOneWidget);
         expect(find.text('PNG, JPG or WEBP up to 10MB'), findsOneWidget);
-        expect(find.text('Upload from computer'), findsOneWidget);
-        expect(find.text('Primary'), findsNothing);
+        expect(find.text('Upload general image'), findsOneWidget);
+        expect(find.text('★ Product Primary'), findsNothing);
       },
     );
 
@@ -143,13 +154,13 @@ void main() {
           Scaffold(body: CreateNewProductView(mediaRepository: mockRepo)),
         );
 
-        // Tap Upload from computer
-        await tester.tap(find.text('Upload from computer'));
+        // Tap Upload general image
+        await tester.tap(find.text('Upload general image'));
         await tester.pumpAndSettle();
 
         // Image preview exists and is primary
-        expect(find.text('No images yet'), findsNothing);
-        expect(find.text('Primary'), findsOneWidget);
+        expect(find.text('No general images yet'), findsNothing);
+        expect(find.text('★ Product Primary'), findsOneWidget);
         expect(find.text('Replace Image'), findsOneWidget);
       },
     );
@@ -243,15 +254,15 @@ void main() {
         Scaffold(body: CreateNewProductView(mediaRepository: mockRepo)),
       );
 
-      await tester.tap(find.text('Upload from computer'));
+      await tester.tap(find.text('Upload general image'));
       await tester.pumpAndSettle();
-      expect(find.text('Primary'), findsOneWidget);
+      expect(find.text('★ Product Primary'), findsOneWidget);
 
       // Tap remove icon
       await tester.tap(find.byIcon(Icons.delete_outline_rounded));
       await tester.pumpAndSettle();
 
-      expect(find.text('No images yet'), findsOneWidget);
+      expect(find.text('No general images yet'), findsOneWidget);
     });
   });
 
@@ -377,41 +388,77 @@ void main() {
 
   group('Track Stock Levels Tests', () {
     testWidgets(
-      'Track Stock Levels defaults to false and does not fabricate stock',
+      'Track Stock Levels allows toggling between tracking and not tracking',
       (tester) async {
         await pumpDesktop(tester, const Scaffold(body: CreateNewProductView()));
 
-        expect(find.text('Track Stock Levels'), findsOneWidget);
-        final switchFinder = find.byType(Switch);
-        expect(switchFinder, findsOneWidget);
+        final dontTrackFinder = find.text("Don't Track Inventory");
+        await tester.ensureVisible(dontTrackFinder);
+        expect(find.text('Track Inventory'), findsOneWidget);
+        expect(dontTrackFinder, findsOneWidget);
 
-        final switchWidget = tester.widget<Switch>(switchFinder);
-        expect(switchWidget.value, isFalse);
+        // By default without businessId, Don't Track Inventory is selected and opening inventory is hidden
+        expect(find.text('Opening Inventory'), findsNothing);
+        expect(findRichTextExact('Opening Stock'), findsNothing);
+        expect(findRichTextExact('Low-Stock Threshold'), findsNothing);
 
-        // Stock configuration fields should be hidden
-        expect(findRichText('Stock Location'), findsNothing);
-        expect(findRichText('Opening Stock'), findsNothing);
-        expect(findRichText('Low-Stock Threshold'), findsNothing);
+        // Tap Track Inventory
+        await tester.tap(find.text('Track Inventory'));
+        await tester.pumpAndSettle();
+
+        final openingInventoryFinder = find.text('Opening Inventory');
+        await tester.ensureVisible(openingInventoryFinder);
+
+        // Stock configuration fields should now be visible
+        expect(openingInventoryFinder, findsOneWidget);
+        expect(findRichTextExact('Opening Stock'), findsOneWidget);
+        expect(findRichTextExact('Low-Stock Threshold'), findsOneWidget);
+
+        // Tap Don't Track Inventory again
+        await tester.tap(dontTrackFinder);
+        await tester.pumpAndSettle();
+
+        // Stock configuration fields should be hidden again
+        expect(find.text('Opening Inventory'), findsNothing);
+        expect(findRichTextExact('Opening Stock'), findsNothing);
+        expect(findRichTextExact('Low-Stock Threshold'), findsNothing);
       },
     );
 
     testWidgets(
-      'Enabling Track Stock Levels exposes location and stock threshold fields',
+      'Enabling Track Inventory exposes location and stock threshold fields',
       (tester) async {
         await pumpDesktop(tester, const Scaffold(body: CreateNewProductView()));
 
-        // Toggle switch to ON
-        await tester.tap(find.byType(Switch));
+        final dontTrackFinder = find.text("Don't Track Inventory");
+        await tester.ensureVisible(dontTrackFinder);
+
+        // Toggle to Don't Track first
+        await tester.tap(dontTrackFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('Opening Inventory'), findsNothing);
+
+        // Toggle back to Track Inventory
+        await tester.tap(find.text('Track Inventory'));
         await tester.pumpAndSettle();
 
-        final switchWidget = tester.widget<Switch>(find.byType(Switch));
-        expect(switchWidget.value, isTrue);
+        final openingInventoryFinder = find.text('Opening Inventory');
+        await tester.ensureVisible(openingInventoryFinder);
 
         // Stock configuration fields are now visible
-        expect(findRichText('Stock Location'), findsOneWidget);
-        expect(find.text('No locations available'), findsOneWidget);
-        expect(findRichText('Opening Stock'), findsOneWidget);
-        expect(findRichText('Low-Stock Threshold'), findsOneWidget);
+        expect(openingInventoryFinder, findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.data == 'No location configured' ||
+                    w.data == 'Select opening stock location'),
+          ),
+          findsOneWidget,
+        );
+        expect(findRichTextExact('Opening Stock Location'), findsOneWidget);
+        expect(findRichTextExact('Opening Stock'), findsOneWidget);
+        expect(findRichTextExact('Low-Stock Threshold'), findsOneWidget);
       },
     );
   });

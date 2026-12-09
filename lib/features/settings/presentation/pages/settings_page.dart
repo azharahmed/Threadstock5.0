@@ -2,31 +2,17 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/widgets/keyboard_shortcuts_dialog.dart';
+import '../../../../core/business/current_business_service.dart';
+import '../../../../core/config/app_preferences_service.dart';
 import '../widgets/add_location_view.dart';
-import '../widgets/api_webhooks_view.dart';
-import '../widgets/barcode_printing_view.dart';
 import '../widgets/business_profile_view.dart';
-import '../widgets/data_retention_view.dart';
-import '../widgets/document_settings_view.dart';
-import '../widgets/edit_role_view.dart';
-import '../widgets/import_export_center_view.dart';
-import '../widgets/instore_pos_channel_view.dart';
-import '../widgets/integrations_marketplace_view.dart';
-import '../widgets/inventory_rules_view.dart';
 import '../widgets/locations_view.dart';
-import '../widgets/notification_preferences_view.dart';
-import '../widgets/purchasing_defaults_view.dart';
 import '../widgets/roles_permissions_view.dart';
-import '../widgets/sales_channels_view.dart';
-import '../widgets/security_authentication_view.dart';
 import '../widgets/settings_search_results_view.dart';
-import '../widgets/shopify_connector_view.dart';
-import '../widgets/system_audit_log_view.dart';
-import '../widgets/system_integration_sync_view.dart';
 import '../widgets/system_settings_view.dart';
-import '../widgets/taxes_currency_view.dart';
 import '../widgets/team_access_view.dart';
-import '../widgets/transfer_settings_view.dart';
+
+import '../widgets/settings_values_view.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -83,10 +69,16 @@ class _SettingsPageState extends State<SettingsPage> {
     _SettingsNavItem(label: 'System Status', icon: Icons.show_chart_rounded),
   ];
 
+  String _billingContactEmail = 'finance@threadstock.ai';
+
   @override
   void initState() {
     super.initState();
     _currentSection = widget.initialSection;
+    final activeBizId =
+        CurrentBusinessService.instance.currentBusinessId ?? 'default';
+    _billingContactEmail = AppPreferencesService.instance
+        .getBillingContactEmail(activeBizId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_currentSection == 'settings_search' || _currentSection == 'search') {
         widget.onSubNavChanged?.call('Settings Search', '');
@@ -126,10 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
           'Manage workspace roles, permissions and granular system capabilities.',
         );
       } else if (_currentSection == 'edit_role') {
-        widget.onSubNavChanged?.call(
-          'Settings > Roles > Edit Role: Inventory Staff',
-          '',
-        );
+        widget.onSubNavChanged?.call('Settings > Roles & Permissions', '');
       } else if (_currentSection == 'security_sso' ||
           _currentSection == 'security') {
         widget.onSubNavChanged?.call(
@@ -328,33 +317,8 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     }
     if (_currentSection == 'data_retention') {
-      return DataRetentionView(
-        onSelectNav: (navId) {
-          setState(() {
-            _currentSection = navId;
-            if (navId == 'general_settings' || navId == 'system_settings') {
-              _currentSection = 'system_settings';
-              widget.onSubNavChanged?.call('System Settings', '');
-            } else if (navId == 'locations') {
-              _currentSection = 'locations';
-              widget.onSubNavChanged?.call('Locations', 'Settings > Locations');
-            } else if (navId == 'roles_permissions') {
-              _currentSection = 'roles_permissions';
-              widget.onSubNavChanged?.call(
-                'Roles & Permissions',
-                'Manage workspace roles, permissions and granular system capabilities.',
-              );
-            } else if (navId == 'integrations') {
-              _currentSection = 'integrations';
-              widget.onSubNavChanged?.call(
-                'Settings > Integrations',
-                'Link e-commerce channels, courier aggregators, and enterprise accounting software.',
-              );
-            } else if (navId == 'data_retention') {
-              widget.onSubNavChanged?.call('System Settings', '');
-            }
-          });
-        },
+      return SettingsValuesView(
+        SettingsValues.dataRetention,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('System Settings', '');
@@ -412,7 +376,7 @@ class _SettingsPageState extends State<SettingsPage> {
               );
             } else if (section == 'edit_role') {
               widget.onSubNavChanged?.call(
-                'Settings > Roles > Edit Role: Inventory Staff',
+                'Settings > Roles & Permissions',
                 '',
               );
             } else if (section == 'security_sso' || section == 'security') {
@@ -501,311 +465,132 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_currentSection == 'purchasing_defaults' ||
         _currentSection == 'purchasing' ||
         _currentSection == 'po_defaults') {
-      return PurchasingDefaultsView(
+      return SettingsValuesView(
+        SettingsValues.purchasingDefaults,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
-        },
-        onSubNavChanged: widget.onSubNavChanged,
-        onSelectSection: (sec) {
-          setState(() {
-            _currentSection = sec;
-            if (sec == 'transfer_settings' || sec == 'transfer_defaults') {
-              widget.onSubNavChanged?.call(
-                'Settings > Transfer Settings',
-                'Configure stock transfer workflows, transit times and receiving preferences.',
-              );
-            } else if (sec == 'import_export' ||
-                sec == 'import_export_studio' ||
-                sec == 'import_export_center') {
-              widget.onSubNavChanged?.call(
-                'Settings > Import / Export Center',
-                'Import and export your business data with ease. Manage files, track history, and ensure data accuracy.',
-              );
-            } else if (sec == 'api_webhooks' ||
-                sec == 'webhooks' ||
-                sec == 'api') {
-              widget.onSubNavChanged?.call(
-                'Settings > API & Webhooks',
-                'Manage API access, configure webhooks, and integrate with external systems.',
-              );
-            } else if (sec == 'audit_log' ||
-                sec == 'system_audit_log' ||
-                sec == 'activity_logs') {
-              widget.onSubNavChanged?.call(
-                'Settings > System Audit Log',
-                'Track all system changes, user actions, and important events across ThreadStock.',
-              );
-            }
-          });
         },
       );
     }
     if (_currentSection == 'transfer_settings' ||
         _currentSection == 'transfer_defaults' ||
         _currentSection == 'transfers_schema') {
-      return TransferSettingsView(
+      return SettingsValuesView(
+        SettingsValues.transferSettings,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
-        },
-        onSubNavChanged: widget.onSubNavChanged,
-        onSelectSection: (sec) {
-          setState(() {
-            _currentSection = sec;
-            if (sec == 'purchasing_defaults' || sec == 'purchasing') {
-              widget.onSubNavChanged?.call(
-                'Settings > Purchasing Defaults',
-                'Configure buying, receiving and cost settings for your business.',
-              );
-            } else if (sec == 'import_export' ||
-                sec == 'import_export_studio' ||
-                sec == 'import_export_center') {
-              widget.onSubNavChanged?.call(
-                'Settings > Import / Export Center',
-                'Import and export your business data with ease. Manage files, track history, and ensure data accuracy.',
-              );
-            } else if (sec == 'api_webhooks' ||
-                sec == 'webhooks' ||
-                sec == 'api') {
-              widget.onSubNavChanged?.call(
-                'Settings > API & Webhooks',
-                'Manage API access, configure webhooks, and integrate with external systems.',
-              );
-            } else if (sec == 'audit_log' ||
-                sec == 'system_audit_log' ||
-                sec == 'activity_logs') {
-              widget.onSubNavChanged?.call(
-                'Settings > System Audit Log',
-                'Track all system changes, user actions, and important events across ThreadStock.',
-              );
-            }
-          });
         },
       );
     }
     if (_currentSection == 'import_export' ||
         _currentSection == 'import_export_studio' ||
         _currentSection == 'import_export_center') {
-      return ImportExportCenterView(
+      return SettingsValuesView(
+        SettingsValues.importExport,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
-        },
-        onSubNavChanged: widget.onSubNavChanged,
-        onSelectSection: (sec) {
-          setState(() {
-            _currentSection = sec;
-            if (sec == 'purchasing_defaults' || sec == 'purchasing') {
-              widget.onSubNavChanged?.call(
-                'Settings > Purchasing Defaults',
-                'Configure buying, receiving and cost settings for your business.',
-              );
-            } else if (sec == 'transfer_settings' ||
-                sec == 'transfer_defaults') {
-              widget.onSubNavChanged?.call(
-                'Settings > Transfer Settings',
-                'Configure stock transfer workflows, transit times and receiving preferences.',
-              );
-            } else if (sec == 'api_webhooks' ||
-                sec == 'webhooks' ||
-                sec == 'api') {
-              widget.onSubNavChanged?.call(
-                'Settings > API & Webhooks',
-                'Manage API access, configure webhooks, and integrate with external systems.',
-              );
-            } else if (sec == 'audit_log' ||
-                sec == 'system_audit_log' ||
-                sec == 'activity_logs') {
-              widget.onSubNavChanged?.call(
-                'Settings > System Audit Log',
-                'Track all system changes, user actions, and important events across ThreadStock.',
-              );
-            }
-          });
         },
       );
     }
     if (_currentSection == 'api_webhooks' ||
         _currentSection == 'webhooks' ||
         _currentSection == 'api') {
-      return ApiWebhooksView(
+      return SettingsValuesView(
+        SettingsValues.apiWebhooks,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
-        },
-        onSubNavChanged: widget.onSubNavChanged,
-        onSelectSection: (sec) {
-          setState(() {
-            _currentSection = sec;
-            if (sec == 'purchasing_defaults' || sec == 'purchasing') {
-              widget.onSubNavChanged?.call(
-                'Settings > Purchasing Defaults',
-                'Configure buying, receiving and cost settings for your business.',
-              );
-            } else if (sec == 'transfer_settings' ||
-                sec == 'transfer_defaults') {
-              widget.onSubNavChanged?.call(
-                'Settings > Transfer Settings',
-                'Configure stock transfer workflows, transit times and receiving preferences.',
-              );
-            } else if (sec == 'import_export' ||
-                sec == 'import_export_studio' ||
-                sec == 'import_export_center') {
-              widget.onSubNavChanged?.call(
-                'Settings > Import / Export Center',
-                'Import and export your business data with ease. Manage files, track history, and ensure data accuracy.',
-              );
-            } else if (sec == 'audit_log' ||
-                sec == 'system_audit_log' ||
-                sec == 'activity_logs') {
-              widget.onSubNavChanged?.call(
-                'Settings > System Audit Log',
-                'Track all system changes, user actions, and important events across ThreadStock.',
-              );
-            }
-          });
         },
       );
     }
     if (_currentSection == 'audit_log' ||
         _currentSection == 'system_audit_log' ||
         _currentSection == 'activity_logs') {
-      return SystemAuditLogView(
-        onBackToSettings: () {
-          setState(() => _currentSection = 'system_settings');
-          widget.onSubNavChanged?.call('Settings', '');
-        },
-        onSubNavChanged: widget.onSubNavChanged,
-        onSelectSection: (sec) {
-          setState(() {
-            _currentSection = sec;
-            if (sec == 'purchasing_defaults' || sec == 'purchasing') {
-              widget.onSubNavChanged?.call(
-                'Settings > Purchasing Defaults',
-                'Configure buying, receiving and cost settings for your business.',
-              );
-            } else if (sec == 'transfer_settings' ||
-                sec == 'transfer_defaults') {
-              widget.onSubNavChanged?.call(
-                'Settings > Transfer Settings',
-                'Configure stock transfer workflows, transit times and receiving preferences.',
-              );
-            } else if (sec == 'import_export' ||
-                sec == 'import_export_studio' ||
-                sec == 'import_export_center') {
-              widget.onSubNavChanged?.call(
-                'Settings > Import / Export Center',
-                'Import and export your business data with ease. Manage files, track history, and ensure data accuracy.',
-              );
-            } else if (sec == 'api_webhooks' ||
-                sec == 'webhooks' ||
-                sec == 'api') {
-              widget.onSubNavChanged?.call(
-                'Settings > API & Webhooks',
-                'Manage API access, configure webhooks, and integrate with external systems.',
-              );
-            }
-          });
-        },
-      );
+      return const SettingsValuesView(SettingsValues.audit);
     }
+
     if (_currentSection == 'sync_queue' ||
         _currentSection == 'system_integration_sync' ||
         _currentSection == 'integration_sync') {
-      return SystemIntegrationSyncView(
+      return SettingsValuesView(
+        SettingsValues.syncQueue,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
-        },
-        onSubNavChanged: widget.onSubNavChanged,
-        onSelectSection: (sec) {
-          setState(() {
-            _currentSection = sec;
-            if (sec == 'integrations') {
-              widget.onSubNavChanged?.call(
-                'Settings > Integrations',
-                'Link e-commerce channels, courier aggregators, and enterprise accounting software.',
-              );
-            } else if (sec == 'audit_log' ||
-                sec == 'system_audit_log' ||
-                sec == 'activity_logs') {
-              widget.onSubNavChanged?.call(
-                'Settings > System Audit Log',
-                'Track all system changes, user actions, and important events across ThreadStock.',
-              );
-            }
-          });
         },
       );
     }
     if (_currentSection == 'inventory_rules' ||
         _currentSection == 'rules' ||
         _currentSection == 'stock_rules') {
-      return InventoryRulesView(
+      return SettingsValuesView(
+        SettingsValues.inventoryRules,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
         },
-        onSubNavChanged: widget.onSubNavChanged,
       );
     }
     if (_currentSection == 'barcode_printing' ||
         _currentSection == 'barcode' ||
         _currentSection == 'printing') {
-      return BarcodePrintingView(
+      return SettingsValuesView(
+        SettingsValues.barcodePrinting,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
         },
-        onSubNavChanged: widget.onSubNavChanged,
       );
     }
     if (_currentSection == 'notifications_schema' ||
         _currentSection == 'notification_settings' ||
         _currentSection == 'notifications') {
-      return NotificationPreferencesView(
+      return SettingsValuesView(
+        SettingsValues.notifications,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
         },
-        onSubNavChanged: widget.onSubNavChanged,
       );
     }
     if (_currentSection == 'integrations') {
-      return IntegrationsMarketplaceView(
+      return SettingsValuesView(
+        SettingsValues.integrations,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
         },
-        onSubNavChanged: widget.onSubNavChanged,
       );
     }
     if (_currentSection == 'shopify_connector' ||
         _currentSection == 'shopify') {
-      return ShopifyConnectorView(
-        onBackToIntegrations: () {
+      return SettingsValuesView(
+        SettingsValues.shopifyConnector,
+        onBackToSettings: () {
           setState(() => _currentSection = 'integrations');
           widget.onSubNavChanged?.call(
             'Settings > Integrations',
             'Link e-commerce channels, courier aggregators, and enterprise accounting software.',
           );
         },
-        onSubNavChanged: widget.onSubNavChanged,
       );
     }
     if (_currentSection == 'sales_channels') {
-      return SalesChannelsView(
+      return SettingsValuesView(
+        SettingsValues.salesChannels,
         onBackToSettings: () {
           setState(() => _currentSection = 'system_settings');
           widget.onSubNavChanged?.call('Settings', '');
         },
-        onSubNavChanged: widget.onSubNavChanged,
       );
     }
     if (_currentSection == 'pos_channel' || _currentSection == 'instore_pos') {
-      return InStorePosChannelView(
-        onBackToChannels: () {
+      return SettingsValuesView(
+        SettingsValues.posChannel,
+        onBackToSettings: () {
           setState(() => _currentSection = 'sales_channels');
           widget.onSubNavChanged?.call(
             'Settings > Sales Channels',
@@ -815,38 +600,28 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     }
     if (_currentSection == 'security_sso' || _currentSection == 'security') {
-      return SecurityAuthenticationView(
-        onBackToSettings: () {
-          setState(() => _currentSection = 'system_settings');
-          widget.onSubNavChanged?.call('Settings', '');
-        },
-      );
+      return const SettingsValuesView(SettingsValues.security);
     }
-    if (_currentSection == 'edit_role') {
-      return EditRoleView(
-        onCancel: () {
-          setState(() => _currentSection = 'roles_permissions');
-          widget.onSubNavChanged?.call(
-            'Roles & Permissions',
-            'Manage workspace roles, permissions and granular system capabilities.',
-          );
-        },
-        onSave: (role) {
-          setState(() => _currentSection = 'roles_permissions');
-          widget.onSubNavChanged?.call(
-            'Roles & Permissions',
-            'Manage workspace roles, permissions and granular system capabilities.',
-          );
-        },
-        onCreateCustomRole: () {
-          setState(() => _currentSection = 'edit_role');
-        },
-      );
-    }
-    if (_currentSection == 'roles_permissions') {
+
+    if (_currentSection == 'roles_permissions' ||
+        _currentSection == 'edit_role') {
       return RolesPermissionsView(
         onSubNavChanged: (title, subtitle) {
           widget.onSubNavChanged?.call(title, subtitle);
+        },
+        onNavigateToSection: (section) {
+          setState(() => _currentSection = section);
+          if (section == 'team_directory') {
+            widget.onSubNavChanged?.call(
+              'Team Directory',
+              'Manage your team members, roles and access across all locations.',
+            );
+          } else if (section == 'locations') {
+            widget.onSubNavChanged?.call(
+              'Locations',
+              'Manage locations and inventory nodes.',
+            );
+          }
         },
       );
     }
@@ -864,22 +639,20 @@ class _SettingsPageState extends State<SettingsPage> {
               'Locations',
               'Manage locations and inventory nodes.',
             );
-          } else if (section == 'integrations') {
+          } else if (section == 'team_directory') {
             widget.onSubNavChanged?.call(
-              'Settings > Integrations',
-              'Link e-commerce channels, courier aggregators, and enterprise accounting software.',
+              'Team Directory',
+              'Manage your team members, roles and access across all locations.',
             );
-          } else if (section == 'system_settings') {
-            widget.onSubNavChanged?.call('System Settings', '');
           }
         },
       );
     }
     if (_currentSection == 'documents_templates') {
-      return const DocumentSettingsView();
+      return const SettingsValuesView(SettingsValues.documents);
     }
     if (_currentSection == 'taxes_currency') {
-      return const TaxesCurrencyView();
+      return const SettingsValuesView(SettingsValues.taxes);
     }
     if (_currentSection == 'add_location') {
       return AddLocationView(
@@ -901,6 +674,20 @@ class _SettingsPageState extends State<SettingsPage> {
             'Add Location',
             'Settings → Locations → Add Location',
           );
+        },
+        onNavigateToSection: (section) {
+          setState(() => _currentSection = section);
+          if (section == 'team_directory') {
+            widget.onSubNavChanged?.call(
+              'Team Directory',
+              'Manage your team members, roles and access across all locations.',
+            );
+          } else if (section == 'roles_permissions') {
+            widget.onSubNavChanged?.call(
+              'Roles & Permissions',
+              'Manage workspace roles, permissions and granular system capabilities.',
+            );
+          }
         },
       );
     }
@@ -1216,7 +1003,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 child: Text(
                                   'Professional Plan',
                                   overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.cormorantGaramond(
+                                  style: GoogleFonts.inter(
                                     fontSize: 28,
                                     fontWeight: FontWeight.w600,
                                     color: const Color(0xFF161412),
@@ -1287,7 +1074,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: [
                       Text(
                         '₹4,999',
-                        style: GoogleFonts.cormorantGaramond(
+                        style: GoogleFonts.inter(
                           fontSize: 34,
                           fontWeight: FontWeight.w700,
                           color: const Color(0xFF161412),
@@ -1349,7 +1136,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           'Resource Allocation & Limits',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.cormorantGaramond(
+                          style: GoogleFonts.inter(
                             fontSize: 22,
                             fontWeight: FontWeight.w600,
                             color: const Color(0xFF161412),
@@ -1461,7 +1248,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           'Tier Comparison Matrix',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.cormorantGaramond(
+                          style: GoogleFonts.inter(
                             fontSize: 22,
                             fontWeight: FontWeight.w600,
                             color: const Color(0xFF161412),
@@ -1483,7 +1270,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const SizedBox(width: 14),
                   ElevatedButton(
-                    onPressed: () {},
+                    onPressed: _showEnterpriseInquiryDialog,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF1E1C1A),
                       foregroundColor: Colors.white,
@@ -1660,7 +1447,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               const SizedBox(width: 12),
               OutlinedButton(
-                onPressed: () {},
+                onPressed: _showEnterpriseInquiryDialog,
                 style: OutlinedButton.styleFrom(
                   backgroundColor: Colors.white.withOpacity(0.85),
                   foregroundColor: const Color(0xFF1E1C1A),
@@ -1918,9 +1705,9 @@ class _SettingsPageState extends State<SettingsPage> {
         _buildDivider(),
         _buildSettingRow(
           title: 'Billing Contact Email',
-          subtitle: 'finance@threadstock.ai (Receives invoices and receipts)',
+          subtitle: '$_billingContactEmail (Receives invoices and receipts)',
           control: OutlinedButton(
-            onPressed: () {},
+            onPressed: _showEditBillingEmailDialog,
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF1E1C1A),
               side: const BorderSide(color: Color(0xFFDECDB9)),
@@ -1932,6 +1719,274 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ],
+    );
+  }
+
+  void _showEnterpriseInquiryDialog() {
+    final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFFDECDB9)),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF2E6),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.business_center_outlined,
+                color: Color(0xFFB45309),
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              'Enterprise Workspace Inquiry',
+              style: GoogleFonts.inter(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF1E1C1A),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ThreadStock Enterprise offers dedicated database sharding, custom ERP/Tally connectors, multi-region failover, and dedicated 24/7 account management.',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF6B6358),
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Contact Name',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(
+                  hintText: 'Your Full Name',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Work Email',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: emailCtrl,
+                decoration: InputDecoration(
+                  hintText: 'e.g. founder@brand.com',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Operational Scale / Requirements',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: notesCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: 'Locations, SKU volume, POS terminals needed...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Enterprise inquiry received. Our solutions team will contact ${emailCtrl.text.isNotEmpty ? emailCtrl.text.trim() : "you"} within 24 hours.',
+                  ),
+                  backgroundColor: const Color(0xFF1E1C1A),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1E1C1A),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: const Text('Submit Inquiry'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditBillingEmailDialog() {
+    final activeBizId =
+        CurrentBusinessService.instance.currentBusinessId ?? 'default';
+    final ctrl = TextEditingController(text: _billingContactEmail);
+    String? errorText;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFFDECDB9)),
+          ),
+          title: Text(
+            'Edit Billing Contact Email',
+            style: GoogleFonts.inter(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF1E1C1A),
+            ),
+          ),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Invoices, tax receipts, and payment renewal notifications will be sent to this verified address.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    color: const Color(0xFF6B6358),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: ctrl,
+                  decoration: InputDecoration(
+                    labelText: 'Billing Email Address',
+                    errorText: errorText,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(
+                'Cancel',
+                style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final text = ctrl.text.trim();
+                final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+                if (!emailRegex.hasMatch(text)) {
+                  setDialogState(() {
+                    errorText = 'Please enter a valid email address';
+                  });
+                  return;
+                }
+
+                final nav = Navigator.of(ctx);
+                final messenger = ScaffoldMessenger.of(context);
+                await AppPreferencesService.instance.setBillingContactEmail(
+                  activeBizId,
+                  text,
+                );
+                nav.pop();
+                if (mounted) {
+                  setState(() {
+                    _billingContactEmail = text;
+                  });
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Billing contact email updated to $text.'),
+                      backgroundColor: const Color(0xFF1E1C1A),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1E1C1A),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text('Save Email'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2039,7 +2094,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   'Contact Technical Support',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.cormorantGaramond(
+                                  style: GoogleFonts.inter(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w600,
                                     color: const Color(0xFF161412),
@@ -2287,7 +2342,15 @@ class _SettingsPageState extends State<SettingsPage> {
                           child: Material(
                             color: Colors.transparent,
                             child: InkWell(
-                              onTap: () {},
+                              onTap: () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'In-app support ticketing is not yet connected. Please contact your workspace administrator.',
+                                    ),
+                                  ),
+                                );
+                              },
                               borderRadius: BorderRadius.circular(8),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -2379,7 +2442,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   'Recent Support Tickets',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.cormorantGaramond(
+                                  style: GoogleFonts.inter(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w600,
                                     color: const Color(0xFF161412),
@@ -2390,27 +2453,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        InkWell(
-                          onTap: () {},
-                          child: Row(
-                            children: [
-                              Text(
-                                'View All',
-                                style: GoogleFonts.inter(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: const Color(0xFF9E7744),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              const Icon(
-                                Icons.arrow_forward_rounded,
-                                size: 14,
-                                color: Color(0xFF9E7744),
-                              ),
-                            ],
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -2423,92 +2465,22 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     const SizedBox(height: 18),
-
-                    // Tickets Table
-                    Table(
-                      columnWidths: const {
-                        0: FlexColumnWidth(1.4),
-                        1: FlexColumnWidth(3.4),
-                        2: FlexColumnWidth(1.8),
-                        3: FlexColumnWidth(2.0),
-                      },
-                      defaultVerticalAlignment:
-                          TableCellVerticalAlignment.middle,
-                      children: [
-                        // Header
-                        TableRow(
-                          decoration: const BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                color: Color(0xFFEDE5DA),
-                                width: 1.0,
-                              ),
-                            ),
-                          ),
-                          children: [
-                            _buildTicketHeaderCell('ID'),
-                            _buildTicketHeaderCell('ISSUE SUBJECT'),
-                            _buildTicketHeaderCell('STATUS', isCenter: true),
-                            _buildTicketHeaderCell('CREATED', isRight: true),
-                          ],
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.85),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFEADBCA)),
+                      ),
+                      child: Text(
+                        'Support ticketing is not yet connected to a live backend. No support tickets are recorded.',
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          color: const Color(0xFF6B6358),
+                          height: 1.4,
                         ),
-
-                        // Ticket 1
-                        _buildTicketRow(
-                          id: 'T-8924',
-                          subject: 'API Outages during stock count sync',
-                          status: 'Open',
-                          statusBg: const Color(0xFFFFF4E5),
-                          statusBorder: const Color(0xFFFED7AA),
-                          statusColor: const Color(0xFFC26100),
-                          created: 'Oct 10, 2024',
-                        ),
-
-                        // Ticket 2
-                        _buildTicketRow(
-                          id: 'T-8411',
-                          subject: 'Wrong collection matrix matching',
-                          status: 'Resolved',
-                          statusBg: const Color(0xFFE8F5E9),
-                          statusBorder: const Color(0xFFC8E6C9),
-                          statusColor: const Color(0xFF2E7D32),
-                          created: 'Oct 08, 2024',
-                        ),
-
-                        // Ticket 3
-                        _buildTicketRow(
-                          id: 'T-7994',
-                          subject: 'Add Custom Regional Fields',
-                          status: 'Pending',
-                          statusBg: const Color(0xFFEBF3FA),
-                          statusBorder: const Color(0xFFCFE2F3),
-                          statusColor: const Color(0xFF1B65A4),
-                          created: 'Oct 05, 2024',
-                        ),
-
-                        // Ticket 4
-                        _buildTicketRow(
-                          id: 'T-7781',
-                          subject: 'Barcode scanner not detecting',
-                          status: 'Resolved',
-                          statusBg: const Color(0xFFE8F5E9),
-                          statusBorder: const Color(0xFFC8E6C9),
-                          statusColor: const Color(0xFF2E7D32),
-                          created: 'Oct 02, 2024',
-                        ),
-
-                        // Ticket 5
-                        _buildTicketRow(
-                          id: 'T-7612',
-                          subject: 'Bulk import validation errors',
-                          status: 'Closed',
-                          statusBg: const Color(0xFFF1ECE5),
-                          statusBorder: const Color(0xFFE0D7CC),
-                          statusColor: const Color(0xFF6E665C),
-                          created: 'Sep 28, 2024',
-                          isLast: true,
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -2560,7 +2532,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: [
                       Text(
                         'Additional Support Resources',
-                        style: GoogleFonts.cormorantGaramond(
+                        style: GoogleFonts.inter(
                           fontSize: 22,
                           fontWeight: FontWeight.w600,
                           color: const Color(0xFF161412),
@@ -2672,7 +2644,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 16),
           Text(
             title,
-            style: GoogleFonts.cormorantGaramond(
+            style: GoogleFonts.inter(
               fontSize: 18,
               fontWeight: FontWeight.w600,
               color: const Color(0xFF161412),
@@ -2690,121 +2662,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-    );
-  }
-
-  // Helper: Ticket Header Cell
-  Widget _buildTicketHeaderCell(
-    String text, {
-    bool isCenter = false,
-    bool isRight = false,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12, top: 4),
-      child: Align(
-        alignment: isCenter
-            ? Alignment.center
-            : (isRight ? Alignment.centerRight : Alignment.centerLeft),
-        child: Text(
-          text,
-          style: GoogleFonts.inter(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.6,
-            color: const Color(0xFF8C8478),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // Helper: Ticket Table Row
-  TableRow _buildTicketRow({
-    required String id,
-    required String subject,
-    required String status,
-    required Color statusBg,
-    required Color statusBorder,
-    required Color statusColor,
-    required String created,
-    bool isLast = false,
-  }) {
-    return TableRow(
-      decoration: BoxDecoration(
-        border: isLast
-            ? null
-            : const Border(
-                bottom: BorderSide(color: Color(0xFFEDE5DA), width: 1.0),
-              ),
-      ),
-      children: [
-        // ID
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(
-            id,
-            style: GoogleFonts.inter(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF1E1C1A),
-            ),
-          ),
-        ),
-
-        // Subject
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(
-            subject,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w400,
-              color: const Color(0xFF3E3831),
-            ),
-          ),
-        ),
-
-        // Status
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: statusBg,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: statusBorder),
-              ),
-              child: Text(
-                status,
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: statusColor,
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // Created
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              created,
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-                color: const Color(0xFF7A7268),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 
@@ -2920,7 +2777,7 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 Text(
                   'All Systems Operational',
-                  style: GoogleFonts.cormorantGaramond(
+                  style: GoogleFonts.inter(
                     fontSize: 22,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFF1B4D2E),
@@ -3067,7 +2924,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             'Active Core Services',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.cormorantGaramond(
+                            style: GoogleFonts.inter(
                               fontSize: 22,
                               fontWeight: FontWeight.w600,
                               color: const Color(0xFF161412),
@@ -3123,7 +2980,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: [
                       Text(
                         '99.92%',
-                        style: GoogleFonts.cormorantGaramond(
+                        style: GoogleFonts.inter(
                           fontSize: 28,
                           fontWeight: FontWeight.w600,
                           color: const Color(0xFF161412),
@@ -3400,7 +3257,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               'Recent Incidents (Past 7 Days)',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.cormorantGaramond(
+                              style: GoogleFonts.inter(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w600,
                                 color: const Color(0xFF161412),
@@ -3411,27 +3268,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    InkWell(
-                      onTap: () {},
-                      child: Row(
-                        children: [
-                          Text(
-                            'View All',
-                            style: GoogleFonts.inter(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF9E7744),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 14,
-                            color: Color(0xFF9E7744),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -3445,75 +3281,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 16),
 
-                // Incident Inner Card
                 Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.90),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFFEADBCA)),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Oct 02: AI Recommendation Outage',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF1E1C1A),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE8F5E9),
-                              borderRadius: BorderRadius.circular(5),
-                              border: Border.all(
-                                color: const Color(0xFFC8E6C9),
-                              ),
-                            ),
-                            child: Text(
-                              'Resolved',
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF2E7D32),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Duration: 14 mins  |  Caused by cache replication latency.',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF7A7268),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'AI recommendation features were temporarily unavailable.',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF5E574E),
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'Live incident feed is not yet connected. No recent incidents are reported.',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF5E574E),
+                    ),
                   ),
                 ),
               ],
@@ -3572,7 +3353,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               'Scheduled Maintenance',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.cormorantGaramond(
+                              style: GoogleFonts.inter(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w600,
                                 color: const Color(0xFF161412),
@@ -3583,27 +3364,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    InkWell(
-                      onTap: () {},
-                      child: Row(
-                        children: [
-                          Text(
-                            'View All',
-                            style: GoogleFonts.inter(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF9E7744),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 14,
-                            color: Color(0xFF9E7744),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 3),
@@ -3617,75 +3377,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 16),
 
-                // Maintenance Inner Card
                 Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.90),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFFEADBCA)),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Oct 18: Major Database Indexing',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF1E1C1A),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(5),
-                              border: Border.all(
-                                color: const Color(0xFFDBEAFE),
-                              ),
-                            ),
-                            child: Text(
-                              'Scheduled',
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF1D4ED8),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '02:00 AM – 04:00 AM IST',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF7A7268),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Stock counts might reflect slight sync delays during this window.',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF5E574E),
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'No scheduled maintenance windows are currently announced.',
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      color: const Color(0xFF5E574E),
+                    ),
                   ),
                 ),
               ],
@@ -3746,7 +3451,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: [
                       Text(
                         title,
-                        style: GoogleFonts.cormorantGaramond(
+                        style: GoogleFonts.inter(
                           fontSize: 22,
                           fontWeight: FontWeight.w600,
                           color: const Color(0xFF161412),

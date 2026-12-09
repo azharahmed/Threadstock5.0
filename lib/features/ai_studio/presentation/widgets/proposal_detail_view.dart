@@ -38,6 +38,7 @@ class ProposalDetailView extends StatefulWidget {
     this.onRejectPlan,
     this.onEditQuantities,
     this.onViewFullAnalysis,
+    this.initialProducts,
   });
 
   final VoidCallback? onBackToActions;
@@ -45,6 +46,7 @@ class ProposalDetailView extends StatefulWidget {
   final VoidCallback? onRejectPlan;
   final VoidCallback? onEditQuantities;
   final VoidCallback? onViewFullAnalysis;
+  final List<ProposalProductItem>? initialProducts;
 
   @override
   State<ProposalDetailView> createState() => _ProposalDetailViewState();
@@ -54,7 +56,15 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
   bool _selectAll = false;
   bool _isEditingQuantities = false;
 
-  final List<ProposalProductItem> _products = const [];
+  late final List<ProposalProductItem> _products;
+
+  @override
+  void initState() {
+    super.initState();
+    _products = widget.initialProducts != null
+        ? List<ProposalProductItem>.from(widget.initialProducts!)
+        : [];
+  }
 
   void _toggleSelectAll(bool? val) {
     setState(() {
@@ -277,9 +287,12 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
     );
   }
 
-  // 1. Breadcrumbs: AI Actions > Delhi Hub > Low Stock Replenishment
+  // 1. Breadcrumbs: AI Actions > Location Overview > Low Stock Replenishment
   Widget _buildBreadcrumbs() {
-    return Row(
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 4,
       children: [
         InkWell(
           onTap: widget.onBackToActions,
@@ -301,7 +314,7 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
         ),
         const SizedBox(width: 8),
         Text(
-          'Delhi Hub',
+          _products.isNotEmpty ? _products.first.location : 'Location Overview',
           style: GoogleFonts.inter(
             fontSize: 13,
             fontWeight: FontWeight.w400,
@@ -347,7 +360,7 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Prepared by ThreadStock AI for Vrindavan Express route.',
+                'Inventory replenishment proposal.',
                 style: GoogleFonts.inter(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w400,
@@ -392,6 +405,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
 
   // 3. 4 KPI Metric Cards in a Grid / Row
   Widget _buildKpiMetricsGrid() {
+    final totalUnits = _products.fold<int>(0, (sum, p) => sum + p.recommended);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isSmall = constraints.maxWidth < 680;
@@ -404,8 +419,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                     child: _buildMetricCard(
                       icon: Icons.inventory_2_outlined,
                       label: 'AFFECTED SKUS',
-                      value: '18 SKUs',
-                      subtitle: 'Linen & Cottons',
+                      value: '${_products.length} SKUs',
+                      subtitle: 'Active proposal items',
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -413,8 +428,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                     child: _buildMetricCard(
                       icon: Icons.bar_chart_rounded,
                       label: 'OPTIMIZED VOLUME',
-                      value: '640 units',
-                      subtitle: 'Balanced sizing',
+                      value: '$totalUnits units',
+                      subtitle: 'Recommended volume',
                     ),
                   ),
                 ],
@@ -426,8 +441,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                     child: _buildMetricCard(
                       icon: Icons.currency_rupee_rounded,
                       label: 'PROJECTED COST',
-                      value: '₹4,82,000',
-                      subtitle: 'Preferred supplier',
+                      value: 'Unavailable',
+                      subtitle: 'Financial calculation unconfigured',
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -435,8 +450,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                     child: _buildMetricCard(
                       icon: Icons.shield_outlined,
                       label: 'SAFETY COVERAGE',
-                      value: '37 days',
-                      subtitle: 'Safety target met',
+                      value: 'Unavailable',
+                      subtitle: 'Coverage uncalculated',
                     ),
                   ),
                 ],
@@ -451,8 +466,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
               child: _buildMetricCard(
                 icon: Icons.inventory_2_outlined,
                 label: 'AFFECTED SKUS',
-                value: '18 SKUs',
-                subtitle: 'Linen & Cottons',
+                value: '${_products.length} SKUs',
+                subtitle: 'Active proposal items',
               ),
             ),
             const SizedBox(width: 14),
@@ -460,8 +475,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
               child: _buildMetricCard(
                 icon: Icons.bar_chart_rounded,
                 label: 'OPTIMIZED VOLUME',
-                value: '640 units',
-                subtitle: 'Balanced sizing',
+                value: '$totalUnits units',
+                subtitle: 'Recommended volume',
               ),
             ),
             const SizedBox(width: 14),
@@ -469,8 +484,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
               child: _buildMetricCard(
                 icon: Icons.currency_rupee_rounded,
                 label: 'PROJECTED COST',
-                value: '₹4,82,000',
-                subtitle: 'Preferred supplier',
+                value: 'Unavailable',
+                subtitle: 'Financial calculation unconfigured',
               ),
             ),
             const SizedBox(width: 14),
@@ -478,8 +493,8 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
               child: _buildMetricCard(
                 icon: Icons.shield_outlined,
                 label: 'SAFETY COVERAGE',
-                value: '37 days',
-                subtitle: 'Safety target met',
+                value: 'Unavailable',
+                subtitle: 'Coverage uncalculated',
               ),
             ),
           ],
@@ -620,22 +635,22 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                         Expanded(
                           child: _buildRationaleItem(
                             icon: Icons.trending_up_rounded,
-                            iconColor: const Color(0xFFDC2626),
+                            iconColor: const Color(0xFF64748B),
                             label: 'DEMAND INCREASE',
-                            value: '+22.4% Spike',
-                            valueColor: const Color(0xFFDC2626),
-                            subtitle: 'Delhi Eid holiday rush',
+                            value: 'Unavailable',
+                            valueColor: const Color(0xFF64748B),
+                            subtitle: 'Demand spike unmeasured',
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: _buildRationaleItem(
                             icon: Icons.schedule_outlined,
-                            iconColor: const Color(0xFFDC2626),
+                            iconColor: const Color(0xFF64748B),
                             label: 'CURRENT COVERAGE',
-                            value: '11.4 Days Left',
-                            valueColor: const Color(0xFFDC2626),
-                            subtitle: 'Low stock safety alert',
+                            value: 'Unavailable',
+                            valueColor: const Color(0xFF64748B),
+                            subtitle: 'Runout uncalculated',
                           ),
                         ),
                       ],
@@ -648,20 +663,20 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                             icon: Icons.people_outline_rounded,
                             iconColor: const Color(0xFF64748B),
                             label: 'LEAD TIMES',
-                            value: '14 Business Days',
-                            valueColor: const Color(0xFF181513),
-                            subtitle: 'Supplier processing queue',
+                            value: 'Unavailable',
+                            valueColor: const Color(0xFF64748B),
+                            subtitle: 'Supplier lead time unverified',
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: _buildRationaleItem(
                             icon: Icons.shield_outlined,
-                            iconColor: const Color(0xFF16A34A),
+                            iconColor: const Color(0xFF64748B),
                             label: 'SAFETY TARGET',
-                            value: '28 Days Desired',
-                            valueColor: const Color(0xFF16A34A),
-                            subtitle: 'Secured warehouse cover',
+                            value: 'Unavailable',
+                            valueColor: const Color(0xFF64748B),
+                            subtitle: 'Safety target unconfigured',
                           ),
                         ),
                       ],
@@ -675,22 +690,22 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                   Expanded(
                     child: _buildRationaleItem(
                       icon: Icons.trending_up_rounded,
-                      iconColor: const Color(0xFFDC2626),
+                      iconColor: const Color(0xFF64748B),
                       label: 'DEMAND INCREASE',
-                      value: '+22.4% Spike',
-                      valueColor: const Color(0xFFDC2626),
-                      subtitle: 'Delhi Eid holiday rush',
+                      value: 'Unavailable',
+                      valueColor: const Color(0xFF64748B),
+                      subtitle: 'Demand spike unmeasured',
                     ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: _buildRationaleItem(
                       icon: Icons.schedule_outlined,
-                      iconColor: const Color(0xFFDC2626),
+                      iconColor: const Color(0xFF64748B),
                       label: 'CURRENT COVERAGE',
-                      value: '11.4 Days Left',
-                      valueColor: const Color(0xFFDC2626),
-                      subtitle: 'Low stock safety alert',
+                      value: 'Unavailable',
+                      valueColor: const Color(0xFF64748B),
+                      subtitle: 'Runout uncalculated',
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -699,20 +714,20 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                       icon: Icons.people_outline_rounded,
                       iconColor: const Color(0xFF64748B),
                       label: 'LEAD TIMES',
-                      value: '14 Business Days',
-                      valueColor: const Color(0xFF181513),
-                      subtitle: 'Supplier processing queue',
+                      value: 'Unavailable',
+                      valueColor: const Color(0xFF64748B),
+                      subtitle: 'Supplier lead time unverified',
                     ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: _buildRationaleItem(
                       icon: Icons.shield_outlined,
-                      iconColor: const Color(0xFF16A34A),
+                      iconColor: const Color(0xFF64748B),
                       label: 'SAFETY TARGET',
-                      value: '28 Days Desired',
-                      valueColor: const Color(0xFF16A34A),
-                      subtitle: 'Secured warehouse cover',
+                      value: 'Unavailable',
+                      valueColor: const Color(0xFF64748B),
+                      subtitle: 'Safety target unconfigured',
                     ),
                   ),
                 ],
@@ -780,8 +795,11 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             Text(
               'Affected Products & Quantities',
@@ -848,8 +866,12 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
               ),
             ],
           ),
-          child: Column(
-            children: [
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: 820,
+              child: Column(
+                children: [
               // Table Header
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -1210,8 +1232,10 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
             ],
           ),
         ),
-      ],
-    );
+      ),
+    ),
+  ],
+);
   }
 
   // 6. Bottom AI Recommendation Banner
@@ -1253,7 +1277,7 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'This replenishment will cover 37 days of demand and prevent an estimated ₹84,000 in potential lost sales. Recommended to approve and prepare PO.',
+                  'Replenishment proposal is awaiting human review. Verify recommended quantities and create official purchase orders directly via the Purchasing module.',
                   style: GoogleFonts.inter(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w400,
@@ -1362,7 +1386,7 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Vrindavan Express Air  •  Delhi Zone A',
+            _products.isNotEmpty ? 'Location: ${_products.first.location}' : 'Location Overview',
             style: GoogleFonts.inter(
               fontSize: 12.5,
               fontWeight: FontWeight.w500,
@@ -1371,7 +1395,7 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
           ),
           const SizedBox(height: 10),
           Text(
-            'Replenish high-demand SKUs to prevent stockouts and maintain optimal availability during the upcoming holiday period.',
+            'Review proposed replenishment quantities before initiating purchase orders in the Purchasing module.',
             style: GoogleFonts.inter(
               fontSize: 12.5,
               fontWeight: FontWeight.w400,
@@ -1386,37 +1410,46 @@ class _ProposalDetailViewState extends State<ProposalDetailView> {
           // Metadata Key-Values
           _buildSummaryMetadataRow(
             label: 'System Confidence',
-            value: '94.2% Accurate',
-            valueColor: const Color(0xFF16A34A),
+            value: 'Unavailable',
+            valueColor: const Color(0xFF64748B),
           ),
           const SizedBox(height: 10),
           _buildSummaryMetadataRow(
             label: 'Supplier Deadlines',
-            value: 'Within 48 hours',
-            valueColor: const Color(0xFFDC2626),
+            value: 'Unavailable',
+            valueColor: const Color(0xFF64748B),
           ),
           const SizedBox(height: 10),
           _buildSummaryMetadataRow(
             label: 'Average Lead Time',
-            value: '12 Business Days',
-            valueColor: const Color(0xFF181513),
+            value: 'Unavailable',
+            valueColor: const Color(0xFF64748B),
           ),
           const SizedBox(height: 10),
           _buildSummaryMetadataRow(
             label: 'Created',
-            value: 'Sep 15, 2026, 10:24 AM',
-            valueColor: const Color(0xFF181513),
+            value: 'Unavailable',
+            valueColor: const Color(0xFF64748B),
           ),
           const SizedBox(height: 10),
           _buildSummaryMetadataRow(
             label: 'Created by',
-            value: 'ThreadStock AI',
-            valueColor: const Color(0xFF181513),
+            value: 'Unavailable',
+            valueColor: const Color(0xFF64748B),
           ),
 
           const SizedBox(height: 18),
           const Divider(color: Color(0xFFF1F5F9), height: 1),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
+          Text(
+            'Human Authorization Notice: Automated PO creation is not supported. Create official purchase orders directly via the Purchasing module.',
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              color: const Color(0xFF64748B),
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 12),
 
           // Approve & Prepare PO Button (Solid Black with plane icon)
           InkWell(

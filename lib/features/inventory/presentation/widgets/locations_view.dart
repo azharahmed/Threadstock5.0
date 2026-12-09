@@ -1,8 +1,9 @@
-// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/business/current_business_service.dart';
+import '../../../../core/widgets/threadstock_hover_row.dart';
 import '../../data/location_repository.dart';
 
 class LocationItem {
@@ -22,6 +23,8 @@ class LocationItem {
     required this.activeTransfersColor,
     required this.imageAsset,
     this.isActive = true,
+    this.latitude,
+    this.longitude,
   });
 
   final String id;
@@ -39,6 +42,8 @@ class LocationItem {
   final Color activeTransfersColor;
   final String imageAsset;
   final bool isActive;
+  final double? latitude;
+  final double? longitude;
 }
 
 class LocationsView extends StatefulWidget {
@@ -48,12 +53,14 @@ class LocationsView extends StatefulWidget {
     this.onManageStock,
     this.onViewDetails,
     this.onGetAiInsights,
+    this.repository,
   });
 
   final VoidCallback? onAddLocation;
   final ValueChanged<LocationItem>? onManageStock;
   final ValueChanged<LocationItem>? onViewDetails;
   final VoidCallback? onGetAiInsights;
+  final LocationRepository? repository;
 
   @override
   State<LocationsView> createState() => _LocationsViewState();
@@ -61,6 +68,8 @@ class LocationsView extends StatefulWidget {
 
 class _LocationsViewState extends State<LocationsView> {
   final TextEditingController _searchController = TextEditingController();
+  late final LocationRepository _locationRepo;
+  String? _errorMessage;
   String _selectedType = 'All Types';
   String _selectedStatus = 'All Status';
   String _selectedZone = 'All Zones';
@@ -68,18 +77,24 @@ class _LocationsViewState extends State<LocationsView> {
   bool _isGridView = true;
   bool _isLoading = true;
   int _totalStockUnits = 0;
+  double _mapZoom = 1.0;
 
   List<LocationItem> _locations = const [];
 
   @override
   void initState() {
     super.initState();
+    _locationRepo = widget.repository ?? LocationRepository();
     _loadLocations();
   }
 
   Future<void> _loadLocations() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
-      final repo = LocationRepository();
+      final repo = _locationRepo;
       final locations = await repo.getLocations(onlyActive: false);
 
       // Query inventory_balances for per-location stock counts
@@ -130,6 +145,8 @@ class _LocationsViewState extends State<LocationsView> {
           activeTransfersColor: const Color(0xFF6B7280),
           imageAsset: '',
           isActive: loc.status == 'active',
+          latitude: loc.latitude,
+          longitude: loc.longitude,
         );
       }).toList();
 
@@ -138,12 +155,14 @@ class _LocationsViewState extends State<LocationsView> {
           _locations = items;
           _totalStockUnits = totalUnits;
           _isLoading = false;
+          _errorMessage = null;
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           _locations = const [];
+          _errorMessage = e.toString();
           _isLoading = false;
         });
       }
@@ -224,115 +243,312 @@ class _LocationsViewState extends State<LocationsView> {
   }
 
   void _showAddLocationModal() {
+    final nameController = TextEditingController();
+    final addressController = TextEditingController();
+    final typeController = TextEditingController(text: 'Warehouse');
+    String? modalError;
+    bool isSubmitting = false;
+
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFBF4EB),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(
-                Icons.add_business_rounded,
-                color: Color(0xFF92400E),
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              'Add Inventory Node / Store',
-              style: GoogleFonts.inter(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          title: Row(
             children: [
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Location / Branch Name',
-                  hintText: 'e.g. London Regent St Store',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFBF4EB),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.add_business_rounded,
+                  color: Color(0xFF92400E),
+                  size: 20,
                 ),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Street Address & Postal Code',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: 'Node Type (Warehouse, Retail Store, Pop-up)',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
+              const SizedBox(width: 12),
+              Text(
+                'Add Inventory Node / Store',
+                style: GoogleFonts.inter(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (modalError != null) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFFCA5A5)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: Color(0xFFDC2626),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            modalError!,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: const Color(0xFF991B1B),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                TextField(
+                  key: const ValueKey('add_location_name_field'),
+                  controller: nameController,
+                  decoration: InputDecoration(
+                    labelText: 'Location / Branch Name (Required)',
+                    hintText: 'e.g. London Regent St Store',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('add_location_address_field'),
+                  controller: addressController,
+                  decoration: InputDecoration(
+                    labelText: 'Street Address & Postal Code',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('add_location_type_field'),
+                  controller: typeController,
+                  decoration: InputDecoration(
+                    labelText: 'Node Type (Warehouse, Retail Store, Pop-up)',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
+              child: Text(
+                'Cancel',
+                style: GoogleFonts.inter(color: const Color(0xFF64748B)),
+              ),
+            ),
+            ElevatedButton(
+              key: const ValueKey('submit_add_location_btn'),
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final name = nameController.text.trim();
+                      if (name.isEmpty) {
+                        setModalState(() {
+                          modalError = 'Enter a location name.';
+                        });
+                        return;
+                      }
+
+                      setModalState(() {
+                        isSubmitting = true;
+                        modalError = null;
+                      });
+
+                      final messenger = ScaffoldMessenger.of(context);
+
+                      try {
+                        await _locationRepo.createLocation(
+                          name: name,
+                          streetAddress: addressController.text.trim(),
+                          locationType: typeController.text.trim().isEmpty
+                              ? 'warehouse'
+                              : typeController.text.trim(),
+                        );
+
+                        if (ctx.mounted) {
+                          Navigator.of(ctx).pop();
+                        }
+                        if (mounted) {
+                          await _loadLocations();
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'New inventory node registered across network.',
+                              ),
+                              backgroundColor: Color(0xFF181513),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setModalState(() {
+                          isSubmitting = false;
+                          modalError = e is StateError
+                              ? e.message
+                              : (e is ArgumentError
+                                    ? e.message.toString()
+                                    : 'A location with this name already exists.');
+                        });
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF181513),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text('Add Location'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmToggleLocationStatus(LocationItem loc) async {
+    final willDeactivate = loc.isActive;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Row(
+          children: [
+            Icon(
+              willDeactivate
+                  ? Icons.warning_amber_rounded
+                  : Icons.check_circle_outline_rounded,
+              color: willDeactivate
+                  ? const Color(0xFFD97706)
+                  : const Color(0xFF16A34A),
+              size: 22,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              willDeactivate
+                  ? 'Deactivate Location'
+                  : 'Reactivate Location',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
+                color: const Color(0xFF111827),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          willDeactivate
+              ? 'Deactivate ${loc.name}? Historical balances (${loc.totalStock}) and immutable ledger records remain preserved in the database. Deactivation removes this location from active POS and stock selection.'
+              : 'Reactivate ${loc.name}? This location will become available again for active inventory management, POS checkout, and transfer allocations.',
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            color: const Color(0xFF4B5563),
+            height: 1.4,
+          ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
               'Cancel',
-              style: GoogleFonts.inter(color: const Color(0xFF64748B)),
+              style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
             ),
           ),
           ElevatedButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'New inventory node registered across network.',
-                  ),
-                  backgroundColor: Color(0xFF181513),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
+            onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF181513),
+              backgroundColor: willDeactivate
+                  ? const Color(0xFFDC2626)
+                  : const Color(0xFF16A34A),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
             ),
-            child: const Text('Add Location'),
+            child: Text(willDeactivate ? 'Deactivate' : 'Reactivate'),
           ),
         ],
       ),
     );
+
+    if (confirmed == true && mounted) {
+      try {
+        await _locationRepo.updateLocationStatus(
+          locationId: loc.id,
+          status: willDeactivate ? 'inactive' : 'active',
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                willDeactivate
+                    ? 'Location deactivated successfully.'
+                    : 'Location reactivated successfully.',
+              ),
+              backgroundColor: const Color(0xFF16A34A),
+            ),
+          );
+          await _loadLocations();
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Failed to update location: $e'),
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+          );
+        }
+      }
+    }
   }
 
   void _showAiLocationInsightsModal() {
@@ -464,6 +680,56 @@ class _LocationsViewState extends State<LocationsView> {
           child: CircularProgressIndicator(
             strokeWidth: 2,
             color: Color(0xFF8C5E33),
+          ),
+        ),
+      );
+    }
+    if (_errorMessage != null && _locations.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                size: 40,
+                color: Color(0xFFDC2626),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Failed to load locations',
+                style: GoogleFonts.inter(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF111827),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF6B7280),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                key: const ValueKey('locations_error_retry_btn'),
+                onPressed: _loadLocations,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Retry'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF181513),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -801,7 +1067,7 @@ class _LocationsViewState extends State<LocationsView> {
 
         // View Map button
         OutlinedButton.icon(
-          onPressed: () {},
+          onPressed: _showLocationsMapDialog,
           icon: const Icon(Icons.map_outlined, size: 16),
           label: const Text('View Map'),
           style: OutlinedButton.styleFrom(
@@ -891,6 +1157,231 @@ class _LocationsViewState extends State<LocationsView> {
           ),
         ),
       ],
+    );
+  }
+
+  void _showLocationsMapDialog() {
+    if (_locations.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No active locations available to view on the map.'),
+          backgroundColor: Color(0xFF181513),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFBF4EB),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.map_outlined,
+                color: Color(0xFFB45309),
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              'Location Map Directory',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Explore geocoded physical coordinates and verified storefront addresses across your warehouse nodes.',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF6B7280),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _locations.length,
+                  separatorBuilder: (_, index) =>
+                      const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  itemBuilder: (context, i) {
+                    final loc = _locations[i];
+                    final hasCoords =
+                        loc.latitude != null && loc.longitude != null;
+                    final hasAddress =
+                        loc.address.trim().isNotEmpty ||
+                        loc.city.trim().isNotEmpty;
+
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: loc.typeBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              Icons.storefront_outlined,
+                              size: 18,
+                              color: loc.typeColor,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      loc.name,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: const Color(0xFF111827),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: loc.statusBg,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        loc.status,
+                                        style: GoogleFonts.inter(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: loc.statusColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  hasAddress
+                                      ? '${loc.address}, ${loc.city}'
+                                      : 'No physical street address recorded',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    color: hasAddress
+                                        ? const Color(0xFF4B5563)
+                                        : const Color(0xFF9CA3AF),
+                                  ),
+                                ),
+                                if (hasCoords) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'GPS: ${loc.latitude!.toStringAsFixed(4)}, ${loc.longitude!.toStringAsFixed(4)}',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11,
+                                      color: const Color(0xFF059669),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          if (hasCoords || hasAddress)
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                final url = hasCoords
+                                    ? 'https://www.google.com/maps/search/?api=1&query=${loc.latitude},${loc.longitude}'
+                                    : 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent('${loc.name}, ${loc.address} ${loc.city}')}';
+                                launchUrl(
+                                  Uri.parse(url),
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 13,
+                              ),
+                              label: const Text('Map'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFFB45309),
+                                side: const BorderSide(
+                                  color: Color(0xFFD97706),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                textStyle: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            )
+                          else
+                            const Tooltip(
+                              message:
+                                  'Add a valid address to view this location on the map.',
+                              child: OutlinedButton(
+                                onPressed: null,
+                                style: ButtonStyle(
+                                  padding: WidgetStatePropertyAll(
+                                    EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                  ),
+                                ),
+                                child: Text(
+                                  'No Address',
+                                  style: TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF181513),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1206,7 +1697,9 @@ class _LocationsViewState extends State<LocationsView> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () => widget.onManageStock?.call(loc),
+                        onPressed: loc.isActive
+                            ? () => widget.onManageStock?.call(loc)
+                            : () => _confirmToggleLocationStatus(loc),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: loc.isActive
                               ? const Color(0xFF181513)
@@ -1284,9 +1777,12 @@ class _LocationsViewState extends State<LocationsView> {
                 child: SizedBox(
                   height: 220,
                   width: double.infinity,
-                  child: CustomPaint(
-                    painter: _NetworkTopologyMapPainter(
-                      locationNames: _locations.map((l) => l.name).toList(),
+                  child: Transform.scale(
+                    scale: _mapZoom,
+                    child: CustomPaint(
+                      painter: _NetworkTopologyMapPainter(
+                        locationNames: _locations.map((l) => l.name).toList(),
+                      ),
                     ),
                   ),
                 ),
@@ -1303,7 +1799,11 @@ class _LocationsViewState extends State<LocationsView> {
                   child: Column(
                     children: [
                       InkWell(
-                        onTap: () {},
+                        onTap: () {
+                          setState(() {
+                            _mapZoom = (_mapZoom + 0.2).clamp(0.8, 2.0);
+                          });
+                        },
                         child: const Padding(
                           padding: EdgeInsets.symmetric(
                             horizontal: 6,
@@ -1322,7 +1822,11 @@ class _LocationsViewState extends State<LocationsView> {
                         color: const Color(0xFFE2E8F0),
                       ),
                       InkWell(
-                        onTap: () {},
+                        onTap: () {
+                          setState(() {
+                            _mapZoom = (_mapZoom - 0.2).clamp(0.8, 2.0);
+                          });
+                        },
                         child: const Padding(
                           padding: EdgeInsets.symmetric(
                             horizontal: 6,
@@ -1518,143 +2022,169 @@ class _LocationsViewState extends State<LocationsView> {
                 ),
               ),
             ),
-          for (final loc in _locations) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 30,
-                    child: Text(
-                      loc.name,
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF111827),
+          for (final loc in _filteredLocations) ...[
+            ThreadStockHoverRow(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 30,
+                      child: Text(
+                        loc.name,
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF111827),
+                        ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    flex: 18,
-                    child: loc.type == 'Pop-up'
-                        ? Align(
-                            alignment: Alignment.centerLeft,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
+                    Expanded(
+                      flex: 18,
+                      child: loc.type == 'Pop-up'
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: loc.typeBg,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  loc.type,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: loc.typeColor,
+                                  ),
+                                ),
                               ),
-                              decoration: BoxDecoration(
-                                color: loc.typeBg,
-                                borderRadius: BorderRadius.circular(4),
+                            )
+                          : Text(
+                              loc.type,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                color: const Color(0xFF4B5563),
                               ),
+                            ),
+                    ),
+                    Expanded(
+                      flex: 16,
+                      child: Text(
+                        loc.city,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: const Color(0xFF4B5563),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 16,
+                      child: Text(
+                        loc.totalStock,
+                        style: GoogleFonts.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF111827),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 20,
+                      child: Text(
+                        loc.activeTransfers,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: loc.activeTransfersColor,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 14,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: loc.statusBg,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            loc.status,
+                            style: GoogleFonts.inter(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: loc.statusColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 24,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: PopupMenuButton<String>(
+                          key: ValueKey('location_menu_${loc.id}'),
+                          icon: const Icon(
+                            Icons.more_horiz_rounded,
+                            size: 16,
+                            color: Color(0xFF6B7280),
+                          ),
+                          onSelected: (val) {
+                            if (val == 'manage') {
+                              widget.onManageStock?.call(loc);
+                            } else if (val == 'view') {
+                              widget.onViewDetails?.call(loc);
+                            } else if (val == 'toggle_status') {
+                              _confirmToggleLocationStatus(loc);
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'manage',
                               child: Text(
-                                loc.type,
+                                'Manage Stock',
+                                style: GoogleFonts.inter(fontSize: 12.5),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'view',
+                              child: Text(
+                                'View Details',
+                                style: GoogleFonts.inter(fontSize: 12.5),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'toggle_status',
+                              child: Text(
+                                loc.isActive
+                                    ? 'Deactivate Location'
+                                    : 'Activate Location',
                                 style: GoogleFonts.inter(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: loc.typeColor,
+                                  fontSize: 12.5,
+                                  color: loc.isActive
+                                      ? const Color(0xFFDC2626)
+                                      : const Color(0xFF15803D),
                                 ),
                               ),
                             ),
-                          )
-                        : Text(
-                            loc.type,
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              color: const Color(0xFF4B5563),
-                            ),
-                          ),
-                  ),
-                  Expanded(
-                    flex: 16,
-                    child: Text(
-                      loc.city,
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: const Color(0xFF4B5563),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 16,
-                    child: Text(
-                      loc.totalStock,
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF111827),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 20,
-                    child: Text(
-                      loc.activeTransfers,
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: loc.activeTransfersColor,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 14,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: loc.statusBg,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          loc.status,
-                          style: GoogleFonts.inter(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: loc.statusColor,
-                          ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
-                  SizedBox(
-                    width: 24,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: PopupMenuButton<String>(
-                        icon: const Icon(
-                          Icons.more_horiz_rounded,
-                          size: 16,
-                          color: Color(0xFF6B7280),
-                        ),
-                        onSelected: (val) {
-                          if (val == 'manage') widget.onManageStock?.call(loc);
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'manage',
-                            child: Text(
-                              'Manage Stock',
-                              style: GoogleFonts.inter(fontSize: 12.5),
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: 'view',
-                            child: Text(
-                              'View Details',
-                              style: GoogleFonts.inter(fontSize: 12.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -1669,7 +2199,7 @@ class _LocationsViewState extends State<LocationsView> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB).withOpacity(0.55),
+        color: const Color(0xFFFFFBEB).withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFFDE68A)),
       ),

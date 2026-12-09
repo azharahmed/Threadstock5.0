@@ -68,7 +68,12 @@ class _LocationDetailsViewState extends State<LocationDetailsView> {
   int _selectedTab =
       0; // 0: Inventory Matrix, 1: Transfers, 2: Staffing Access, 3: Terminal Settings
   String _selectedCategoryFilter = 'All Items';
+  String _selectedStockStatusFilter = 'All Status';
   final TextEditingController _searchController = TextEditingController();
+
+  int get _activeFiltersCount =>
+      (_selectedCategoryFilter != 'All Items' ? 1 : 0) +
+      (_selectedStockStatusFilter != 'All Status' ? 1 : 0);
 
   final List<LocationStockItem> _items = const [];
 
@@ -85,6 +90,10 @@ class _LocationDetailsViewState extends State<LocationDetailsView> {
           item.category != _selectedCategoryFilter) {
         return false;
       }
+      if (_selectedStockStatusFilter != 'All Status' &&
+          item.status != _selectedStockStatusFilter) {
+        return false;
+      }
       if (q.isNotEmpty) {
         final matches =
             item.name.toLowerCase().contains(q) ||
@@ -94,6 +103,170 @@ class _LocationDetailsViewState extends State<LocationDetailsView> {
       }
       return true;
     }).toList();
+  }
+
+  void _showFiltersModal() {
+    String tempCat = _selectedCategoryFilter;
+    String tempStatus = _selectedStockStatusFilter;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          title: Row(
+            children: [
+              const Icon(
+                Icons.tune_rounded,
+                color: Color(0xFFB45309),
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Inventory Filters',
+                style: GoogleFonts.inter(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Category',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF374151),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFD1D5DB)),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: tempCat,
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'All Items',
+                          child: Text('All Categories'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Shirts',
+                          child: Text('Shirts'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Jackets',
+                          child: Text('Jackets'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Dresses',
+                          child: Text('Dresses'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Trousers',
+                          child: Text('Trousers'),
+                        ),
+                      ],
+                      onChanged: (val) =>
+                          setDialogState(() => tempCat = val ?? 'All Items'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Stock Status',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF374151),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFD1D5DB)),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: tempStatus,
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'All Status',
+                          child: Text('All Stock Statuses'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'In Stock',
+                          child: Text('In Stock'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Low Stock',
+                          child: Text('Low Stock'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Out of Stock',
+                          child: Text('Out of Stock'),
+                        ),
+                      ],
+                      onChanged: (val) => setDialogState(
+                        () => tempStatus = val ?? 'All Status',
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  _selectedCategoryFilter = 'All Items';
+                  _selectedStockStatusFilter = 'All Status';
+                });
+                Navigator.pop(ctx);
+              },
+              child: Text(
+                'Clear All',
+                style: GoogleFonts.inter(color: const Color(0xFFDC2626)),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                setState(() {
+                  _selectedCategoryFilter = tempCat;
+                  _selectedStockStatusFilter = tempStatus;
+                });
+                Navigator.pop(ctx);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF181513),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Apply Filters'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showEditLocationModal() {
@@ -630,12 +803,22 @@ class _LocationDetailsViewState extends State<LocationDetailsView> {
 
         // Filters Action Button
         OutlinedButton.icon(
-          onPressed: () {},
+          onPressed: _showFiltersModal,
           icon: const Icon(Icons.tune_rounded, size: 15),
-          label: const Text('Filters'),
+          label: Text(
+            _activeFiltersCount > 0
+                ? 'Filters ($_activeFiltersCount)'
+                : 'Filters',
+          ),
           style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFF374151),
-            side: const BorderSide(color: Color(0xFFD1D5DB)),
+            foregroundColor: _activeFiltersCount > 0
+                ? const Color(0xFFB45309)
+                : const Color(0xFF374151),
+            side: BorderSide(
+              color: _activeFiltersCount > 0
+                  ? const Color(0xFFD97706)
+                  : const Color(0xFFD1D5DB),
+            ),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
             ),

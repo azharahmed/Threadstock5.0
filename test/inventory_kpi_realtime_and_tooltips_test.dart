@@ -132,145 +132,144 @@ void main() {
       },
     );
 
-    testWidgets(
-      '7. Table Header Tooltips render correctly with required copy',
-      (tester) async {
-        final productRepo = ProductRepository();
-        final inventoryRepo = InventoryRepository();
-        final locationRepo = LocationRepository();
-        final categoryRepo = CategoryRepository();
-        final supplierRepo = SupplierRepository();
+    testWidgets('7. Table Header Tooltips render correctly with required copy', (
+      tester,
+    ) async {
+      final productRepo = ProductRepository();
+      final inventoryRepo = InventoryRepository();
+      final locationRepo = LocationRepository();
+      final categoryRepo = CategoryRepository();
+      final supplierRepo = SupplierRepository();
 
-        await pumpInventoryView(
-          tester,
-          productRepo: productRepo,
-          inventoryRepo: inventoryRepo,
-          locationRepo: locationRepo,
-          categoryRepo: categoryRepo,
-          supplierRepo: supplierRepo,
-        );
+      await pumpInventoryView(
+        tester,
+        productRepo: productRepo,
+        inventoryRepo: inventoryRepo,
+        locationRepo: locationRepo,
+        categoryRepo: categoryRepo,
+        supplierRepo: supplierRepo,
+      );
 
-        // Verify tooltips for all 7 required table headers:
-        final variantsTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Variants'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          variantsTooltip.message,
-          equals('Number of product variants such as size, color, or material.'),
-        );
+      // Verify tooltips for all 7 required table headers:
+      final variantsTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(of: find.text('Variants'), matching: find.byType(Tooltip))
+            .first,
+      );
+      expect(
+        variantsTooltip.message,
+        equals('Number of product variants such as size, color, or material.'),
+      );
 
-        final availableTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Available'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          availableTooltip.message,
-          equals('Sellable units currently available at the selected location(s).'),
-        );
+      final availableTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(
+              of: find.text('Available'),
+              matching: find.byType(Tooltip),
+            )
+            .first,
+      );
+      expect(
+        availableTooltip.message,
+        equals(
+          'Sellable units currently available at the selected location(s).',
+        ),
+      );
 
-        final committedTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Committed'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          committedTooltip.message,
-          equals('Units reserved or allocated and not currently available for sale.'),
-        );
+      // Committed column is removed from the inventory table UI
+      expect(find.text('Committed'), findsNothing);
 
-        final incomingTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Incoming'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          incomingTooltip.message,
-          equals('Units expected from open purchase orders or inbound transfers.'),
-        );
+      final incomingTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(of: find.text('Incoming'), matching: find.byType(Tooltip))
+            .first,
+      );
+      expect(
+        incomingTooltip.message,
+        equals(
+          'Units expected from open purchase orders or inbound transfers.',
+        ),
+      );
 
-        final sales30dTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Sales 30D'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          sales30dTooltip.message,
-          equals('Units sold during the last 30 days.'),
-        );
+      final sales30dTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(
+              of: find.text('Sales 30D'),
+              matching: find.byType(Tooltip),
+            )
+            .first,
+      );
+      expect(
+        sales30dTooltip.message,
+        equals('Units sold during the last 30 days.'),
+      );
 
-        final sellThroughTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Sell-through %'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          sellThroughTooltip.message,
-          equals('Percentage of available inventory sold during the measured period.'),
-        );
+      final sellThroughTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(
+              of: find.text('Sell-through %'),
+              matching: find.byType(Tooltip),
+            )
+            .first,
+      );
+      expect(
+        sellThroughTooltip.message,
+        equals(
+          'Percentage of available inventory sold during the measured period.',
+        ),
+      );
 
-        final statusTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Status'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          statusTooltip.message,
-          equals('Inventory status based on stock tracking, available quantity, and low-stock threshold.'),
-        );
-      },
-    );
+      final statusTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(of: find.text('Status'), matching: find.byType(Tooltip))
+            .first,
+      );
+      expect(
+        statusTooltip.message,
+        equals(
+          'Inventory status based on stock tracking, available quantity, and low-stock threshold.',
+        ),
+      );
+    });
 
-    testWidgets(
-      '8. KPI Card Tooltips explain style counts',
-      (tester) async {
-        final productRepo = ProductRepository();
-        final inventoryRepo = InventoryRepository();
-        final locationRepo = LocationRepository();
-        final categoryRepo = CategoryRepository();
-        final supplierRepo = SupplierRepository();
+    testWidgets('8. KPI Card Tooltips explain style counts', (tester) async {
+      final productRepo = ProductRepository();
+      final inventoryRepo = InventoryRepository();
+      final locationRepo = LocationRepository();
+      final categoryRepo = CategoryRepository();
+      final supplierRepo = SupplierRepository();
 
-        await pumpInventoryView(
-          tester,
-          productRepo: productRepo,
-          inventoryRepo: inventoryRepo,
-          locationRepo: locationRepo,
-          categoryRepo: categoryRepo,
-          supplierRepo: supplierRepo,
-        );
+      await pumpInventoryView(
+        tester,
+        productRepo: productRepo,
+        inventoryRepo: inventoryRepo,
+        locationRepo: locationRepo,
+        categoryRepo: categoryRepo,
+        supplierRepo: supplierRepo,
+      );
 
-        final inStockTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('In Stock'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          inStockTooltip.message,
-          contains('Number of stock-tracked styles with one or more sellable units.'),
-        );
+      final inStockTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(of: find.text('In Stock'), matching: find.byType(Tooltip))
+            .first,
+      );
+      expect(
+        inStockTooltip.message,
+        contains(
+          'Number of stock-tracked styles with one or more sellable units.',
+        ),
+      );
 
-        final totalTooltip = tester.widget<Tooltip>(
-          find.ancestor(
-            of: find.text('Total Styles'),
-            matching: find.byType(Tooltip),
-          ).first,
-        );
-        expect(
-          totalTooltip.message,
-          contains('Total Styles'),
-        );
-      },
-    );
+      final totalTooltip = tester.widget<Tooltip>(
+        find
+            .ancestor(
+              of: find.text('Total Styles'),
+              matching: find.byType(Tooltip),
+            )
+            .first,
+      );
+      expect(totalTooltip.message, contains('Total Styles'));
+    });
 
     testWidgets(
       '4. Real-time refresh via InventoryChangeNotifier updates view without delay',

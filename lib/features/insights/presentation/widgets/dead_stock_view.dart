@@ -1,19 +1,25 @@
-// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
+import '../../../../core/business/current_business_service.dart';
 import '../../../../core/responsive/responsive_values.dart';
+import '../../data/insights_repository.dart';
+import '../../domain/models/insights_models.dart';
+import 'insights_state_widgets.dart';
 
 class DeadStockView extends StatefulWidget {
   final VoidCallback? onReviewGuidelines;
   final VoidCallback? onBulkActions;
   final VoidCallback? onExecuteOptimization;
+  final DeadStockAnalysisModel? initialData;
 
   const DeadStockView({
     super.key,
     this.onReviewGuidelines,
     this.onBulkActions,
     this.onExecuteOptimization,
+    this.initialData,
   });
 
   @override
@@ -21,25 +27,165 @@ class DeadStockView extends StatefulWidget {
 }
 
 class _DeadStockViewState extends State<DeadStockView> {
-  String _selectedPeriod = 'Past 90 Days (Stagnant)';
+  int _selectedThresholdDays = 90;
   String _selectedCategory = 'All Categories';
 
-  final List<String> _periods = const [
-    'Past 90 Days (Stagnant)',
-    'Past 60 Days (Aging)',
-    'Past 120 Days (Critical)',
-    'Past 180+ Days (Severe)',
-  ];
+  bool _isLoading = true;
+  String? _errorMessage;
+  InsightsErrorKind? _errorKind;
+  DeadStockAnalysisModel? _data;
 
-  final List<String> _categories = const [
-    'All Categories',
-    'Shirts',
-    'Knitwear',
-    'Dresses',
-    'Outerwear',
-    'Blazers',
-    'Trousers',
-  ];
+  int _requestGeneration = 0;
+  String? _inFlightRequestKey;
+  String? _lastObservedBusinessId;
+  String? _lastObservedLocationId;
+
+  final Map<int, String> _thresholdOptions = const {
+    60: 'Past 60 Days (Aging Stock)',
+    90: 'Past 90 Days (Stagnant Stock)',
+    120: 'Past 120 Days (Critical Inactive)',
+    180: 'Past 180+ Days (Severe Dead Stock)',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    CurrentBusinessService.instance.addListener(_onScopeChanged);
+    _lastObservedBusinessId = CurrentBusinessService.instance.currentBusinessId;
+    _lastObservedLocationId = CurrentBusinessService.instance.currentLocationId;
+
+    if (widget.initialData != null) {
+      _data = widget.initialData;
+      _isLoading = false;
+    } else {
+      _loadData();
+    }
+  }
+
+  @override
+  void dispose() {
+    CurrentBusinessService.instance.removeListener(_onScopeChanged);
+    super.dispose();
+  }
+
+  void _onScopeChanged() {
+    final currentBiz = CurrentBusinessService.instance.currentBusinessId;
+    final currentLoc = CurrentBusinessService.instance.currentLocationId;
+    if (currentBiz != _lastObservedBusinessId || currentLoc != _lastObservedLocationId) {
+      _lastObservedBusinessId = currentBiz;
+      _lastObservedLocationId = currentLoc;
+      // Invalidate pending work and clear request key on every scope transition
+      _requestGeneration++;
+      _inFlightRequestKey = null;
+
+      // Immediately clear prior-scope data
+      setState(() {
+        _data = null;
+        if (currentBiz == null || currentBiz.isEmpty) {
+          _isLoading = false;
+          _errorMessage = null;
+          _errorKind = InsightsErrorKind.missingBusiness;
+        } else {
+          _isLoading = true;
+          _errorMessage = null;
+          _errorKind = null;
+        }
+      });
+
+      if (currentBiz != null && currentBiz.isNotEmpty) {
+        _loadData();
+      }
+    }
+  }
+
+  Future<void> _loadData() async {
+    final businessId = CurrentBusinessService.instance.currentBusinessId;
+    final locationId = CurrentBusinessService.instance.currentLocationId;
+    final threshold = _selectedThresholdDays;
+    final category = _selectedCategory;
+
+    if (businessId == null || businessId.isEmpty) {
+      _requestGeneration++;
+      _inFlightRequestKey = null;
+      setState(() {
+        _data = null;
+        _isLoading = false;
+        _errorMessage = null;
+        _errorKind = InsightsErrorKind.missingBusiness;
+      });
+      return;
+    }
+
+    final requestKey = '$businessId::$locationId::$threshold::$category';
+    if (_inFlightRequestKey == requestKey) {
+      // Suppress identical pending request only
+      return;
+    }
+
+    final int currentGen = ++_requestGeneration;
+    final String capturedBiz = businessId;
+    final String? capturedLoc = locationId;
+    _inFlightRequestKey = requestKey;
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _errorKind = null;
+    });
+
+    try {
+      final result = await InsightsRepository.instance.getDeadStockAnalysis(
+        businessId: businessId,
+        locationId: locationId,
+        thresholdDays: threshold,
+        categoryFilter: category,
+      );
+
+      if (!mounted ||
+          currentGen != _requestGeneration ||
+          CurrentBusinessService.instance.currentBusinessId != capturedBiz ||
+          CurrentBusinessService.instance.currentLocationId != capturedLoc) {
+        // Discard stale or superseded response
+        return;
+      }
+
+      setState(() {
+        _data = result;
+        _isLoading = false;
+        _errorMessage = null;
+        _errorKind = null;
+      });
+    } catch (e) {
+      if (!mounted ||
+          currentGen != _requestGeneration ||
+          CurrentBusinessService.instance.currentBusinessId != capturedBiz ||
+          CurrentBusinessService.instance.currentLocationId != capturedLoc) {
+        // Discard stale error so an older request does not overwrite newer state
+        return;
+      }
+
+      final errorKind = classifyInsightsError(e);
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.toString();
+        _errorKind = errorKind;
+      });
+    } finally {
+      if (_inFlightRequestKey == requestKey && currentGen == _requestGeneration) {
+        _inFlightRequestKey = null;
+      }
+      if (mounted &&
+          currentGen == _requestGeneration &&
+          CurrentBusinessService.instance.currentBusinessId == capturedBiz &&
+          CurrentBusinessService.instance.currentLocationId == capturedLoc) {
+        if (_isLoading) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
+      }
+    }
+  }
 
   void _showGuidelinesDialog() {
     showDialog(
@@ -56,7 +202,7 @@ class _DeadStockViewState extends State<DeadStockView> {
             ),
             const SizedBox(width: 10),
             Text(
-              'Dead Stock Management Guidelines',
+              'Dead Stock Policy Guidelines',
               style: GoogleFonts.inter(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -72,7 +218,7 @@ class _DeadStockViewState extends State<DeadStockView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Standard Operating Thresholds for Stagnant Inventory:',
+                'Retail Standard Operating Thresholds for Inactive Inventory:',
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -81,16 +227,16 @@ class _DeadStockViewState extends State<DeadStockView> {
               ),
               const SizedBox(height: 12),
               _buildGuidelineItem(
-                '1. 60–90 Days Static',
-                'Flag as at-risk. Explore regional inter-store replenishment before any price cut.',
+                '1. 60–90 Days Inactive (Aging)',
+                'Flag for visual merchandising relocation or inter-store balance before markdown.',
               ),
               _buildGuidelineItem(
-                '2. 90–120 Days Static',
-                'Trigger tiered markdown (10% to 15%) or bundling promotion in low-velocity nodes.',
+                '2. 90–120 Days Inactive (Stagnant)',
+                'Trigger tiered promotional discount (10%–20%) or bundle with high-velocity styles.',
               ),
               _buildGuidelineItem(
-                '3. 120+ Days Static',
-                'Liquidate via factory outlet channels, flash digital sales, or supplier buyback clauses.',
+                '3. 120+ Days Inactive (Dead Stock)',
+                'Clearance markdown, outlet channel transfer, or supplier return/liquidation.',
               ),
             ],
           ),
@@ -99,7 +245,7 @@ class _DeadStockViewState extends State<DeadStockView> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: Text(
-              'Understood',
+              'Close',
               style: GoogleFonts.inter(
                 fontWeight: FontWeight.w600,
                 color: const Color(0xFF8C5E33),
@@ -139,7 +285,7 @@ class _DeadStockViewState extends State<DeadStockView> {
     );
   }
 
-  void _showBulkActionsDialog() {
+  void _showMarkdownActionDialog(DeadStockProductItem item) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -147,71 +293,63 @@ class _DeadStockViewState extends State<DeadStockView> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Row(
           children: [
-            const Icon(
-              Icons.inventory_2_outlined,
-              size: 20,
-              color: Color(0xFF181512),
-            ),
-            const SizedBox(width: 10),
+            const Icon(Icons.percent_rounded, size: 20, color: Color(0xFF8C5E33)),
+            const SizedBox(width: 8),
             Text(
-              'Bulk Stagnant Stock Actions',
-              style: GoogleFonts.inter(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF181512),
-              ),
+              'Markdown Recommendation',
+              style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700),
             ),
           ],
         ),
         content: SizedBox(
-          width: 480,
+          width: 440,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Apply batch actions across all 4 stagnant product categories (2,450 total units):',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  color: const Color(0xFF6B6358),
+                item.name,
+                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              Text(
+                'SKU: ${item.sku} · Category: ${item.category}',
+                style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF6B6358)),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFBF8F5),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFEADBCA)),
+                ),
+                child: Column(
+                  children: [
+                    _buildDialogRow(
+                      'Days Inactive',
+                      item.hasKnownAge ? '${item.ageDays} days' : 'Age unrecorded',
+                    ),
+                    const SizedBox(height: 6),
+                    _buildDialogRow('Units on Hand', '${item.onHandQty} units'),
+                    const SizedBox(height: 6),
+                    _buildDialogRow(
+                      'Tied-up Valuation',
+                      item.hasKnownCost && item.valuationMinor != null
+                          ? _formatAmount(item.valuationMinor! / 100.0)
+                          : 'Unrecorded',
+                    ),
+                    const SizedBox(height: 6),
+                    _buildDialogRow(
+                      'Location',
+                      item.locationName,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
-              _buildBulkActionRow(
-                icon: Icons.percent_rounded,
-                title: 'Global 15% Clearance Markdown',
-                subtitle: 'Applies to Outerwear & Dresses over 90 days',
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Bulk 15% markdown scheduled across 124 styles.',
-                        style: GoogleFonts.inter(fontSize: 13),
-                      ),
-                      backgroundColor: const Color(0xFF181512),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              _buildBulkActionRow(
-                icon: Icons.sync_alt_rounded,
-                title: 'Consolidate to High-Demand Node',
-                subtitle:
-                    'Moves 180+ days shirts & knitwear to high-demand node',
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Inter-store dispatch batch created.',
-                        style: GoogleFonts.inter(fontSize: 13),
-                      ),
-                      backgroundColor: const Color(0xFF181512),
-                    ),
-                  );
-                },
+              const SizedBox(height: 12),
+              Text(
+                'Human Authorization: Modifying live prices requires formal price revision or promotion campaign setup.',
+                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF6B6358)),
               ),
             ],
           ),
@@ -220,7 +358,7 @@ class _DeadStockViewState extends State<DeadStockView> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: Text(
-              'Cancel',
+              'Close',
               style: GoogleFonts.inter(
                 fontWeight: FontWeight.w600,
                 color: const Color(0xFF6B6358),
@@ -232,66 +370,29 @@ class _DeadStockViewState extends State<DeadStockView> {
     );
   }
 
-  Widget _buildBulkActionRow({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFAF9F6),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFEADBCA)),
+  Widget _buildDialogRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF6B6358)),
         ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF3ECE1),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: 18, color: const Color(0xFF8C5E33)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF181512),
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      color: const Color(0xFF6B6358),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.arrow_forward_ios_rounded,
-              size: 14,
-              color: Color(0xFF9CA3AF),
-            ),
-          ],
+        Text(
+          value,
+          style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
         ),
-      ),
+      ],
     );
+  }
+
+  String _formatAmount(double amount) {
+    if (amount >= 100000) {
+      return '₹${(amount / 100000).toStringAsFixed(2)}L';
+    } else if (amount >= 1000) {
+      return '₹${(amount / 1000).toStringAsFixed(1)}K';
+    }
+    return '₹${amount.toStringAsFixed(2)}';
   }
 
   @override
@@ -308,16 +409,346 @@ class _DeadStockViewState extends State<DeadStockView> {
           _buildFilterBar(),
           const SizedBox(height: 16),
 
-          // 2. Dead Stock Distribution Plot Card
-          _buildDistributionPlotCard(),
+          if (_isLoading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 60),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (_errorKind == InsightsErrorKind.missingBusiness)
+            const InsightsMissingBusinessCard(featureName: 'Dead Stock Analysis')
+          else if (_errorKind == InsightsErrorKind.authRequired)
+            const InsightsAuthRequiredCard()
+          else if (_errorKind == InsightsErrorKind.permissionDenied)
+            const InsightsPermissionDeniedCard(featureName: 'Dead Stock Analysis')
+          else if (_errorMessage != null)
+            InsightsTransientErrorCard(
+              title: 'Unable to Load Dead Stock Analysis',
+              errorMessage: _errorMessage!,
+              onRetry: _loadData,
+            )
+          else if (_data != null)
+            _buildContent(_data!),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContent(DeadStockAnalysisModel data) {
+    if (data.isUnavailable) {
+      return _buildUnavailableDeadStockState();
+    }
+
+    final markdownCandidates = data.stagnantItems
+        .where((i) => i.ageDays >= 120)
+        .toList();
+    final reviewCandidates = data.stagnantItems
+        .where((i) => i.ageDays < 120)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (data.cachedAt != null) ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF7F5F0),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFEADBCA)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.history_rounded, size: 16, color: Color(0xFF8C5E33)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Offline Cache Snapshot · Cached ${DateFormat.yMMMd().add_jm().format(data.cachedAt!)} · Scope: ${data.cacheScope ?? 'Scoped'} · Coverage: Qualified',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF6B6358),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // KPI Summary Cards
+        _buildKpiSummary(data),
+        const SizedBox(height: 16),
+
+        if (data.stagnantItems.isEmpty)
+          _buildEmptyDeadStockState()
+        else ...[
+          // Category Breakdown
+          _buildCategoryDistributionCard(data),
           const SizedBox(height: 16),
 
-          // 3. Recommendation Columns (Markdown + Inter-Store Transfer)
-          _buildRecommendationsSection(),
+          // Recommendations split
+          _buildRecommendationsSection(markdownCandidates, reviewCandidates),
           const SizedBox(height: 16),
 
-          // 4. Bottom AI Optimization Action Callout
-          _buildAiOptimizationBanner(),
+          // Bottom Action Summary
+          _buildStockHealthBanner(data),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildKpiSummary(DeadStockAnalysisModel data) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 650) {
+          return Column(
+            children: [
+              _buildMetricCard(
+                title: 'STAGNANT VOLUME',
+                value: '${data.totalStagnantUnits} Units',
+                subtitle: 'Stock inactive ≥${data.thresholdDays} days',
+                icon: Icons.inventory_2_outlined,
+                color: const Color(0xFF8C5E33),
+              ),
+              const SizedBox(height: 12),
+              _buildMetricCard(
+                title: 'TIED-UP VALUATION',
+                value: data.hasUnrecordedCosts
+                    ? '${_formatAmount(data.totalStagnantValue)}*'
+                    : _formatAmount(data.totalStagnantValue),
+                subtitle: data.hasUnrecordedCosts
+                    ? 'Known basis (${data.itemsMissingCostCount} unrecorded)'
+                    : 'At standard cost valuation',
+                icon: Icons.account_balance_wallet_outlined,
+                color: const Color(0xFFD97706),
+              ),
+              const SizedBox(height: 12),
+              _buildMetricCard(
+                title: 'AT-RISK SKUS',
+                value: '${data.stagnantItems.length}',
+                subtitle: 'Unique styles with zero movement',
+                icon: Icons.warning_amber_rounded,
+                color: const Color(0xFFDC2626),
+              ),
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            Expanded(
+              child: _buildMetricCard(
+                title: 'STAGNANT VOLUME',
+                value: '${data.totalStagnantUnits} Units',
+                subtitle: 'Stock inactive ≥${data.thresholdDays} days',
+                icon: Icons.inventory_2_outlined,
+                color: const Color(0xFF8C5E33),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildMetricCard(
+                title: 'TIED-UP VALUATION',
+                value: data.hasUnrecordedCosts
+                    ? '${_formatAmount(data.totalStagnantValue)}*'
+                    : _formatAmount(data.totalStagnantValue),
+                subtitle: data.hasUnrecordedCosts
+                    ? 'Known basis (${data.itemsMissingCostCount} unrecorded)'
+                    : 'At standard cost valuation',
+                icon: Icons.account_balance_wallet_outlined,
+                color: const Color(0xFFD97706),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildMetricCard(
+                title: 'AT-RISK SKUS',
+                value: '${data.stagnantItems.length}',
+                subtitle: 'Unique styles with zero movement',
+                icon: Icons.warning_amber_rounded,
+                color: const Color(0xFFDC2626),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildMetricCard({
+    required String title,
+    required String value,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFEADBCA)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF8C827A),
+                  letterSpacing: 0.5,
+                ),
+              ),
+              Icon(icon, size: 16, color: color),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: GoogleFonts.inter(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF181512),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF6B6358)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyDeadStockState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEADBCA)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(
+              color: Color(0xFFECFDF5),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.check_circle_outline_rounded,
+              size: 44,
+              color: Color(0xFF059669),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'No Dead Stock Detected',
+            style: GoogleFonts.inter(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF181512),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'All active styles with stock on hand have recorded movement within the past $_selectedThresholdDays days.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: const Color(0xFF6B6358),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Inventory turn rates are healthy across the active catalog.',
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF059669),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUnavailableDeadStockState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEADBCA)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF3F4F6),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.cloud_off_rounded,
+              size: 44,
+              color: Color(0xFF6B7280),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Dead Stock Analysis Unavailable Offline',
+            style: GoogleFonts.inter(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFF181512),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Inventory ageing data is not cached for the selected scope. Connect to the network or synchronize inventory to evaluate dead stock.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              color: const Color(0xFF6B6358),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 20),
+          ElevatedButton.icon(
+            key: const Key('dead_stock_unavailable_retry_button'),
+            onPressed: _loadData,
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: Text(
+              'Retry',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF8C5E33),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -325,30 +756,41 @@ class _DeadStockViewState extends State<DeadStockView> {
 
   // 1. Filter & Action Bar
   Widget _buildFilterBar() {
-    return Row(
+    final availableCategories = ['All Categories'];
+    if (_data != null) {
+      availableCategories.addAll(_data!.categoryStagnantUnits.keys);
+    }
+
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        // Period Dropdown
-        PopupMenuButton<String>(
-          tooltip: 'Select Timeframe',
+        // Period / Threshold Dropdown
+        PopupMenuButton<int>(
+          tooltip: 'Select Inactivity Threshold',
           offset: const Offset(0, 40),
           color: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8),
             side: const BorderSide(color: Color(0xFFE5DACD)),
           ),
-          onSelected: (val) => setState(() => _selectedPeriod = val),
-          itemBuilder: (context) => _periods.map((period) {
-            return PopupMenuItem<String>(
-              value: period,
+          onSelected: (val) {
+            setState(() => _selectedThresholdDays = val);
+            _loadData();
+          },
+          itemBuilder: (context) => _thresholdOptions.entries.map((entry) {
+            return PopupMenuItem<int>(
+              value: entry.key,
               height: 36,
               child: Text(
-                period,
+                entry.value,
                 style: GoogleFonts.inter(
                   fontSize: 13,
-                  fontWeight: period == _selectedPeriod
+                  fontWeight: entry.key == _selectedThresholdDays
                       ? FontWeight.w600
                       : FontWeight.w400,
-                  color: period == _selectedPeriod
+                  color: entry.key == _selectedThresholdDays
                       ? const Color(0xFF8C5E33)
                       : const Color(0xFF181512),
                 ),
@@ -372,12 +814,16 @@ class _DeadStockViewState extends State<DeadStockView> {
                   color: Color(0xFF6B6358),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  _selectedPeriod,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF181512),
+                Flexible(
+                  child: Text(
+                    _thresholdOptions[_selectedThresholdDays] ?? 'Past $_selectedThresholdDays Days',
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF181512),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -390,7 +836,6 @@ class _DeadStockViewState extends State<DeadStockView> {
             ),
           ),
         ),
-        const SizedBox(width: 10),
 
         // Category Dropdown
         PopupMenuButton<String>(
@@ -401,8 +846,11 @@ class _DeadStockViewState extends State<DeadStockView> {
             borderRadius: BorderRadius.circular(8),
             side: const BorderSide(color: Color(0xFFE5DACD)),
           ),
-          onSelected: (val) => setState(() => _selectedCategory = val),
-          itemBuilder: (context) => _categories.map((cat) {
+          onSelected: (val) {
+            setState(() => _selectedCategory = val);
+            _loadData();
+          },
+          itemBuilder: (context) => availableCategories.toSet().map((cat) {
             return PopupMenuItem<String>(
               value: cat,
               height: 36,
@@ -432,17 +880,21 @@ class _DeadStockViewState extends State<DeadStockView> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Icon(
-                  Icons.shield_outlined,
+                  Icons.category_outlined,
                   size: 14,
                   color: Color(0xFF6B6358),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  _selectedCategory,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: const Color(0xFF181512),
+                Flexible(
+                  child: Text(
+                    _selectedCategory,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF181512),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -456,9 +908,7 @@ class _DeadStockViewState extends State<DeadStockView> {
           ),
         ),
 
-        const Spacer(),
-
-        // Review All Guidelines Button
+        // Guidelines Button
         InkWell(
           onTap: widget.onReviewGuidelines ?? _showGuidelinesDialog,
           borderRadius: BorderRadius.circular(8),
@@ -472,7 +922,7 @@ class _DeadStockViewState extends State<DeadStockView> {
               border: Border.all(color: const Color(0xFFE5DACD)),
             ),
             child: Text(
-              'Review All Guidelines',
+              'Operating Guidelines',
               style: GoogleFonts.inter(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -481,47 +931,13 @@ class _DeadStockViewState extends State<DeadStockView> {
             ),
           ),
         ),
-        const SizedBox(width: 10),
-
-        // Bulk Actions Button
-        InkWell(
-          onTap: widget.onBulkActions ?? _showBulkActionsDialog,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: const Color(0xFF181512),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.inventory_2_outlined,
-                  size: 16,
-                  color: Colors.white,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Bulk Actions',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
 
-  // 2. Dead Stock Distribution Plot Card
-  Widget _buildDistributionPlotCard() {
+  Widget _buildCategoryDistributionCard(DeadStockAnalysisModel data) {
+    final categories = data.categoryStagnantUnits.entries.toList();
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -532,732 +948,447 @@ class _DeadStockViewState extends State<DeadStockView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Dead Stock Distribution Plot',
-                    style: GoogleFonts.inter(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF181512),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Product categories by days in stock and stagnant volume',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
-                      color: const Color(0xFF6B6358),
-                    ),
-                  ),
-                ],
+              Text(
+                'Stagnant Inventory by Category',
+                style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF181512),
+                ),
               ),
               Text(
-                'Size indicates absolute unit volume stagnant',
+                '${data.totalStagnantUnits} total units stagnant',
                 style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w400,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                   color: const Color(0xFF6B6358),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 20),
-
-          // Chart Plot with Custom Painter and Bubble Labels
-          SizedBox(
-            height: 260,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Y-Axis Vertical Label
-                RotatedBox(
-                  quarterTurns: 3,
-                  child: Text(
-                    'Stagnant Volume (Units)',
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w400,
-                      color: const Color(0xFF6B6358),
+          const SizedBox(height: 16),
+          if (categories.isEmpty)
+            Text(
+              'No category distribution data available.',
+              style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF8C827A)),
+            )
+          else
+            ...categories.map((entry) {
+              final pct = data.totalStagnantUnits > 0
+                  ? (entry.value / data.totalStagnantUnits)
+                  : 0.0;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          entry.key,
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF181512),
+                          ),
+                        ),
+                        Text(
+                          '${entry.value} units (${(pct * 100).toStringAsFixed(0)}%)',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: const Color(0xFF6B6358),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: pct,
+                        backgroundColor: const Color(0xFFF3ECE1),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          Color(0xFF8C5E33),
+                        ),
+                        minHeight: 8,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-
-                // Y-Axis Scale Values
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '2,000',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: const Color(0xFF6B6358),
-                        ),
-                      ),
-                      Text(
-                        '1,500',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: const Color(0xFF6B6358),
-                        ),
-                      ),
-                      Text(
-                        '1,000',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: const Color(0xFF6B6358),
-                        ),
-                      ),
-                      Text(
-                        '500',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: const Color(0xFF6B6358),
-                        ),
-                      ),
-                      Text(
-                        '0',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: const Color(0xFF6B6358),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-
-                // Main Chart Grid + Bubbles
-                Expanded(
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            return Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                // Background Grid Lines
-                                CustomPaint(
-                                  size: Size(
-                                    constraints.maxWidth,
-                                    constraints.maxHeight,
-                                  ),
-                                  painter: _ChartGridPainter(),
-                                ),
-
-                                // Bubble 1: Knitwear (X: 30 days, Y: 650 units)
-                                _buildBubble(
-                                  constraints: constraints,
-                                  xRatio: 1.0 / 6.0,
-                                  yRatio: 650.0 / 2000.0,
-                                  radius: 24,
-                                  fillColor: const Color(
-                                    0xFFBFDBFE,
-                                  ).withOpacity(0.85),
-                                  borderColor: const Color(0xFF3B82F6),
-                                  label: 'Knitwear',
-                                  labelColor: const Color(0xFF1E3A8A),
-                                  tooltip:
-                                      'Knitwear: 650 units stagnant (30 days)',
-                                ),
-
-                                // Bubble 2: Dresses (X: 90 days, Y: 1150 units)
-                                _buildBubble(
-                                  constraints: constraints,
-                                  xRatio: 3.0 / 6.0,
-                                  yRatio: 1150.0 / 2000.0,
-                                  radius: 28,
-                                  fillColor: const Color(
-                                    0xFFFDE68A,
-                                  ).withOpacity(0.75),
-                                  borderColor: const Color(0xFFD97706),
-                                  label: 'Dresses',
-                                  labelColor: const Color(0xFF78350F),
-                                  tooltip:
-                                      'Dresses: 1,150 units stagnant (90 days)',
-                                ),
-
-                                // Bubble 3: Outerwear (X: 120 days, Y: 1700 units)
-                                _buildBubble(
-                                  constraints: constraints,
-                                  xRatio: 4.0 / 6.0,
-                                  yRatio: 1700.0 / 2000.0,
-                                  radius: 34,
-                                  fillColor: const Color(
-                                    0xFFFECACA,
-                                  ).withOpacity(0.8),
-                                  borderColor: const Color(0xFFEF4444),
-                                  label: 'Outerwear',
-                                  labelColor: const Color(0xFF991B1B),
-                                  tooltip:
-                                      'Outerwear: 1,700 units stagnant (120 days)',
-                                ),
-
-                                // Bubble 4: Shirts (X: 180+ days, Y: 400 units)
-                                _buildBubble(
-                                  constraints: constraints,
-                                  xRatio: 5.9 / 6.0,
-                                  yRatio: 400.0 / 2000.0,
-                                  radius: 21,
-                                  fillColor: const Color(
-                                    0xFFA7F3D0,
-                                  ).withOpacity(0.75),
-                                  borderColor: const Color(0xFF10B981),
-                                  label: 'Shirts',
-                                  labelColor: const Color(0xFF065F46),
-                                  tooltip:
-                                      'Shirts: 400 units stagnant (180+ days)',
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-
-                      // X-Axis Scale Ticks
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '0 Days',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6358),
-                            ),
-                          ),
-                          Text(
-                            '30 Days',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6358),
-                            ),
-                          ),
-                          Text(
-                            '60 Days',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6358),
-                            ),
-                          ),
-                          Text(
-                            '90 Days',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6358),
-                            ),
-                          ),
-                          Text(
-                            '120 Days',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6358),
-                            ),
-                          ),
-                          Text(
-                            '150 Days',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6358),
-                            ),
-                          ),
-                          Text(
-                            '180+ Days',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: const Color(0xFF6B6358),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Days in Stock (Stagnant)',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF6B6358),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 20),
-
-                // Right Legend
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildLegendDot(const Color(0xFF10B981), 'Shirts'),
-                      const SizedBox(height: 10),
-                      _buildLegendDot(const Color(0xFF3B82F6), 'Knitwear'),
-                      const SizedBox(height: 10),
-                      _buildLegendDot(const Color(0xFFD97706), 'Dresses'),
-                      const SizedBox(height: 10),
-                      _buildLegendDot(const Color(0xFFEF4444), 'Outerwear'),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+              );
+            }),
         ],
       ),
     );
   }
 
-  Widget _buildBubble({
-    required BoxConstraints constraints,
-    required double xRatio,
-    required double yRatio,
-    required double radius,
-    required Color fillColor,
-    required Color borderColor,
-    required String label,
-    required Color labelColor,
-    required String tooltip,
-  }) {
-    final cx = constraints.maxWidth * xRatio;
-    final cy = constraints.maxHeight * (1.0 - yRatio);
+  Widget _buildRecommendationsSection(
+    List<DeadStockProductItem> markdownCandidates,
+    List<DeadStockProductItem> reviewCandidates,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 650;
 
-    return Positioned(
-      left: cx - radius,
-      top: cy - radius,
-      child: Tooltip(
-        message: tooltip,
-        textStyle: GoogleFonts.inter(fontSize: 12, color: Colors.white),
-        decoration: BoxDecoration(
-          color: const Color(0xFF181512),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Container(
-          width: radius * 2,
-          height: radius * 2,
+        final leftCard = Container(
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: fillColor,
-            shape: BoxShape.circle,
-            border: Border.all(color: borderColor, width: 1.2),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFEADBCA)),
           ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: labelColor,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLegendDot(Color color, String name) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 9,
-          height: 9,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          name,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            fontWeight: FontWeight.w400,
-            color: const Color(0xFF6B6358),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // 3. Middle Section: Markdown + Transfer Recommendations
-  Widget _buildRecommendationsSection() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Left Column: Recommended for Markdown
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFEADBCA)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.inventory_2_outlined,
-                      size: 18,
-                      color: Color(0xFF8C5E33),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Recommended for Markdown',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.percent_rounded,
+                    size: 18,
+                    color: Color(0xFFDC2626),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Severe Inactivity (≥120 Days)',
                       style: GoogleFonts.inter(
-                        fontSize: 15,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: const Color(0xFF181512),
                       ),
                     ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Viewing all markdown candidate items...',
-                              style: GoogleFonts.inter(fontSize: 13),
-                            ),
-                            backgroundColor: const Color(0xFF181512),
-                          ),
-                        );
-                      },
-                      child: Row(
-                        children: [
-                          Text(
-                            'View All',
-                            style: GoogleFonts.inter(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF946A36),
-                            ),
-                          ),
-                          const SizedBox(width: 3),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 14,
-                            color: Color(0xFF946A36),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                // Item 1: Cashmere Cardigan
-                _buildRecommendationCard(
-                  imageAsset: '',
-                  title: 'Cashmere Cardigan (Grey/S)',
-                  subtitle: '120 Days Static · Qty: 45 · Val: ₹2.1L',
-                  actionButton: ElevatedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            '15% Markdown initiated for Cashmere Cardigan.',
-                            style: GoogleFonts.inter(fontSize: 13),
-                          ),
-                          backgroundColor: const Color(0xFF181512),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF181512),
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Recommended for promotional clearance or liquidation.',
+                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF6B6358)),
+              ),
+              const SizedBox(height: 14),
+              if (markdownCandidates.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
                     child: Text(
-                      'Trigger 15% Markdown',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
+                      'No styles currently exceed 120 days inactivity.',
+                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF8C827A)),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-
-                // Item 2: Classic Trench Coat
-                _buildRecommendationCard(
-                  imageAsset: '',
-                  title: 'Classic Trench Coat (Beige/M)',
-                  subtitle: '95 Days Static · Qty: 32 · Val: ₹4.8L',
-                  actionButton: ElevatedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            '10% Markdown initiated for Classic Trench Coat.',
-                            style: GoogleFonts.inter(fontSize: 13),
-                          ),
-                          backgroundColor: const Color(0xFF181512),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF181512),
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                    child: Text(
-                      'Trigger 10% Markdown',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                )
+              else
+                ...markdownCandidates.map((item) => _buildItemCard(
+                      item: item,
+                      actionLabel: 'Review Markdown',
+                      actionColor: const Color(0xFF181512),
+                      onAction: () => _showMarkdownActionDialog(item),
+                    )),
+            ],
           ),
-        ),
-        const SizedBox(width: 16),
+        );
 
-        // Right Column: Recommended for Inter-Store Transfer
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFEADBCA)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.call_made_rounded,
-                      size: 18,
-                      color: Color(0xFF8C5E33),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Recommended for Inter-Store Transfer',
+        final rightCard = Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFEADBCA)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.swap_horiz_rounded,
+                    size: 18,
+                    color: Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Aging Stock (60–120 Days)',
                       style: GoogleFonts.inter(
-                        fontSize: 15,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: const Color(0xFF181512),
                       ),
                     ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Viewing all transfer candidates...',
-                              style: GoogleFonts.inter(fontSize: 13),
-                            ),
-                            backgroundColor: const Color(0xFF181512),
-                          ),
-                        );
-                      },
-                      child: Row(
-                        children: [
-                          Text(
-                            'View All',
-                            style: GoogleFonts.inter(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF946A36),
-                            ),
-                          ),
-                          const SizedBox(width: 3),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 14,
-                            color: Color(0xFF946A36),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                // Item 1: Classic Linen Shirt
-                _buildRecommendationCard(
-                  imageAsset: '',
-                  title: 'Classic Linen Shirt (White/L)',
-                  subtitle: '110 Days Static · Qty: 88 · Val: ₹1.2L',
-                  actionButton: OutlinedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Inter-store transfer order generated.',
-                            style: GoogleFonts.inter(fontSize: 13),
-                          ),
-                          backgroundColor: const Color(0xFF181512),
-                        ),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFE5DACD)),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Candidates for store balancing, bundling, or display rotation.',
+                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF6B6358)),
+              ),
+              const SizedBox(height: 14),
+              if (reviewCandidates.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
                     child: Text(
-                      'Transfer Stock',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF181512),
-                      ),
+                      'No styles currently in the 60-120 days aging window.',
+                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF8C827A)),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-
-                // Item 2: Silk Slip Dress
-                _buildRecommendationCard(
-                  imageAsset: '',
-                  title: 'Silk Slip Dress (Midnight/M)',
-                  subtitle: '85 Days Static · Qty: 14 · Val: ₹2.2L',
-                  actionButton: OutlinedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Inter-store transfer order generated for secondary store.',
-                            style: GoogleFonts.inter(fontSize: 13),
-                          ),
-                          backgroundColor: const Color(0xFF181512),
-                        ),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFE5DACD)),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                    child: Text(
-                      'Transfer to Store',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF181512),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                )
+              else
+                ...reviewCandidates.map((item) => _buildItemCard(
+                      item: item,
+                      actionLabel: 'Inspect Style',
+                      actionColor: const Color(0xFF8C5E33),
+                      onAction: () => _showMarkdownActionDialog(item),
+                    )),
+            ],
           ),
-        ),
-      ],
+        );
+
+        if (isCompact) {
+          return Column(
+            children: [
+              leftCard,
+              const SizedBox(height: 16),
+              rightCard,
+            ],
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: leftCard),
+            const SizedBox(width: 16),
+            Expanded(child: rightCard),
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildRecommendationCard({
-    required String imageAsset,
-    required String title,
-    required String subtitle,
-    required Widget actionButton,
+  Widget _buildItemCard({
+    required DeadStockProductItem item,
+    required String actionLabel,
+    required Color actionColor,
+    required VoidCallback onAction,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFF0EAE1)),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth < 360;
+
+        if (isNarrow) {
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFAF9F6),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFEADBCA)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF3ECE1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.inventory_2_outlined,
+                        size: 18,
+                        color: Color(0xFF8C5E33),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF181512),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            () {
+                              final String ageLabel;
+                              if (item.hasKnownInactivity) {
+                                final est = item.receiptAgeDays ??
+                                    (item.isAgeEstimated ? item.ageDays : null);
+                                if (item.isAgeEstimated && est != null) {
+                                  ageLabel =
+                                      '${item.ageDays}d inactive (Receipt ~${est}d est.)';
+                                } else {
+                                  ageLabel = '${item.ageDays}d inactive';
+                                }
+                              } else if (item.isAgeEstimated) {
+                                final est = item.receiptAgeDays ?? item.ageDays;
+                                ageLabel = '~${est}d estimated age';
+                              } else {
+                                ageLabel = 'Static (History unknown)';
+                              }
+                              final String costLabel =
+                                  item.hasKnownCost && item.valuationMinor != null
+                                      ? _formatAmount(item.valuationMinor! / 100.0)
+                                      : 'Cost Unrecorded';
+                              return '$ageLabel · Qty: ${item.onHandQty} · $costLabel';
+                            }(),
+                            style: GoogleFonts.inter(
+                              fontSize: 11.5,
+                              color: const Color(0xFF6B6358),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton(
+                    onPressed: onAction,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      side: BorderSide(color: actionColor),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                    child: Text(
+                      actionLabel,
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: actionColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAF9F6),
             borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              imageAsset,
-              width: 48,
-              height: 48,
-              fit: BoxFit.cover,
-              errorBuilder: (ctx, err, stack) => Container(
-                width: 48,
-                height: 48,
-                color: const Color(0xFFF3ECE1),
+            border: Border.all(color: const Color(0xFFEADBCA)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3ECE1),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
                 child: const Icon(
-                  Icons.checkroom_rounded,
+                  Icons.inventory_2_outlined,
                   size: 20,
                   color: Color(0xFF8C5E33),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF181512),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF181512),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      () {
+                        final String ageLabel;
+                        if (item.hasKnownInactivity) {
+                          final est = item.receiptAgeDays ??
+                              (item.isAgeEstimated ? item.ageDays : null);
+                          if (item.isAgeEstimated && est != null) {
+                            ageLabel =
+                                '${item.ageDays}d inactive (Receipt ~${est}d est.)';
+                          } else {
+                            ageLabel = '${item.ageDays}d inactive';
+                          }
+                        } else if (item.isAgeEstimated) {
+                          final est = item.receiptAgeDays ?? item.ageDays;
+                          ageLabel = '~${est}d estimated age';
+                        } else {
+                          ageLabel = 'Static (History unknown)';
+                        }
+                        final String costLabel =
+                            item.hasKnownCost && item.valuationMinor != null
+                                ? _formatAmount(item.valuationMinor! / 100.0)
+                                : 'Cost Unrecorded';
+                        return '$ageLabel · Qty: ${item.onHandQty} · $costLabel';
+                      }(),
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        color: const Color(0xFF6B6358),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: onAction,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  side: BorderSide(color: actionColor),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
+                child: Text(
+                  actionLabel,
                   style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w400,
-                    color: const Color(0xFF6B6358),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: actionColor,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          actionButton,
-        ],
-      ),
+        );
+      },
     );
   }
 
-  // 4. Bottom AI Optimization Action Callout
-  Widget _buildAiOptimizationBanner() {
+  Widget _buildStockHealthBanner(DeadStockAnalysisModel data) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFFFCF9F5),
         borderRadius: BorderRadius.circular(12),
@@ -1266,9 +1397,9 @@ class _DeadStockViewState extends State<DeadStockView> {
       child: Row(
         children: [
           const Icon(
-            Icons.auto_awesome_rounded,
+            Icons.info_outline_rounded,
             size: 22,
-            color: Color(0xFFBA8A55),
+            color: Color(0xFF8C5E33),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -1276,7 +1407,7 @@ class _DeadStockViewState extends State<DeadStockView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'THREADSTOCK AI OPTIMIZATION ACTION',
+                  'DEAD STOCK AUDIT NOTE',
                   style: GoogleFonts.inter(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -1285,98 +1416,19 @@ class _DeadStockViewState extends State<DeadStockView> {
                   ),
                 ),
                 const SizedBox(height: 3),
-                RichText(
-                  text: TextSpan(
-                    style: GoogleFonts.inter(
-                      fontSize: 12.5,
-                      color: const Color(0xFF4B5563),
-                      height: 1.35,
-                    ),
-                    children: [
-                      TextSpan(
-                        text:
-                            'Reallocating 48 units of surplus stock to secondary facility',
-                        style: GoogleFonts.inter(
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF181512),
-                        ),
-                      ),
-                      const TextSpan(text: ' is estimated to recover '),
-                      TextSpan(
-                        text: '₹2.1L in valuation',
-                        style: GoogleFonts.inter(
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF181512),
-                        ),
-                      ),
-                      const TextSpan(
-                        text: ' based on localized category velocity records.',
-                      ),
-                    ],
+                Text(
+                  'Identified ${data.stagnantItems.length} styles with ${data.totalStagnantUnits} units without sale in the last ${data.thresholdDays} days. Tied-up capital: ${_formatAmount(data.totalStagnantValue)}. Stock actions require human authorization before balance adjustment.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: const Color(0xFF4B5563),
+                    height: 1.35,
                   ),
                 ),
               ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          ElevatedButton(
-            onPressed:
-                widget.onExecuteOptimization ??
-                () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Optimization executed! Transfer order created for 48 units of surplus stock to secondary facility.',
-                        style: GoogleFonts.inter(fontSize: 13),
-                      ),
-                      backgroundColor: const Color(0xFF181512),
-                      duration: const Duration(seconds: 3),
-                    ),
-                  );
-                },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFBA8A55),
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
-            ),
-            child: Text(
-              'Execute Action',
-              style: GoogleFonts.inter(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
             ),
           ),
         ],
       ),
     );
   }
-}
-
-class _ChartGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final linePaint = Paint()
-      ..color = const Color(0xFFE5E7EB)
-      ..strokeWidth = 1.0;
-
-    // 5 Horizontal Grid Lines (Y = 0, 500, 1000, 1500, 2000)
-    for (int i = 0; i <= 4; i++) {
-      final y = size.height * (i / 4.0);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-    }
-
-    // 7 Vertical Grid Lines (X = 0, 30, 60, 90, 120, 150, 180)
-    for (int i = 0; i <= 6; i++) {
-      final x = size.width * (i / 6.0);
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), linePaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -3,10 +3,21 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
 import '../domain/models/supplier.dart';
+import '../domain/models/supplier_summary.dart';
+import '../../purchasing/data/purchasing_repository.dart';
 
 class SupplierRepository {
   final SupabaseClient? client;
   SupplierRepository({this.client});
+
+  @visibleForTesting
+  static List<Supplier>? testingSuppliers;
+
+  @visibleForTesting
+  static List<SupplierSummary>? testingSupplierSummaries;
+
+  @visibleForTesting
+  static Object? testingError;
 
   SupabaseClient? get _resolvedClient {
     if (client != null) return client;
@@ -69,6 +80,10 @@ class SupplierRepository {
   }
 
   Future<List<Supplier>> getSuppliers({String? businessId}) async {
+    if (testingSuppliers != null) {
+      return List<Supplier>.from(testingSuppliers!);
+    }
+
     final resolvedBusinessId =
         businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
     final sb = _resolvedClient;
@@ -100,6 +115,91 @@ class SupplierRepository {
     }
   }
 
+  /// Fetches suppliers combined with their real purchase order metrics
+  /// into authoritative [SupplierSummary] items.
+  Future<List<SupplierSummary>> getSupplierSummaries({
+    String? businessId,
+  }) async {
+    if (testingError != null) {
+      throw testingError!;
+    }
+
+    if (testingSupplierSummaries != null) {
+      return List<SupplierSummary>.from(testingSupplierSummaries!);
+    }
+
+    final suppliers = await getSuppliers(businessId: businessId);
+    final resolvedBusinessId =
+        businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
+
+    List<Map<String, dynamic>> orders = [];
+    try {
+      orders = await PurchasingRepository(client: _resolvedClient).getPurchaseOrders(
+        businessId: resolvedBusinessId,
+      );
+    } catch (e) {
+      debugPrint('[SupplierRepository.getSupplierSummaries] error fetching orders: $e');
+    }
+
+    return suppliers
+        .map(
+          (s) => SupplierSummary.fromSupplierAndOrders(
+            supplier: s,
+            orders: orders,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> updateSupplier({
+    required String id,
+    String? name,
+    String? contactEmail,
+    String? contactPhone,
+    String? status,
+  }) async {
+    final sb = _resolvedClient;
+    final updates = <String, dynamic>{
+      'updated_at': DateTime.now().toIso8601String(),
+    };
+    if (name != null) updates['name'] = name.trim();
+    if (contactEmail != null) updates['contact_email'] = contactEmail.trim();
+    if (contactPhone != null) updates['contact_phone'] = contactPhone.trim();
+    if (status != null) updates['status'] = status;
+
+    if (sb != null && sb.auth.currentUser != null) {
+      try {
+        await sb.from('suppliers').update(updates).eq('id', id);
+      } catch (e) {
+        debugPrint('[SupplierRepository.updateSupplier] error: $e');
+        rethrow;
+      }
+    }
+
+    // Also update local fallback cache if present
+    for (final list in _localFallbackSuppliersByBusiness.values) {
+      final idx = list.indexWhere((s) => s.id == id);
+      if (idx != -1) {
+        final existing = list[idx];
+        list[idx] = existing.copyWith(
+          name: name ?? existing.name,
+          contactEmail: contactEmail ?? existing.contactEmail,
+          contactPhone: contactPhone ?? existing.contactPhone,
+          status: status ?? existing.status,
+          updatedAt: DateTime.now(),
+        );
+      }
+    }
+  }
+
+  Future<void> deactivateSupplier(String id) async {
+    await updateSupplier(id: id, status: 'inactive');
+  }
+
+  Future<void> activateSupplier(String id) async {
+    await updateSupplier(id: id, status: 'active');
+  }
+
   Future<Supplier> createSupplier({
     required String name,
     String? businessId,
@@ -110,6 +210,8 @@ class SupplierRepository {
     if (trimmedName.isEmpty) {
       throw ArgumentError('Enter a supplier name.');
     }
+    final trimmedEmail = contactEmail?.trim();
+    final trimmedPhone = contactPhone?.trim();
 
     final resolvedBusinessId =
         businessId ?? await resolveCurrentBusinessId() ?? 'default_business';
@@ -124,10 +226,10 @@ class SupplierRepository {
             .insert({
               'business_id': resolvedBusinessId,
               'name': trimmedName,
-              if (contactEmail != null && contactEmail.trim().isNotEmpty)
-                'contact_email': contactEmail.trim(),
-              if (contactPhone != null && contactPhone.trim().isNotEmpty)
-                'contact_phone': contactPhone.trim(),
+              if (trimmedEmail != null && trimmedEmail.isNotEmpty)
+                'contact_email': trimmedEmail,
+              if (trimmedPhone != null && trimmedPhone.isNotEmpty)
+                'contact_phone': trimmedPhone,
             })
             .select()
             .single();
@@ -154,7 +256,7 @@ class SupplierRepository {
             message.toLowerCase().contains('unique') ||
             message.toLowerCase().contains('duplicate') ||
             details.toLowerCase().contains('already exists')) {
-          throw StateError('A supplier with this name already exists.');
+          throw StateError('A supplier named "$trimmedName" already exists.');
         }
         throw Exception("We couldn't save this supplier. Please try again.");
       } catch (e, st) {
@@ -167,19 +269,25 @@ class SupplierRepository {
     }
 
     // In-memory fallback: generates genuine UUID format (never 'sup_...')
+    final list = _localFallbackSuppliersByBusiness.putIfAbsent(
+      resolvedBusinessId,
+      () => [],
+    );
+    if (list.any(
+      (s) => s.name.trim().toLowerCase() == trimmedName.toLowerCase(),
+    )) {
+      throw StateError('A supplier named "$trimmedName" already exists.');
+    }
+
     final fallbackId = _generateUuid();
     final newSupplier = Supplier(
       id: fallbackId,
       businessId: resolvedBusinessId,
       name: trimmedName,
-      contactEmail: contactEmail,
-      contactPhone: contactPhone,
+      contactEmail: trimmedEmail,
+      contactPhone: trimmedPhone,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
-    );
-    final list = _localFallbackSuppliersByBusiness.putIfAbsent(
-      resolvedBusinessId,
-      () => [],
     );
     list.removeWhere((s) => s.id == newSupplier.id);
     list.add(newSupplier);
@@ -188,7 +296,15 @@ class SupplierRepository {
   }
 
   @visibleForTesting
+  static void setTestingSuppliers(String businessId, List<Supplier> suppliers) {
+    _localFallbackSuppliersByBusiness[businessId] = List.from(suppliers);
+  }
+
+  @visibleForTesting
   static void clearLocalState() {
     _localFallbackSuppliersByBusiness.clear();
+    testingError = null;
+    testingSuppliers = null;
+    testingSupplierSummaries = null;
   }
 }

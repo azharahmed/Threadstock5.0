@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/widgets/threadstock_hover_row.dart';
 
 class VariantMatrixItem {
   VariantMatrixItem({
@@ -18,9 +19,9 @@ class VariantMatrixItem {
   final String size;
   final String colorName;
   final Color colorDot;
-  final String sku;
-  final int retailPrice;
-  final int costPrice;
+  String sku;
+  int retailPrice;
+  int costPrice;
   final int initialStock;
   bool isActive;
   bool isSelected;
@@ -723,7 +724,7 @@ class _VariantMatrixConfiguratorViewState
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton(
-                      onPressed: () {},
+                      onPressed: _showBulkSetPricesModal,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF374151),
                         side: const BorderSide(color: Color(0xFFD1D5DB)),
@@ -744,7 +745,7 @@ class _VariantMatrixConfiguratorViewState
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton(
-                      onPressed: () {},
+                      onPressed: _showManageSkusModal,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF374151),
                         side: const BorderSide(color: Color(0xFFD1D5DB)),
@@ -762,20 +763,6 @@ class _VariantMatrixConfiguratorViewState
                         ),
                       ),
                       child: const Text('Manage SKUs'),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFD1D5DB)),
-                      ),
-                      child: const Icon(
-                        Icons.more_vert_rounded,
-                        size: 16,
-                        color: Color(0xFF6B7280),
-                      ),
                     ),
                   ],
                 ),
@@ -906,7 +893,11 @@ class _VariantMatrixConfiguratorViewState
 
           // Table Rows
           for (final item in _filteredVariants) ...[
-            Padding(
+            ThreadStockHoverRow(
+              key: ValueKey('variant_matrix_${item.sku}'),
+              rowId: item.sku,
+              isSelected: item.isSelected,
+              showLeftAccent: true,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
@@ -1038,15 +1029,73 @@ class _VariantMatrixConfiguratorViewState
                   Expanded(
                     flex: 8,
                     child: Center(
-                      child: IconButton(
+                      child: PopupMenuButton<String>(
                         icon: const Icon(
                           Icons.more_horiz_rounded,
                           size: 16,
                           color: Color(0xFF9CA3AF),
                         ),
-                        onPressed: () {},
+                        tooltip: 'Variant Actions',
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 15,
+                                  color: Color(0xFF374151),
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Edit Variant',
+                                  style: TextStyle(fontSize: 12.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'toggle',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  item.isActive
+                                      ? Icons.block_flipped
+                                      : Icons.check_circle_outline,
+                                  size: 15,
+                                  color: item.isActive
+                                      ? const Color(0xFFDC2626)
+                                      : const Color(0xFF15803D),
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  item.isActive
+                                      ? 'Disable Variant'
+                                      : 'Enable Variant',
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        onSelected: (val) {
+                          if (val == 'edit') {
+                            _showEditVariantDialog(item);
+                          } else if (val == 'toggle') {
+                            setState(() {
+                              item.isActive = !item.isActive;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '${item.variantLabel} is now ${item.isActive ? "active" : "disabled"}.',
+                                ),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        },
                       ),
                     ),
                   ),
@@ -1234,6 +1283,441 @@ class _VariantMatrixConfiguratorViewState
               backgroundColor: const Color(0xFF181513),
             ),
             child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showBulkSetPricesModal() {
+    final selectedCount = _variants.where((v) => v.isSelected).length;
+    final targetVariants = selectedCount > 0
+        ? _variants.where((v) => v.isSelected).toList()
+        : _variants;
+
+    final costCtrl = TextEditingController();
+    final retailCtrl = TextEditingController();
+    double? margin;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void updateMargin() {
+            final cost = double.tryParse(costCtrl.text) ?? 0;
+            final retail = double.tryParse(retailCtrl.text) ?? 0;
+            if (retail > 0) {
+              setDialogState(() {
+                margin = ((retail - cost) / retail) * 100;
+              });
+            } else {
+              setDialogState(() {
+                margin = null;
+              });
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            title: Row(
+              children: [
+                const Icon(
+                  Icons.price_change_outlined,
+                  color: Color(0xFFD97706),
+                  size: 22,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Bulk Set Prices',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Text(
+                      selectedCount > 0
+                          ? 'Applying to $selectedCount selected variants.'
+                          : 'Applying across all ${_variants.length} matrix variants.',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: const Color(0xFF475569),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Cost Price (₹)',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF374151),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: costCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => updateMargin(),
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. 1450',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Selling / Retail Price (₹)',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF374151),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: retailCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => updateMargin(),
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. 3999',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                    ),
+                  ),
+                  if (margin != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: margin! >= 0
+                            ? const Color(0xFFECFDF5)
+                            : const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            margin! >= 0
+                                ? Icons.trending_up
+                                : Icons.trending_down,
+                            size: 16,
+                            color: margin! >= 0
+                                ? const Color(0xFF059669)
+                                : const Color(0xFFDC2626),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Estimated Gross Margin: ${margin!.toStringAsFixed(1)}%',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: margin! >= 0
+                                  ? const Color(0xFF059669)
+                                  : const Color(0xFFDC2626),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(
+                  'Cancel',
+                  style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
+                ),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  final cost = int.tryParse(costCtrl.text.trim());
+                  final retail = int.tryParse(retailCtrl.text.trim());
+                  if (cost == null && retail == null) return;
+
+                  setState(() {
+                    for (final v in targetVariants) {
+                      if (cost != null) v.costPrice = cost;
+                      if (retail != null) v.retailPrice = retail;
+                    }
+                  });
+
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Updated prices for ${targetVariants.length} variants.',
+                      ),
+                      backgroundColor: const Color(0xFF181513),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF181513),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Apply Changes'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showManageSkusModal() {
+    final prefixCtrl = TextEditingController(text: 'TS');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Row(
+          children: [
+            const Icon(
+              Icons.qr_code_rounded,
+              color: Color(0xFFD97706),
+              size: 22,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Manage Matrix SKUs',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Generate standard SKU identifiers for all matrix variants using prefix and attribute format.',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF6B7280),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'SKU Prefix',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: prefixCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. TS-SS26',
+                  border: OutlineInputBorder(),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Preview format: [PREFIX]-[SIZE]-[COLOR] (e.g. TS-M-NAV)',
+                style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  color: const Color(0xFF9CA3AF),
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final prefix = prefixCtrl.text.trim().toUpperCase();
+              if (prefix.isEmpty) return;
+
+              setState(() {
+                for (final v in _variants) {
+                  final colorCode = v.colorName.length >= 3
+                      ? v.colorName.substring(0, 3).toUpperCase()
+                      : v.colorName.toUpperCase();
+                  v.sku = '$prefix-${v.size}-$colorCode';
+                }
+              });
+
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Regenerated SKUs for ${_variants.length} variants.',
+                  ),
+                  backgroundColor: const Color(0xFF181513),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF181513),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Regenerate SKUs'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditVariantDialog(VariantMatrixItem item) {
+    final skuCtrl = TextEditingController(text: item.sku);
+    final costCtrl = TextEditingController(text: '${item.costPrice}');
+    final retailCtrl = TextEditingController(text: '${item.retailPrice}');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text(
+          'Edit Variant: ${item.variantLabel}',
+          style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'SKU',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: skuCtrl,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Cost Price (₹)',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: costCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Retail Price (₹)',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF374151),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: retailCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(color: const Color(0xFF6B7280)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final newSku = skuCtrl.text.trim();
+              final newCost = int.tryParse(costCtrl.text.trim());
+              final newRetail = int.tryParse(retailCtrl.text.trim());
+              if (newSku.isNotEmpty) item.sku = newSku;
+              if (newCost != null) item.costPrice = newCost;
+              if (newRetail != null) item.retailPrice = newRetail;
+              setState(() {});
+              Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF181513),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Save Variant'),
           ),
         ],
       ),

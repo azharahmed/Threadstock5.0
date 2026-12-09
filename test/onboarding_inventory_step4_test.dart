@@ -76,7 +76,11 @@ void main() {
     await tester.tap(find.text('Create Manually'));
     await tester.pump();
 
-    await tester.scrollUntilVisible(find.text('Initialize Catalog Setup'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Initialize Catalog Setup'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Initialize Catalog Setup'));
     await tester.pumpAndSettle();
 
@@ -92,7 +96,11 @@ void main() {
     await tester.tap(find.text('Upload CSV / Excel'));
     await tester.pump();
 
-    await tester.scrollUntilVisible(find.text('Initialize Catalog Setup'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Initialize Catalog Setup'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Initialize Catalog Setup'));
     await tester.pumpAndSettle();
 
@@ -108,7 +116,11 @@ void main() {
     await tester.tap(find.text('Connect Shopify'));
     await tester.pump();
 
-    await tester.scrollUntilVisible(find.text('Initialize Catalog Setup'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Initialize Catalog Setup'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Initialize Catalog Setup'));
     await tester.pump();
 

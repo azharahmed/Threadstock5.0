@@ -7,10 +7,7 @@ import 'sale_payment.dart';
 import 'customer.dart';
 import '../../../inventory/domain/models/stock_location.dart';
 
-enum InvoiceFormat {
-  a4,
-  thermal80mm,
-}
+enum InvoiceFormat { a4, thermal80mm }
 
 class InvoiceBusinessInfo {
   final String id;
@@ -43,14 +40,17 @@ class InvoiceBusinessInfo {
     this.gstin,
   });
 
-  String get effectiveName =>
-      displayName.isNotEmpty ? displayName : (legalName.isNotEmpty ? legalName : 'ThreadStock');
+  String get effectiveName => displayName.isNotEmpty
+      ? displayName
+      : (legalName.isNotEmpty ? legalName : 'ThreadStock');
 
   String get addressLine {
     final parts = [
-      if (streetAddress != null && streetAddress!.trim().isNotEmpty) streetAddress!.trim(),
+      if (streetAddress != null && streetAddress!.trim().isNotEmpty)
+        streetAddress!.trim(),
       if (city != null && city!.trim().isNotEmpty) city!.trim(),
-      if (postalCode != null && postalCode!.trim().isNotEmpty) postalCode!.trim(),
+      if (postalCode != null && postalCode!.trim().isNotEmpty)
+        postalCode!.trim(),
     ];
     return parts.join(', ');
   }
@@ -72,10 +72,7 @@ class InvoiceCustomerInfo {
   });
 
   factory InvoiceCustomerInfo.walkIn() {
-    return const InvoiceCustomerInfo(
-      name: 'Walk-in Customer',
-      isWalkIn: true,
-    );
+    return const InvoiceCustomerInfo(name: 'Walk-in Customer', isWalkIn: true);
   }
 
   factory InvoiceCustomerInfo.fromCustomer(Customer customer) {
@@ -116,9 +113,11 @@ class InvoiceLocationInfo {
 
   String get addressLine {
     final parts = [
-      if (streetAddress != null && streetAddress!.trim().isNotEmpty) streetAddress!.trim(),
+      if (streetAddress != null && streetAddress!.trim().isNotEmpty)
+        streetAddress!.trim(),
       if (city != null && city!.trim().isNotEmpty) city!.trim(),
-      if (postalCode != null && postalCode!.trim().isNotEmpty) postalCode!.trim(),
+      if (postalCode != null && postalCode!.trim().isNotEmpty)
+        postalCode!.trim(),
     ];
     return parts.join(', ');
   }
@@ -170,17 +169,57 @@ class InvoiceData {
 
   double get totalPaid => totalPaidMinor / 100.0;
 
-  String formatCurrency(num amount) {
-    final hasDecimals = (amount % 1) != 0;
-    final formatter = hasDecimals
-        ? intl.NumberFormat('#,##,##0.00', 'en_IN')
-        : intl.NumberFormat('#,##,##0', 'en_IN');
-    final symbol = currencyCode.toUpperCase() == 'INR' ? '₹' : '';
-    return '$symbol${formatter.format(amount)}';
+  /// Formats currency symbol corresponding to a standard ISO currency code.
+  static String currencySymbolFor(String? currencyCode) {
+    final code = currencyCode?.trim().toUpperCase() ?? 'INR';
+    switch (code) {
+      case 'INR':
+        return '₹';
+      case 'USD':
+        return '\$';
+      case 'AED':
+        return 'د.إ';
+      case 'EUR':
+        return '€';
+      case 'GBP':
+        return '£';
+      case 'JPY':
+        return '¥';
+      case 'CAD':
+        return 'CA\$';
+      case 'AUD':
+        return 'A\$';
+      case 'SGD':
+        return 'S\$';
+      default:
+        return code;
+    }
   }
 
-  String formatCurrencyMinor(int minorAmount) {
-    return formatCurrency(minorAmount / 100.0);
+  String get currencySymbol => currencySymbolFor(currencyCode);
+
+  /// Shared currency formatter that respects the business's currency code.
+  /// For INR, uses Indian numbering format (e.g. ₹1,25,000.00 or ₹1,25,000).
+  /// If showDecimals is not specified, formats with 2 decimals when fractional paise exist.
+  String formatCurrency(num amount, {bool? showDecimals}) {
+    final hasDecimals = showDecimals ?? ((amount % 1) != 0);
+    final isIndian = currencyCode.toUpperCase() == 'INR';
+    final pattern = isIndian
+        ? (hasDecimals ? '#,##,##0.00' : '#,##,##0')
+        : (hasDecimals ? '#,##0.00' : '#,##0');
+    final locale = isIndian ? 'en_IN' : 'en_US';
+    final formatter = intl.NumberFormat(pattern, locale);
+    final symbol = currencySymbol;
+    final formatted = formatter.format(amount);
+    final separator =
+        (symbol == 'د.إ' || (symbol.length > 1 && !symbol.contains('\$')))
+        ? ' '
+        : '';
+    return '$symbol$separator$formatted';
+  }
+
+  String formatCurrencyMinor(int minorAmount, {bool? showDecimals}) {
+    return formatCurrency(minorAmount / 100.0, showDecimals: showDecimals);
   }
 
   String get formattedDate {
@@ -192,8 +231,14 @@ class InvoiceData {
   }
 
   String get suggestedPdfFileName {
-    final sanitizedBiz = business.effectiveName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final sanitizedSaleNum = saleNumber.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final sanitizedBiz = business.effectiveName.replaceAll(
+      RegExp(r'[^a-zA-Z0-9]'),
+      '_',
+    );
+    final sanitizedSaleNum = saleNumber.replaceAll(
+      RegExp(r'[^a-zA-Z0-9]'),
+      '_',
+    );
     return '${sanitizedBiz}_$sanitizedSaleNum.pdf';
   }
 

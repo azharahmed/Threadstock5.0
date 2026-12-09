@@ -4,17 +4,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:threadstock/app/shell/app_shell.dart';
 import 'package:threadstock/app/widgets/command_palette_dialog.dart';
 import 'package:threadstock/app/widgets/search_shortcut_coachmark.dart';
+import 'package:threadstock/core/auth/authorization_service.dart';
+import 'package:threadstock/core/business/current_business_service.dart';
 import 'package:threadstock/core/config/app_preferences_service.dart';
+import 'package:threadstock/features/business/domain/models/business.dart';
 import 'package:threadstock/features/overview/data/dashboard_repository.dart';
 import 'package:threadstock/features/overview/presentation/pages/overview_page.dart';
 
 void main() {
   setUp(() {
     AppPreferencesService.resetForTesting();
+    AuthorizationService.instance.setPermissionsForTesting(isOwner: true);
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
+    AuthorizationService.instance.resetForTesting();
   });
 
   group('1. Search Shortcut Coachmark & Platform Awareness', () {
@@ -137,6 +142,21 @@ void main() {
           tester.view.resetDevicePixelRatio();
         });
 
+        CurrentBusinessService.instance.setCurrentBusiness(
+          Business(
+            id: '00000000-0000-4000-8000-000000000001',
+            ownerUserId: '00000000-0000-4000-8000-000000000099',
+            legalName: 'Atelier Fresh',
+            businessType: 'Retail',
+            countryCode: 'IN',
+            currencyCode: 'INR',
+            locationRange: '1',
+            createdAt: DateTime.utc(2026, 1, 1),
+            updatedAt: DateTime.utc(2026, 1, 1),
+          ),
+        );
+        addTearDown(() => CurrentBusinessService.instance.reset());
+
         const freshData = DashboardData(
           userName: null,
           locationName: 'Primary Warehouse',
@@ -201,7 +221,9 @@ void main() {
       },
     );
 
-    testWidgets('Shows user name in fresh greeting if available', (tester) async {
+    testWidgets('Shows user name in fresh greeting if available', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1920, 1080);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -233,49 +255,57 @@ void main() {
       );
     });
 
-    testWidgets('Preserves normal operational dashboard for mature business with sales', (tester) async {
-      tester.view.physicalSize = const Size(1920, 1080);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+    testWidgets(
+      'Preserves normal operational dashboard for mature business with sales',
+      (tester) async {
+        tester.view.physicalSize = const Size(1920, 1080);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      const matureData = DashboardData(
-        userName: 'Aarav',
-        locationName: 'Mumbai Studio',
-        currencySymbol: '₹',
-        todaySalesCents: 150000,
-        totalStockCount: 42,
-        lowStockCount: 2,
-        completedSalesCount: 5,
-        salesTrend: [
-          {'date': 'Sep 26', 'amount': 1500.0, 'amountCents': 150000},
-        ],
-      );
+        const matureData = DashboardData(
+          userName: 'Aarav',
+          locationName: 'Mumbai Studio',
+          currencySymbol: '₹',
+          todaySalesCents: 150000,
+          totalStockCount: 42,
+          lowStockCount: 2,
+          completedSalesCount: 5,
+          salesTrend: [
+            {'date': 'Sep 26', 'amount': 1500.0, 'amountCents': 150000},
+          ],
+        );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: OverviewPage(
-              dashboardRepository: _MockDashboardRepository(matureData),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OverviewPage(
+                dashboardRepository: _MockDashboardRepository(matureData),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Normal dashboard shows greeting with operational update
-      expect(find.textContaining('Aarav 👋'), findsOneWidget);
-      expect(find.textContaining('Mumbai Studio'), findsOneWidget);
+        // Normal dashboard shows greeting with operational update
+        expect(find.textContaining('Aarav 👋'), findsOneWidget);
+        expect(
+          find.textContaining(
+            'Here is your operational update for Mumbai Studio.',
+          ),
+          findsOneWidget,
+        );
 
-      // Getting started checklist is NOT shown for mature business
-      expect(find.text('Get started with ThreadStock'), findsNothing);
+        // Getting started checklist is NOT shown for mature business
+        expect(find.text('Get started with ThreadStock'), findsNothing);
 
-      // Normal KPI cards are shown
-      expect(find.text("Today's Sales"), findsOneWidget);
-      expect(find.text('Total Stock'), findsOneWidget);
-    });
+        // Normal KPI cards are shown
+        expect(find.text("Today's Sales"), findsOneWidget);
+        expect(find.text('Total Stock'), findsOneWidget);
+      },
+    );
   });
 
   group('4. Command Palette Clean Suggestions & Platform Shortcut', () {

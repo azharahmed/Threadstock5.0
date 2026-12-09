@@ -1,0 +1,6 @@
+tags:
+  live_local_docker:
+    # Integration / acceptance tests that require a local Docker Supabase
+    # instance (http://127.0.0.1:55321, supabase_db_threadstock container,
+    # and pilot.local fixture accounts). Exclude in offline CI with:
+    #   flutter test --no-pub --exclude-tags live_local_docker

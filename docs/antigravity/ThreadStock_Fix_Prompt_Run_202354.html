@@ -1,0 +1,184 @@
+<!doctype html><html><head><meta charset="utf-8"><title>ThreadStock Fix Brief</title><style>
+@page { size: A4; margin: 16mm 14mm; }
+* { box-sizing: border-box; }
+body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.2pt; line-height: 1.45; color: #1e1c1a; }
+h1 { font-size: 22pt; margin: 0 0 4px; border-bottom: 3px solid #b8924a; padding-bottom: 6px; }
+h2 { font-size: 14pt; margin: 22px 0 6px; padding: 6px 10px; background: #f3ede0; border-left: 5px solid #b8924a; page-break-after: avoid; }
+h2.sev-critical { background: #fde4e1; border-left-color: #c0362c; }
+h2.sev-high { background: #fdeede; border-left-color: #d9782b; }
+h2.sev-medium { background: #fdf6d9; border-left-color: #c9a227; }
+h3 { font-size: 11.5pt; }
+p { margin: 5px 0; }
+code { font-family: Consolas, 'Courier New', monospace; font-size: 9pt; background: #f1eee7; padding: 0 3px; border-radius: 3px; }
+pre.prompt { font-family: Consolas, 'Courier New', monospace; font-size: 8.6pt; background: #1e1c1a; color: #f6f1ea; padding: 12px 14px; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.4; }
+table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9pt; page-break-inside: auto; }
+th { background: #1e1c1a; color: #fff; text-align: left; padding: 5px 7px; }
+td { border-bottom: 1px solid #e3dccb; padding: 5px 7px; vertical-align: top; }
+tr { page-break-inside: avoid; }
+ul, ol { margin: 5px 0 5px 20px; padding: 0; }
+li { margin: 2px 0; }
+hr { border: 0; border-top: 1px solid #d8cfb8; margin: 14px 0; }
+</style></head><body><h1>ThreadStock – Fix Prompt for Test Run 20260930_202354</h1>
+<p>Source report: <code>test_reports/run_20260930_202354/report.html</code></p>
+<p>Result: 765 cases – 473 passed, 73 warnings, 21 failed, 198 skipped (most skips are caused by the blocked Transfers / Purchasing forms).</p>
+<p>Already healthy: Import wizard 13/13, Attributes 7/7, Collections 8 pass, crawler 0 failures, backend rules DB 23/23.</p>
+<hr>
+<h2>0. PROMPT TO PASTE INTO ANTIGRAVITY</h2>
+<p>You are fixing real bugs in <b>ThreadStock</b> (Flutter Windows desktop + Supabase) at <code>D:\Threadstock5.0</code>.</p>
+<p>An automated end-to-end run proved the bugs below. For each one you get: the error, why it happens, how it should work, the files to look at, and what to fix. <b>You make the final design decision</b>, but follow the guardrails.</p>
+<h3>Guardrails (non-negotiable)</h3>
+<ol>
+<li>Do not break working features: Import wizard, Attributes, Collections, Brands, Catalog, Inventory, Sales (POS), Auth, Onboarding, Overview. Run <code>flutter analyze</code> and the unit tests before and after. Baseline: <b>502 passing / 70 failing</b>. You may reduce failures; you must never add any.</li>
+<li>Backend changes only when a bug truly needs them. <b>Never edit an existing migration.</b> Add new numbered migrations only, UTF-8 <b>without BOM</b>, idempotent (<code>IF NOT EXISTS</code>, <code>CREATE OR REPLACE</code>), RLS enabled on every new table, permissions via <code>has_business_permission(uuid, text)</code>, and end each with an invariant <code>DO $$ ... $$</code> block that raises if the expected objects are missing.</li>
+<li>Do not add fake success messages. A toast may only say "saved/created" after the database confirmed it. If a feature is not built, hide the control or show an honest "not available yet" state – never a fake success.</li>
+<li>No developer/demo wording or controls visible to users.</li>
+<li>Use the existing design system (colors, <code>GoogleFonts.inter</code>, spacing). No new packages unless unavoidable.</li>
+<li>Do not change test files unless a test is demonstrably wrong; tell me if so.</li>
+<li>Migrations <code>002</code> and <code>028</code> are missing from <code>supabase/migrations</code> (copies are in the user's <code>%TEMP%</code>). Do not recreate them from memory. Note that <code>028</code> is defective on a fresh DB (calls a 3-argument <code>has_business_permission</code>). Fix it as a <b>new</b> migration that supersedes it.</li>
+</ol>
+<h3>Priority order</h3>
+<p>H-08 → H-01 → H-02 → H-04 → H-05 → H-03 → H-09 → H-10 → H-06 → H-07.</p>
+<hr>
+<h2>H-01 Suppliers: "Add Supplier" does nothing, page opens on a random profile</h2>
+<p><b>Error</b></p>
+<ul>
+<li>Pressing <b>Add Supplier</b> shows only the toast "Add Supplier modal". No form opens (tests SUP-06, SUP-07).</li>
+<li>Clicking <b>Suppliers</b> in the sidebar opens a supplier <i>profile</i> instead of the partner directory, with a placeholder supplier name <code>'wfgwe'</code>.</li>
+<li>Blank-name "Add Partner" fails silently (no validation message).</li>
+</ul>
+<p><b>Why</b></p>
+<ul>
+<li><code>lib/features/suppliers/presentation/pages/suppliers_page.dart:222</code> – <code>onAddSupplier: () =&gt; _showFeedback('Add Supplier modal');</code> is a stub. The real dialog already exists in <code>partner_directory_view.dart</code>.</li>
+<li><code>lib/app/shell/app_shell.dart</code> ~1003–1010 – the suppliers page is in directory mode only for two specific titles, otherwise profile mode; the literal <code>'wfgwe'</code> is passed as <code>supplierName</code>.</li>
+</ul>
+<p><b>Expected</b></p>
+<ul>
+<li>Sidebar → Suppliers always lands on the directory list.</li>
+<li><b>Add Supplier</b> opens the real form (name, contact, email, phone, terms…). Save writes to the database, list refreshes, success toast after confirmation.</li>
+<li>Empty name shows an inline "Name is required" message.</li>
+</ul>
+<p><b>Files</b>: <code>suppliers_page.dart</code>, <code>partner_directory_view.dart</code>, <code>app_shell.dart</code>, supplier repository.</p>
+<p><b>Fix</b>: wire <code>onAddSupplier</code> to the existing dialog; make directory the default mode; remove <code>'wfgwe'</code>; add blank-name validation.</p>
+<p><b>Verify</b>: SUP-01…SUP-09, LAY-*-Add Supplier dialog.</p>
+<p>Note: SUP-08/SUP-09 (row "…" menu) need the next run's diagnostics; the row menu is not a plain <code>PopupMenuButton</code>. Confirm it opens Edit/Delete by hand.</p>
+<hr>
+<h2>H-02 Duplicate names accepted (Suppliers, Collections)</h2>
+<p><b>Error</b>: SUP-02 – two suppliers differing only in capitalization are both saved. COL-02 – the DB accepts duplicate collection names (warning).</p>
+<p><b>Why</b>: no case-insensitive unique constraint per business; UI does not check either.</p>
+<p><b>Expected</b>: second save is rejected with a readable message ("A supplier named X already exists"). Same for collections.</p>
+<p><b>Files</b>: supplier and collection repositories, add/edit dialogs, <code>supabase/migrations/</code> (new one).</p>
+<p><b>Fix</b>: new migration adding <code>CREATE UNIQUE INDEX IF NOT EXISTS ... ON suppliers (business_id, lower(btrim(name)))</code> and the same for collections. <b>Before creating the index, detect and handle existing duplicates</b> (the migration must not fail on real data – e.g. rename with a suffix or abort with a clear message). Map the unique-violation error (<code>23505</code>) to a friendly message in the repositories.</p>
+<p><b>Verify</b>: SUP-02, COL-02.</p>
+<hr>
+<h2>H-04 Transfers page is mostly placeholder and the backend is missing</h2>
+<p><b>Error</b></p>
+<ul>
+<li>Header always says <b>"3 transfers active"</b> (<code>transfers_page.dart:380</code>), regardless of data.</li>
+<li><b>Create Transfer</b> (<code>transfers_page.dart:~410</code>) only shows the toast "Create stock transfer workflow initialized." – no form.</li>
+<li>Empty state (<code>transfers_page.dart:~1187</code>) says "Add another location before creating an inter-location transfer" although 13 locations exist.</li>
+<li>In <code>new_stock_transfer_view.dart</code>: <b>Save Draft</b> shows a fake success toast; <b>Ship Transfer</b> is permanently disabled with developer wording.</li>
+<li>Database has no transfer tables deployed; migration <code>028</code> is missing from the folder and defective.</li>
+</ul>
+<p><b>Expected</b></p>
+<ul>
+<li>Header shows the real count of in-flight transfers (0 when none).</li>
+<li>Create Transfer opens the New Transfer form: from-location, to-location (different), product lines with quantity ≤ available stock, notes.</li>
+<li>Save Draft persists a draft; Ship deducts stock at source (ledger entry), Receive adds stock at destination; all through RPCs with permission <code>transfers.manage</code>.</li>
+<li>Empty state only asks for another location when the business has fewer than 2 locations.</li>
+</ul>
+<p><b>Files</b>: <code>transfers_page.dart</code>, <code>new_stock_transfer_view.dart</code>, transfer repository (create if missing), <code>inventory_ledger_repository.dart</code>, new migration <code>03x_transfers.sql</code>.</p>
+<p><b>Fix</b>: create transfer tables (<code>stock_transfers</code>, <code>stock_transfer_lines</code>) with RLS, RPCs <code>create_stock_transfer</code>, <code>ship_stock_transfer</code>, <code>receive_stock_transfer</code> that write the append-only <code>inventory_ledger</code> atomically and reject insufficient stock. Replace every hard-coded/fake element above with real data. Remember the test project never had <code>028</code>, so your migration must work on a fresh DB.</p>
+<p><b>Verify</b>: TRF-01…TRF-09, LAY-*-New Transfer form. Stock totals must reconcile after a ship + receive.</p>
+<hr>
+<h2>H-05 Purchasing: "Create PO" dead, demo control visible, table missing</h2>
+<p><b>Error</b></p>
+<ul>
+<li><b>Create PO</b> (<code>purchasing_page.dart:~546</code>) only calls <code>_showFeedback('Create Purchase Order workflow')</code>.</li>
+<li>A <b>"Simulate Cashier Role"</b> button is visible to users (<code>purchasing_page.dart:~594</code>).</li>
+<li>The table <code>purchase_orders</code> does not exist.</li>
+<li><code>create_purchase_order_view.dart</code> shows fake toasts ("Purchase Order created successfully.", "Draft saved.").</li>
+</ul>
+<p><b>Expected</b></p>
+<ul>
+<li>Create PO opens the form: supplier (from Suppliers), destination location, lines (product, qty, unit cost), expected date. Save Draft / Create PO persist to DB; list shows real POs; receiving a PO adds stock via the ledger.</li>
+<li>No "simulate role" control anywhere in user UI.</li>
+</ul>
+<p><b>Files</b>: <code>purchasing_page.dart</code>, <code>create_purchase_order_view.dart</code>, purchasing repository, new migration.</p>
+<p><b>Fix</b>: new migration with <code>purchase_orders</code> and <code>purchase_order_lines</code> (RLS, permission <code>purchasing.manage</code>), RPCs for create/receive; wire the UI; remove the simulate button (and the <code>accessRestricted</code> mode trigger only if nothing else uses it). Replace fake toasts with real confirmation.</p>
+<p><b>Verify</b>: PUR-01…PUR-07, LAY-*-Create Purchase Order form.</p>
+<hr>
+<h2>H-03 Team page is static sample data; managers cannot remove members</h2>
+<p><b>Error</b></p>
+<ul>
+<li>SCN-26: Team page lists 0 of the 10 real invited employees – it shows hard-coded sample people. The Settings roles screen lists roles that do not exist.</li>
+<li>SCN-16A: a Store Manager cannot remove employees.</li>
+</ul>
+<p><b>Why</b>: <code>team_access_view.dart</code> renders sample lists instead of calling <code>list_team_invitations</code> / the membership tables.</p>
+<p><b>Expected</b></p>
+<ul>
+<li>Team shows real members and pending invitations with real roles (Owner, Store Manager, Cashier, Inventory Staff), status, and actions gated by permission.</li>
+<li>Settings shows only the four real roles.</li>
+<li>Decide and document the rule for SCN-16A: either managers may remove non-owner members (then fix RPC/RLS) or they may not (then the test expectation changes – tell me).</li>
+</ul>
+<p><b>Files</b>: <code>team_access_view.dart</code>, Settings roles screen, team/membership repository, <code>update_team_member_role</code>, <code>revoke_team_invitation</code> RPCs.</p>
+<p><b>Verify</b>: SCN-06, SCN-15…SCN-18, SCN-26.</p>
+<hr>
+<h2>H-06 Overflow at supported window sizes</h2>
+<p>Window minimum is 1100×720, so these are real.</p>
+<table><thead><tr><th>Screen</th><th>Condition</th><th>Overflow</th><th>Location</th></tr></thead><tbody><tr><td>Overview</td><td>1440×900</td><td>25–56 px</td><td><code>overview_page.dart:2002:14</code></td></tr><tr><td>Overview</td><td>1600×900</td><td>14 px</td><td><code>overview_page.dart:2002:14</code></td></tr><tr><td>Overview</td><td>140% text</td><td>–</td><td><code>overview_page.dart:1464:24</code></td></tr><tr><td>Sales</td><td>140% text</td><td>167 px</td><td><code>sales_page.dart:886:12</code>, <code>:1192:11</code></td></tr><tr><td>Purchasing</td><td>140% text</td><td>88 px</td><td><code>purchasing_page.dart:443:12</code></td></tr><tr><td>Insights</td><td>140% text</td><td>153 px</td><td><code>restock_recommendation_view.dart:90:12</code></td></tr><tr><td>Team</td><td>140% text</td><td>7.6 px</td><td><code>team_access_view.dart:1438:20</code></td></tr></tbody></table>
+<p><b>Fix</b>: wrap the overflowing <code>Row</code>s in <code>Expanded</code>/<code>Flexible</code>/<code>Wrap</code>, allow text <code>maxLines</code> + ellipsis, or make the container scrollable. Do not shrink fonts globally.</p>
+<p><b>Verify</b>: layout suite (<code>LAY-*</code>), all sizes 1100×720 → 1920×1080 and 140% text must show zero overflow.</p>
+<hr>
+<h2>H-08 Sales: crash "setState() after dispose" when leaving the New Sale screen (found in run 20261001_112739)</h2>
+<p><b>Error</b>: opening/leaving Customers while a New Sale view is mounted throws <code>Failed assertion: '_lifecycleState != _ElementLifecycle.defunct'</code> at <code>new_sale_view.dart:768</code> (<code>_triggerTaxQuote</code>), called from <code>_persistActiveSession</code> (<code>new_sale_view.dart:633</code>). Test case <code>NAV-Customers</code>.</p>
+<p><b>Why</b>: <code>_persistActiveSession</code> ends with <code>_triggerTaxQuote()</code>, which calls <code>setState</code> when the cart is empty (and again after the debounced quote returns). It runs while the widget is being disposed or after it was disposed (dispose-time persist, or a late async quote response).</p>
+<p><b>Expected</b>: leaving the sale screen never throws. The quote request is cancelled on dispose and no <code>setState</code> runs on an unmounted state.</p>
+<p><b>Files</b>: <code>lib/features/sales/presentation/widgets/new_sale_view.dart</code> (<code>_persistActiveSession</code>, <code>_triggerTaxQuote</code>, <code>dispose</code>, the async quote callback), <code>ActiveSaleSession</code>.</p>
+<p><b>Fix</b>: guard every <code>setState</code> in the quote path with <code>if (!mounted) return;</code>; cancel <code>_quoteDebounceTimer</code> in <code>dispose()</code>; do not call <code>_triggerTaxQuote()</code> from a persist that is invoked by <code>dispose</code>. Keep the quote revision check so stale responses are ignored. Do not change totals, tax or payment logic.</p>
+<p><b>Verify</b>: <code>NAV-Customers</code> and every other NAV-* case pass with no "Unhandled framework exception"; make a sale and confirm totals are unchanged.</p>
+<hr>
+<h2>H-09 No way to delete an account (test LIFE-06)</h2>
+<p><b>Error</b>: there is no delete-account button on Profile or Settings, and no delete-account function in the database. Users cannot remove their account or their data.</p>
+<p><b>Expected</b>: Profile (or Settings) has a "Delete account" action behind a confirmation dialog that asks the user to type their email or password. It must:</p>
+<ul>
+<li>block the Owner of a business with other active members until they transfer ownership or delete the business (show a clear message);</li>
+<li>for a sole owner, offer "Delete account and business" and say what will be erased;</li>
+<li>remove the user's sign-in, and any membership rows, then sign out and return to the login screen;</li>
+<li>keep the append-only inventory ledger and sales intact for audit (anonymise the user reference rather than deleting history).</li>
+</ul>
+<p><b>Files</b>: <code>lib/features/profile/presentation/pages/profile_page.dart</code>, <code>lib/core/auth/auth_service.dart</code>, a new migration <code>03x_delete_account.sql</code>.</p>
+<p><b>Fix</b>: new <code>SECURITY DEFINER</code> function <code>delete_my_account()</code> that checks <code>auth.uid()</code>, applies the rules above, anonymises references, and deletes the auth user (Supabase requires a privileged function or an Edge Function with the service role for removing <code>auth.users</code>; <b>never put a service-role key in the Flutter app</b>). Name the function <code>delete_my_account</code> (the test probes this name; if you choose another, tell me). Add the UI with the confirmation flow, a loading state and readable errors. New migration only, UTF-8 without BOM, RLS intact, invariant <code>DO $$</code> block.</p>
+<p><b>Verify</b>: LIFE-06 (account can no longer sign in after deletion), plus manual: a member removed earlier cannot see business data.</p>
+<hr>
+<h2>H-10 Database CPU saturation: a 1.5-hour test run overloads the Supabase project</h2>
+<p><b>Error</b>: the test project (only 17 businesses) shows "high CPU usage, performance is affected". Requests fail with <code>PGRST003 Timed out acquiring connection from connection pool</code> and <code>PGRST002 Could not query the database for the schema cache</code> (run 20261001_112739 and the next one). One business with 10 employees, ~20 products and a few dozen sales should not do this.</p>
+<p><b>Why (to be proven, not assumed)</b>: likely candidates are (a) RLS policies calling <code>has_business_permission(...)</code> per row with no <code>STABLE</code>/caching (wrap in <code>(select ...)</code>), (b) missing indexes on <code>business_id</code>, <code>location_id</code>, <code>product_id</code>, <code>created_at</code> for <code>inventory_ledger</code>, <code>inventory_balances</code>, <code>sales</code>, <code>sale_items</code>, <code>team_members</code>, (c) the dashboard and list screens firing many parallel queries or re-querying on every rebuild, (d) realtime/polling timers that never stop, (e) views that aggregate the whole ledger on every call.</p>
+<p><b>Expected</b>: a normal session (open Overview, Inventory, Sales, make a sale) uses a handful of cheap indexed queries; the full automated run finishes without PGRST002/003 on a free-tier project.</p>
+<p><b>Files</b>: <code>supabase/migrations/</code> (policies, views, indexes), <code>lib/features/*/data/*_repository.dart</code>, <code>overview_page.dart</code>, <code>app_bootstrap_service.dart</code>, any <code>Timer.periodic</code> / realtime subscription.</p>
+<p><b>Fix</b>: use <code>pg_stat_statements</code> (the user will supply the top-queries result) and <code>EXPLAIN (ANALYZE, BUFFERS)</code> on the worst queries before changing anything. Then add indexes and rewrite RLS to use <code>(select auth.uid())</code> and an initplan-friendly permission check, in a NEW migration; reduce duplicate queries and cancel timers/subscriptions in <code>dispose</code>. Do not change query results, permissions or table shapes.</p>
+<p><b>Verify</b>: re-run <code>RUN_TESTS.bat</code>; no PGRST002/003, and the Supabase CPU chart stays below the warning level. Report before/after timings for the 3 worst queries.</p>
+<hr>
+<h2>H-07 Still open from earlier prompts (see Run_130900 / Run_155726)</h2>
+<ul>
+<li>No returns/refunds: <code>sales.refund</code> is granted but nothing implements it.</li>
+<li>G-01: <code>_triggerTaxQuote</code> unreferenced (<code>new_sale_view.dart:~719</code>), so tax quote is never requested.</li>
+<li>GST registration cannot be set in the UI.</li>
+<li><code>AuthorizationService.can()</code> fails open when permissions are unknown – it should fail closed.</li>
+<li>19 dead buttons (see the earlier brief).</li>
+<li>Fonts are not bundled and <code>textTheme</code> is unused – bundle Inter or set the theme.</li>
+<li>70 failing unit tests.</li>
+</ul>
+<hr>
+<h2>Test-side notes (for me, not for you)</h2>
+<ul>
+<li>SUP-08/SUP-09 wait for the next report.</li>
+<li>Product images for SCN-03B will be uploaded by the user later.</li>
+</ul>
+<h2>Definition of done</h2>
+<ol>
+<li><code>flutter analyze</code> clean for touched files; unit tests ≥ 502 passing, none newly failing.</li>
+<li>No fake toasts, no placeholder strings, no developer controls in any user flow above.</li>
+<li>New migrations apply on a fresh database and on the current test project without error.</li>
+<li>The user re-runs <code>RUN_TESTS.bat</code>: SUP, COL, TRF, PUR, SCN-16A/26 and all LAY cases pass, and nothing that passed before regresses.</li>
+<li>Give me a short changelog: per item – files changed, migrations added, anything you decided differently and why.</li>
+</ol></body></html>

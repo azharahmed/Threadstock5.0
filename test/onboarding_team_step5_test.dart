@@ -14,6 +14,7 @@ class _FakeLocationRepository extends LocationRepository {
   Future<List<StockLocation>> getLocations({
     String? businessId,
     bool onlyActive = true,
+    bool requireFresh = false,
   }) async {
     return _stubbedLocations;
   }

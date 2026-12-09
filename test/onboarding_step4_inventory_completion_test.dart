@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:threadstock/app/router/app_router.dart';
+import 'package:threadstock/core/auth/authorization_service.dart';
 import 'package:threadstock/core/navigation/navigation_guard.dart';
 import 'package:threadstock/core/business/current_business_service.dart';
 import 'package:threadstock/features/inventory/presentation/pages/inventory_page.dart';
@@ -8,6 +9,7 @@ import 'package:threadstock/features/onboarding/data/onboarding_repository.dart'
 import 'package:threadstock/features/onboarding/domain/models/onboarding_progress.dart';
 import 'package:threadstock/features/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:threadstock/features/onboarding/presentation/widgets/team_onboarding_view.dart';
+import 'package:threadstock/features/settings/data/team_roles_repository.dart';
 import 'package:threadstock/features/settings/presentation/pages/settings_page.dart';
 import 'package:threadstock/features/settings/presentation/widgets/team_access_view.dart';
 
@@ -156,7 +158,8 @@ void main() {
       expect(
         skipBtn.onPressed,
         isNotNull,
-        reason: 'Skip & Go to Dashboard should be enabled once method is selected',
+        reason:
+            'Skip & Go to Dashboard should be enabled once method is selected',
       );
 
       // Click Skip & Go to Dashboard
@@ -351,11 +354,18 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      const testBizUuid = '00000000-0000-4000-8000-000000000123';
+      CurrentBusinessService.instance.setCurrentBusinessId(testBizUuid);
+      AuthorizationService.instance.setPermissionsForTesting(isOwner: true);
+      TeamRolesRepository.setTestingFixtures(roles: const [], members: const []);
+      addTearDown(() {
+        TeamRolesRepository.clearTestingFixtures();
+        AuthorizationService.instance.resetForTesting();
+      });
+
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(
-            body: SettingsPage(initialSection: 'team_directory'),
-          ),
+          home: Scaffold(body: SettingsPage(initialSection: 'team_directory')),
         ),
       );
       await tester.pumpAndSettle();

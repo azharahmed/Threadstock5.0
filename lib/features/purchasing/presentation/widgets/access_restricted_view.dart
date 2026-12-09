@@ -171,7 +171,7 @@ class _AccessRestrictedViewState extends State<AccessRestrictedView> {
                         // Title
                         Text(
                           'Access Restricted',
-                          style: GoogleFonts.cormorantGaramond(
+                          style: GoogleFonts.inter(
                             fontSize: 28,
                             fontWeight: FontWeight.w700,
                             color: const Color(0xFF181513),
@@ -332,7 +332,7 @@ class _AccessRestrictedViewState extends State<AccessRestrictedView> {
                         children: [
                           Text(
                             '“Right access to the right people\nkeeps your business secure.”',
-                            style: GoogleFonts.cormorantGaramond(
+                            style: GoogleFonts.inter(
                               fontSize: 15.5,
                               fontStyle: FontStyle.italic,
                               fontWeight: FontWeight.w600,

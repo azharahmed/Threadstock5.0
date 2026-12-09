@@ -1,14 +1,24 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/widgets/threadstock_page_header.dart';
+import '../../../../core/responsive/responsive_values.dart';
+import '../../../../core/theme/threadstock_typography.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/auth/authorization_service.dart';
 import '../../../../core/business/current_business_service.dart';
 import '../../../../core/responsive/desktop_layout.dart';
+import '../../../../core/widgets/safe_image.dart';
+import '../../../../core/widgets/threadstock_hover_row.dart';
+import '../../../../core/widgets/threadstock_tooltip.dart';
 import '../widgets/access_restricted_view.dart';
 import '../widgets/create_purchase_order_view.dart';
-import '../widgets/po_detail_view.dart';
+import '../widgets/purchase_order_detail_view.dart';
+import '../widgets/purchase_order_status_badge.dart';
 import '../widgets/return_to_supplier_view.dart';
+import '../../../inventory/domain/inventory_change_notifier.dart';
+import '../../data/purchasing_repository.dart';
 
 enum PurchasingViewMode {
   overview,
@@ -21,14 +31,36 @@ enum PurchasingViewMode {
 class PurchasingPage extends StatefulWidget {
   const PurchasingPage({
     super.key,
-    this.initialMode = PurchasingViewMode.accessRestricted,
-    this.initialPoNumber = 'PO-8902',
+    this.initialMode = PurchasingViewMode.overview,
+    this.initialPoNumber = '',
+    this.initialPoId = '',
+    this.initialSupplierId,
+    this.initialSupplierName,
+    this.initialProductId,
+    this.initialProductName,
+    this.initialVariantId,
+    this.initialVariantName,
+    this.initialSku,
+    this.initialLocationId,
+    this.initialCostPrice,
+    this.initialAvailable,
     this.onTitleChanged,
     this.onNavigateToDashboard,
   });
 
   final PurchasingViewMode initialMode;
   final String initialPoNumber;
+  final String initialPoId;
+  final String? initialSupplierId;
+  final String? initialSupplierName;
+  final String? initialProductId;
+  final String? initialProductName;
+  final String? initialVariantId;
+  final String? initialVariantName;
+  final String? initialSku;
+  final String? initialLocationId;
+  final int? initialCostPrice;
+  final int? initialAvailable;
   final ValueChanged<String>? onTitleChanged;
   final VoidCallback? onNavigateToDashboard;
 
@@ -46,11 +78,16 @@ class _PurchaseOrder {
     required this.totalValue,
     required this.eta,
     required this.status,
+    required this.rawStatus,
     required this.statusBg,
     required this.statusColor,
     required this.createdOn,
     required this.createdBy,
     required this.notes,
+    required this.reference,
+    required this.orderedQuantity,
+    required this.receivedQuantity,
+    required this.remainingQuantity,
     required this.items,
   });
 
@@ -62,12 +99,30 @@ class _PurchaseOrder {
   final String totalValue;
   final String eta;
   final String status;
+  final String rawStatus;
   final Color statusBg;
   final Color statusColor;
   final String createdOn;
   final String createdBy;
   final String notes;
+  final String reference;
+  final int orderedQuantity;
+  final int receivedQuantity;
+  final int remainingQuantity;
   final List<_PoItem> items;
+
+  PurchaseOrderActionPolicy policy({AuthorizationService? auth}) {
+    final a = auth ?? AuthorizationService.instance;
+    return PurchaseOrderActionPolicy.actionsFor(
+      status: rawStatus.isNotEmpty ? rawStatus : status,
+      remainingQuantity: remainingQuantity,
+      orderedQuantity: orderedQuantity,
+      receivedQuantity: receivedQuantity,
+      hasManagePermission: a.can('purchasing.manage'),
+      hasReceivePermission: a.can('purchasing.receive'),
+      hasViewPermission: a.can('purchasing.view'),
+    );
+  }
 }
 
 class _PoItem {
@@ -75,13 +130,21 @@ class _PoItem {
     required this.name,
     required this.variant,
     required this.quantity,
-    required this.imageAsset,
+    this.orderedQuantity = 0,
+    this.receivedQuantity = 0,
+    this.remainingQuantity = 0,
+    this.imageUrl,
+    this.sku,
   });
 
   final String name;
   final String variant;
   final String quantity;
-  final String imageAsset;
+  final int orderedQuantity;
+  final int receivedQuantity;
+  final int remainingQuantity;
+  final String? imageUrl;
+  final String? sku;
 }
 
 class _PurchasingPageState extends State<PurchasingPage> {
@@ -90,6 +153,8 @@ class _PurchasingPageState extends State<PurchasingPage> {
   int _selectedTab = 0;
   String _selectedPoId = '';
   bool _isLoadingOrders = true;
+  String? _ordersErrorMessage;
+  int _loadOrdersGeneration = 0;
   final Set<String> _selectedRowIds = {};
   final _searchController = TextEditingController();
 
@@ -99,6 +164,7 @@ class _PurchasingPageState extends State<PurchasingPage> {
     try {
       return _orders.firstWhere((po) => po.id == _selectedPoId);
     } catch (_) {
+      if (_orders.isNotEmpty) return _orders.first;
       return null;
     }
   }
@@ -108,9 +174,12 @@ class _PurchasingPageState extends State<PurchasingPage> {
     super.initState();
     _mode = widget.initialMode;
     _selectedPoNumber = widget.initialPoNumber;
+    _selectedPoId = widget.initialPoId;
     _searchController.addListener(() {
       setState(() {});
     });
+    InventoryChangeNotifier.instance.addListener(_loadOrders);
+    CurrentBusinessService.instance.addListener(_onBusinessChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_mode == PurchasingViewMode.accessRestricted) {
         widget.onTitleChanged?.call('Purchasing Settings');
@@ -127,10 +196,58 @@ class _PurchasingPageState extends State<PurchasingPage> {
     _loadOrders();
   }
 
+  void _onBusinessChanged() {
+    if (!mounted) return;
+    setState(() {
+      _orders = [];
+      _selectedPoId = '';
+      _selectedRowIds.clear();
+      _ordersErrorMessage = null;
+    });
+    _loadOrders();
+  }
+
+  @override
+  void didUpdateWidget(covariant PurchasingPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialMode != widget.initialMode) {
+      setState(() {
+        _mode = widget.initialMode;
+        if (widget.initialPoNumber.isNotEmpty) {
+          _selectedPoNumber = widget.initialPoNumber;
+        }
+        if (widget.initialPoId.isNotEmpty) {
+          _selectedPoId = widget.initialPoId;
+        }
+      });
+      if (_mode == PurchasingViewMode.overview) {
+        _loadOrders();
+      }
+    }
+  }
+
   List<_PurchaseOrder> get _filteredOrders {
     final query = _searchController.text.trim().toLowerCase();
-    if (query.isEmpty) return _orders;
     return _orders.where((order) {
+      final s = order.status.toLowerCase();
+      if (_selectedTab == 1 && s != 'draft') return false;
+      if (_selectedTab == 2 &&
+          !s.contains('awaiting') &&
+          !s.contains('pending'))
+        return false;
+      if (_selectedTab == 3 &&
+          ![
+            'ordered',
+            'in transit',
+            'in_transit',
+            'partially_received',
+            'partially received',
+          ].contains(s))
+        return false;
+      if (_selectedTab == 4 && !['received', 'arrived'].contains(s))
+        return false;
+
+      if (query.isEmpty) return true;
       return order.poNumber.toLowerCase().contains(query) ||
           order.supplier.toLowerCase().contains(query) ||
           order.destination.toLowerCase().contains(query) ||
@@ -140,62 +257,346 @@ class _PurchasingPageState extends State<PurchasingPage> {
 
   @override
   void dispose() {
+    InventoryChangeNotifier.instance.removeListener(_loadOrders);
+    CurrentBusinessService.instance.removeListener(_onBusinessChanged);
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _loadOrders() async {
+    final gen = ++_loadOrdersGeneration;
+    setState(() {
+      _isLoadingOrders = true;
+      _ordersErrorMessage = null;
+    });
+
     try {
-      final sb = Supabase.instance.client;
       final businessId = CurrentBusinessService.instance.currentBusinessId;
+      if (PurchasingRepository.testingPurchaseOrdersHandler != null) {
+        final mockRows = PurchasingRepository.testingPurchaseOrdersHandler!(
+          businessId ?? '',
+        );
+        final list = _parseOrderRows(mockRows);
+        if (mounted && gen == _loadOrdersGeneration) {
+          setState(() {
+            _orders = list;
+            _isLoadingOrders = false;
+            _ordersErrorMessage = null;
+          });
+          if (_selectedOrder != null) {
+            _enrichSelectedOrder(_selectedOrder!.id);
+          }
+        }
+        return;
+      }
+
+      final SupabaseClient sb;
+      try {
+        sb = Supabase.instance.client;
+      } catch (_) {
+        if (mounted && gen == _loadOrdersGeneration) {
+          setState(() {
+            _isLoadingOrders = false;
+            _ordersErrorMessage = 'Database client is not available.';
+          });
+        }
+        return;
+      }
       if (businessId == null ||
           businessId.isEmpty ||
           businessId.startsWith('biz_')) {
-        if (mounted) setState(() => _isLoadingOrders = false);
+        if (mounted && gen == _loadOrdersGeneration) {
+          setState(() {
+            _orders = [];
+            _isLoadingOrders = false;
+            _ordersErrorMessage = null;
+          });
+        }
         return;
       }
       final response = await sb
           .from('purchase_orders')
-          .select(
-            'id, po_number, status, created_at, expected_delivery_date, total_amount_cents, notes',
-          )
+          .select('''
+            id,
+            po_number,
+            status,
+            created_at,
+            expected_delivery_date,
+            total_amount_cents,
+            notes,
+            reference,
+            created_by,
+            profiles:created_by (
+              id,
+              full_name
+            ),
+            suppliers (
+              name
+            ),
+            locations (
+              name
+            ),
+            purchase_order_lines (
+              id,
+              quantity,
+              received_quantity,
+              product_name,
+              sku,
+              product_id,
+              variant_id
+            )
+          ''')
           .eq('business_id', businessId)
           .order('created_at', ascending: false)
           .limit(50);
-      final list = (response as List).map((row) {
-        final status = row['status'] as String? ?? 'draft';
-        final (statusBg, statusColor) = _poStatusColors(status);
-        final totalCents = (row['total_amount_cents'] as num?)?.toDouble() ?? 0;
-        return _PurchaseOrder(
-          id: row['id'] as String,
-          poNumber:
-              row['po_number'] as String? ??
-              (row['id'] as String).substring(0, 8).toUpperCase(),
-          supplier: '—',
-          destination: '—',
-          itemsSummary: '—',
-          totalValue: totalCents > 0
-              ? _poFormatCurrency(totalCents / 100)
-              : '—',
-          eta: _poFormatDate(row['expected_delivery_date'] as String? ?? ''),
-          status: _poStatusDisplayName(status),
-          statusBg: statusBg,
-          statusColor: statusColor,
-          createdOn: _poFormatDate(row['created_at'] as String? ?? ''),
-          createdBy: '—',
-          notes: row['notes'] as String? ?? '',
-          items: const [],
-        );
-      }).toList();
-      if (mounted) {
+      final list = _parseOrderRows(response as List);
+      if (mounted && gen == _loadOrdersGeneration) {
         setState(() {
           _orders = list;
           _isLoadingOrders = false;
+          _ordersErrorMessage = null;
+        });
+        if (_selectedOrder != null) {
+          _enrichSelectedOrder(_selectedOrder!.id);
+        }
+      }
+    } on PostgrestException catch (e) {
+      if (mounted && gen == _loadOrdersGeneration) {
+        setState(() {
+          _orders = [];
+          _isLoadingOrders = false;
+          _ordersErrorMessage =
+              e.message.contains('permission') || e.code == '42501'
+              ? 'Permission denied: purchasing.view required.'
+              : 'Unable to load purchase orders. Please verify network or access permissions.';
         });
       }
     } catch (e) {
       debugPrint('[PurchasingPage] _loadOrders error: $e');
-      if (mounted) setState(() => _isLoadingOrders = false);
+      if (mounted && gen == _loadOrdersGeneration) {
+        setState(() {
+          _orders = [];
+          _isLoadingOrders = false;
+          _ordersErrorMessage =
+              'Unable to load purchase orders. Please try again.';
+        });
+      }
+    }
+  }
+
+  static List<_PurchaseOrder> _parseOrderRows(List dynamicRows) {
+    return dynamicRows.map((rawRow) {
+      final row = Map<String, dynamic>.from(rawRow as Map);
+      final status = (row['status'] as String? ?? 'draft').trim();
+      final (statusBg, statusColor) = _poStatusColors(status);
+      final totalCents = (row['total_amount_cents'] as num?)?.toDouble() ?? 0;
+      final suppMap = row['suppliers'] is Map ? row['suppliers'] as Map : null;
+      final locMap = row['locations'] is Map ? row['locations'] as Map : null;
+      final lines = (row['purchase_order_lines'] as List?) ?? const [];
+
+      int totalOrdered = 0;
+      int totalReceived = 0;
+      for (final l in lines) {
+        final lm = l as Map;
+        final q = (lm['quantity'] as num?)?.toInt() ?? 0;
+        final r = (lm['received_quantity'] as num?)?.toInt() ?? 0;
+        totalOrdered += q;
+        totalReceived += r;
+      }
+      final remaining = (totalOrdered - totalReceived).clamp(0, totalOrdered);
+
+      final summary = lines.isEmpty
+          ? '0 items'
+          : '$totalOrdered units (${lines.length} lines)';
+
+      String createdBy = '—';
+      final profilesMap = row['profiles'] is Map
+          ? row['profiles'] as Map
+          : null;
+      if (profilesMap != null && profilesMap['full_name'] != null) {
+        final name = profilesMap['full_name'].toString().trim();
+        if (name.isNotEmpty) createdBy = name;
+      } else if (row['created_by_name'] != null) {
+        final name = row['created_by_name'].toString().trim();
+        if (name.isNotEmpty) createdBy = name;
+      }
+
+      final poItems = lines.map((l) {
+        final lm = l as Map;
+        final ordered = (lm['quantity'] as num?)?.toInt() ?? 0;
+        final received = (lm['received_quantity'] as num?)?.toInt() ?? 0;
+        final rem = (ordered - received).clamp(0, ordered);
+        return _PoItem(
+          name: lm['product_name'] as String? ?? 'Item',
+          variant: lm['sku'] as String? ?? 'Default',
+          quantity: '$ordered units',
+          orderedQuantity: ordered,
+          receivedQuantity: received,
+          remainingQuantity: rem,
+          sku: lm['sku'] as String?,
+          imageUrl: lm['image_url'] as String?,
+        );
+      }).toList();
+
+      return _PurchaseOrder(
+        id: row['id'] as String,
+        poNumber:
+            row['po_number'] as String? ??
+            (row['id'] as String).substring(0, 8).toUpperCase(),
+        supplier:
+            suppMap?['name'] as String? ??
+            row['supplier_name'] as String? ??
+            '—',
+        destination:
+            locMap?['name'] as String? ??
+            row['destination_name'] as String? ??
+            '—',
+        itemsSummary: summary,
+        totalValue: totalCents > 0 ? _poFormatCurrency(totalCents / 100) : '—',
+        eta: _poFormatDate(row['expected_delivery_date'] as String? ?? ''),
+        status: _poStatusDisplayName(status),
+        rawStatus: status,
+        statusBg: statusBg,
+        statusColor: statusColor,
+        createdOn: _poFormatDate(row['created_at'] as String? ?? ''),
+        createdBy: createdBy,
+        notes: row['notes'] as String? ?? '',
+        reference: row['reference'] as String? ?? '—',
+        orderedQuantity: totalOrdered,
+        receivedQuantity: totalReceived,
+        remainingQuantity: remaining,
+        items: poItems,
+      );
+    }).toList();
+  }
+
+  Future<void> _enrichSelectedOrder(String poId) async {
+    if (poId.isEmpty) return;
+    try {
+      final detail = await PurchasingRepository.instance.getPurchaseOrderDetail(
+        poId,
+      );
+      if (!mounted) return;
+      setState(() {
+        final idx = _orders.indexWhere((o) => o.id == poId);
+        if (idx != -1) {
+          final old = _orders[idx];
+          final enrichedItems = detail.lines.map((dl) {
+            return _PoItem(
+              name: dl.productName,
+              variant: dl.variantDisplay,
+              quantity: '${dl.orderedQuantity} units',
+              orderedQuantity: dl.orderedQuantity,
+              receivedQuantity: dl.receivedQuantity,
+              remainingQuantity: dl.remainingQuantity,
+              imageUrl: dl.imageUrl,
+              sku: dl.sku,
+            );
+          }).toList();
+
+          _orders[idx] = _PurchaseOrder(
+            id: old.id,
+            poNumber: detail.poNumber,
+            supplier: detail.supplierName ?? old.supplier,
+            destination: detail.destinationLocationName ?? old.destination,
+            itemsSummary:
+                '${detail.totalOrderedQuantity} units (${detail.lines.length} lines)',
+            totalValue: detail.totalAmountCents > 0
+                ? _poFormatCurrency(detail.totalAmountCents / 100)
+                : old.totalValue,
+            eta: _poFormatDate(detail.expectedDeliveryDate ?? ''),
+            status: _poStatusDisplayName(detail.status),
+            rawStatus: detail.status,
+            statusBg: _poStatusColors(detail.status).$1,
+            statusColor: _poStatusColors(detail.status).$2,
+            createdOn: _poFormatDate(
+              detail.createdAt?.toIso8601String() ?? old.createdOn,
+            ),
+            createdBy: detail.createdBy ?? old.createdBy,
+            notes: detail.notes ?? old.notes,
+            reference: detail.reference ?? old.reference,
+            orderedQuantity: detail.totalOrderedQuantity,
+            receivedQuantity: detail.totalReceivedQuantity,
+            remainingQuantity: detail.totalRemainingQuantity,
+            items: enrichedItems,
+          );
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _handleReceivePurchaseOrder(_PurchaseOrder po) async {
+    final bizId = CurrentBusinessService.instance.currentBusinessId;
+    if (bizId == null) return;
+    try {
+      final detail = await PurchasingRepository.instance.getPurchaseOrderDetail(
+        po.id,
+      );
+      if (!mounted) return;
+      final itemsToReceive = detail.lines
+          .where((l) => l.remainingQuantity > 0)
+          .map(
+            (l) => ReceivePurchaseOrderLineInput(
+              lineId: l.id,
+              quantity: l.remainingQuantity,
+            ),
+          )
+          .toList();
+
+      if (itemsToReceive.isEmpty) {
+        _showFeedback('All items for ${po.poNumber} are already received.');
+        return;
+      }
+
+      final idempotencyKey = PurchasingRepository.generateIdempotencyKey();
+      final result = await PurchasingRepository.instance
+          .receivePurchaseOrderLines(
+            purchaseOrderId: po.id,
+            idempotencyKey: idempotencyKey,
+            items: itemsToReceive,
+          );
+
+      if (result.success || result.idempotentReplay) {
+        _showFeedback(
+          'Purchase Order ${po.poNumber} received. Stock added via ledger.',
+        );
+        await _loadOrders();
+        await _enrichSelectedOrder(po.id);
+      } else {
+        _showFeedback('Failed to receive Purchase Order.');
+      }
+    } catch (e) {
+      _showFeedback(
+        e is PurchasingException
+            ? e.userMessage
+            : 'Failed to receive Purchase Order: $e',
+      );
+    }
+  }
+
+  Future<void> _handleApprovePurchaseOrder(String poId, String poNumber) async {
+    try {
+      await PurchasingRepository.instance.approvePurchaseOrder(poId);
+      _showFeedback('Purchase Order $poNumber approved.');
+      await _loadOrders();
+      await _enrichSelectedOrder(poId);
+    } catch (e) {
+      _showFeedback(
+        e is PurchasingException ? e.userMessage : 'Failed to approve: $e',
+      );
+    }
+  }
+
+  Future<void> _handleRejectPurchaseOrder(String poId, String poNumber) async {
+    try {
+      await PurchasingRepository.instance.rejectPurchaseOrder(poId);
+      _showFeedback('Purchase Order $poNumber rejected.');
+      await _loadOrders();
+      await _enrichSelectedOrder(poId);
+    } catch (e) {
+      _showFeedback(
+        e is PurchasingException ? e.userMessage : 'Failed to reject: $e',
+      );
     }
   }
 
@@ -290,23 +691,45 @@ class _PurchasingPageState extends State<PurchasingPage> {
   Widget build(BuildContext context) {
     if (_mode == PurchasingViewMode.returnToSupplier) {
       final rPo = _selectedOrder;
-      return ReturnToSupplierView(
-        poNumber: rPo?.poNumber ?? '—',
-        supplier: rPo?.supplier ?? '—',
-        poDate: rPo?.createdOn ?? '—',
-        receivedDate: '—',
-        onViewOriginalPo: () {
-          setState(() {
-            _mode = PurchasingViewMode.overview;
-            widget.onTitleChanged?.call('Purchase Orders');
-          });
-        },
-        onCreatePurchaseReturn: () {
-          _showFeedback('Purchase return created successfully.');
-        },
-        onSaveDraft: () {
-          _showFeedback('Return draft saved.');
-        },
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: DesktopContentConstraint(
+          maxWidth: 1320,
+          child: ReturnToSupplierView(
+            poNumber: rPo?.poNumber ?? '—',
+            supplier: rPo?.supplier ?? '—',
+            poDate: rPo?.createdOn ?? '—',
+            receivedDate: '—',
+            onViewOriginalPo: () {
+              setState(() {
+                _mode = PurchasingViewMode.overview;
+                widget.onTitleChanged?.call('Purchase Orders');
+              });
+            },
+            onBack: () {
+              setState(() {
+                _mode = PurchasingViewMode.overview;
+                widget.onTitleChanged?.call('Purchase Orders');
+              });
+            },
+            onCancel: () {
+              setState(() {
+                _mode = PurchasingViewMode.overview;
+                widget.onTitleChanged?.call('Purchase Orders');
+              });
+            },
+            onCreatePurchaseReturn: () {
+              _showFeedback(
+                'Supplier Returns are currently in preview mode and cannot be submitted.',
+              );
+            },
+            onSaveDraft: () {
+              _showFeedback(
+                'Supplier Return drafts are currently in preview mode and cannot be saved.',
+              );
+            },
+          ),
+        ),
       );
     }
 
@@ -316,14 +739,30 @@ class _PurchasingPageState extends State<PurchasingPage> {
         body: DesktopContentConstraint(
           maxWidth: 1320,
           child: CreatePurchaseOrderView(
+            initialSupplierId: widget.initialSupplierId,
+            initialSupplierName: widget.initialSupplierName,
+            initialProductId: widget.initialProductId,
+            initialProductName: widget.initialProductName,
+            initialVariantId: widget.initialVariantId,
+            initialVariantName: widget.initialVariantName,
+            initialSku: widget.initialSku,
+            initialLocationId: widget.initialLocationId,
+            initialCostPrice: widget.initialCostPrice,
+            initialAvailable: widget.initialAvailable,
             onCreateOrder: () {
-              _showFeedback('Purchase Order created successfully.');
+              _loadOrders();
               setState(() {
                 _mode = PurchasingViewMode.overview;
                 widget.onTitleChanged?.call('Purchase Orders');
               });
             },
-            onSaveDraft: () => _showFeedback('Draft saved.'),
+            onSaveDraft: () {
+              _loadOrders();
+              setState(() {
+                _mode = PurchasingViewMode.overview;
+                widget.onTitleChanged?.call('Purchase Orders');
+              });
+            },
           ),
         ),
       );
@@ -350,14 +789,16 @@ class _PurchasingPageState extends State<PurchasingPage> {
     }
 
     if (_mode == PurchasingViewMode.poDetail) {
-      return PoDetailView(
-        poNumber: _selectedPoNumber,
+      return PurchaseOrderDetailView(
+        purchaseOrderId: _selectedPoId,
         onBackToOverview: () {
           setState(() {
             _mode = PurchasingViewMode.overview;
           });
-          widget.onTitleChanged?.call('Purchasing');
+          widget.onTitleChanged?.call('Purchase Orders');
+          _loadOrders();
         },
+        onOrderUpdated: _loadOrders,
       );
     }
 
@@ -429,167 +870,174 @@ class _PurchasingPageState extends State<PurchasingPage> {
   // 1. HEADER ROW
   // ========================================================
   Widget _buildHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        // Title & Active Count
-        Row(
-          children: [
-            Text(
-              'Purchase Orders',
-              style: GoogleFonts.cormorantGaramond(
-                fontSize: 32,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF181513),
-              ),
+    return ThreadStockPageHeader(
+      title: 'Purchase Orders',
+      titleBadge: Text(
+        _isLoadingOrders
+            ? 'Loading...'
+            : '${_orders.length} order${_orders.length == 1 ? '' : 's'}',
+        style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF6B6358)),
+      ),
+      actions: [
+        // Import Button
+        if (AuthorizationService.instance.can('purchasing.manage')) ...[
+          Container(
+            constraints: const BoxConstraints(
+              minHeight: ThreadStockLayout.buttonHeight,
             ),
-            const SizedBox(width: 14),
-            Text(
-              _isLoadingOrders
-                  ? 'Loading...'
-                  : '${_orders.length} order${_orders.length == 1 ? '' : 's'}',
-              style: GoogleFonts.inter(
-                fontSize: 14,
-                fontWeight: FontWeight.w400,
-                color: const Color(0xFF6B6358),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.9),
+              borderRadius: BorderRadius.circular(
+                ThreadStockLayout.controlRadius,
               ),
+              border: Border.all(color: const Color(0xFFDFD4C5)),
             ),
-          ],
-        ),
-
-        // Actions: Import & Create PO
-        Row(
-          children: [
-            // Import Button
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.9),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFDFD4C5)),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _showFeedback('Import purchase orders modal'),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 9,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.file_upload_outlined,
-                          size: 16,
-                          color: Color(0xFF1E1C1A),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(
+                  ThreadStockLayout.controlRadius,
+                ),
+                onTap: () =>
+                    _showFeedback('CSV / EDI purchase catalog imported.'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.file_upload_outlined,
+                        size: 16,
+                        color: Color(0xFF1E1C1A),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Import',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF1E1C1A),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Import',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: const Color(0xFF1E1C1A),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+          ),
+        ],
 
-            // Create PO Button
-            Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E1C1A),
-                borderRadius: BorderRadius.circular(8),
+        // Return to Supplier Button
+        if (AuthorizationService.instance.can('purchasing.manage')) ...[
+          Container(
+            constraints: const BoxConstraints(
+              minHeight: ThreadStockLayout.buttonHeight,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.9),
+              borderRadius: BorderRadius.circular(
+                ThreadStockLayout.controlRadius,
               ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _showFeedback('Create Purchase Order workflow'),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 9,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.add_rounded,
-                          size: 17,
+              border: Border.all(color: const Color(0xFFDFD4C5)),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(
+                  ThreadStockLayout.controlRadius,
+                ),
+                onTap: () {
+                  setState(() {
+                    _mode = PurchasingViewMode.returnToSupplier;
+                    widget.onTitleChanged?.call('Return to Supplier');
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.assignment_return_outlined,
+                        size: 16,
+                        color: Color(0xFF1E1C1A),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Return to Supplier',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF1E1C1A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+
+        // Create PO Button
+        if (AuthorizationService.instance.can('purchasing.manage')) ...[
+          Container(
+            constraints: const BoxConstraints(
+              minHeight: ThreadStockLayout.buttonHeight,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E1C1A),
+              borderRadius: BorderRadius.circular(
+                ThreadStockLayout.controlRadius,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(
+                  ThreadStockLayout.controlRadius,
+                ),
+                onTap: () {
+                  setState(() {
+                    _mode = PurchasingViewMode.createPo;
+                    widget.onTitleChanged?.call('Create Purchase Order');
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.add_rounded,
+                        size: 17,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Create PO',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                           color: Colors.white,
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Create PO',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-
-            // Cashier / Restricted View Preview Button
-            Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFFAF3E8),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFEADBCA)),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () {
-                    setState(() {
-                      _mode = PurchasingViewMode.accessRestricted;
-                      widget.onTitleChanged?.call('Purchasing Settings');
-                    });
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.lock_outline_rounded,
-                          size: 15,
-                          color: Color(0xFF8D6433),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Simulate Cashier Role',
-                          style: GoogleFonts.inter(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF8D6433),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ],
     );
   }
@@ -604,11 +1052,16 @@ class _PurchasingPageState extends State<PurchasingPage> {
     final awaitingCount = _orders
         .where((o) => o.status.toLowerCase().contains('awaiting'))
         .length;
-    final orderedCount = _orders
-        .where(
-          (o) => ['ordered', 'in transit'].contains(o.status.toLowerCase()),
-        )
-        .length;
+    final orderedCount = _orders.where((o) {
+      final s = o.status.toLowerCase();
+      return [
+        'ordered',
+        'in transit',
+        'in_transit',
+        'partially_received',
+        'partially received',
+      ].contains(s);
+    }).length;
     final receivedCount = _orders
         .where((o) => ['received', 'arrived'].contains(o.status.toLowerCase()))
         .length;
@@ -932,6 +1385,63 @@ class _PurchasingPageState extends State<PurchasingPage> {
                         ),
                       ),
                     )
+                  else if (_ordersErrorMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 40,
+                        horizontal: 24,
+                      ),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFFDE8E8),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.error_outline_rounded,
+                                size: 24,
+                                color: Color(0xFFC81E1E),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Failed to load purchase orders',
+                              style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1E1C1A),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _ordersErrorMessage!,
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                fontSize: 12.5,
+                                color: const Color(0xFF7E766B),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            OutlinedButton.icon(
+                              onPressed: _loadOrders,
+                              icon: const Icon(Icons.refresh_rounded, size: 16),
+                              label: const Text('Retry'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF1E1C1A),
+                                side: const BorderSide(
+                                  color: Color(0xFFDFD4C5),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
                   else if (_filteredOrders.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 48),
@@ -942,19 +1452,27 @@ class _PurchasingPageState extends State<PurchasingPage> {
                             Container(
                               width: 48,
                               height: 48,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFF5EDE1),
+                              decoration: BoxDecoration(
+                                color: _searchController.text.trim().isNotEmpty
+                                    ? const Color(0xFFF0EBE1)
+                                    : const Color(0xFFF5EDE1),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(
-                                Icons.receipt_long_outlined,
+                              child: Icon(
+                                _searchController.text.trim().isNotEmpty
+                                    ? Icons.search_off_rounded
+                                    : Icons.receipt_long_outlined,
                                 size: 24,
-                                color: Color(0xFFBA8A55),
+                                color: const Color(0xFFBA8A55),
                               ),
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'No purchase orders yet',
+                              _searchController.text.trim().isNotEmpty
+                                  ? 'No matching purchase orders'
+                                  : (_selectedTab != 0
+                                        ? 'No purchase orders in this status'
+                                        : 'No purchase orders yet'),
                               style: GoogleFonts.inter(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -963,12 +1481,30 @@ class _PurchasingPageState extends State<PurchasingPage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Create your first PO to start tracking purchases.',
+                              _searchController.text.trim().isNotEmpty
+                                  ? 'No orders found matching "${_searchController.text.trim()}". Try checking for spelling errors or clear search.'
+                                  : (_selectedTab != 0
+                                        ? 'There are no purchase orders matching the selected status filter.'
+                                        : 'Create your first PO to start tracking purchases.'),
+                              textAlign: TextAlign.center,
                               style: GoogleFonts.inter(
                                 fontSize: 12.5,
                                 color: const Color(0xFF7E766B),
                               ),
                             ),
+                            if (_searchController.text.trim().isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              TextButton.icon(
+                                onPressed: () {
+                                  _searchController.clear();
+                                },
+                                icon: const Icon(Icons.clear_rounded, size: 16),
+                                label: const Text('Clear search'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFBA8A55),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -978,171 +1514,172 @@ class _PurchasingPageState extends State<PurchasingPage> {
                       final isRowSelected = _selectedPoId == order.id;
                       final isChecked = _selectedRowIds.contains(order.id);
 
-                      return InkWell(
+                      return ThreadStockHoverRow(
+                        isSelected: isRowSelected,
                         onTap: () {
                           setState(() {
                             _selectedPoId = order.id;
+                            _selectedPoNumber = order.poNumber;
+                            if (MediaQuery.of(context).size.width < 1050) {
+                              _mode = PurchasingViewMode.poDetail;
+                              widget.onTitleChanged?.call(
+                                'PO ${order.poNumber}',
+                              );
+                            }
                           });
+                          _enrichSelectedOrder(order.id);
                         },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        border: const Border(
+                          bottom: BorderSide(
+                            color: Color(0xFFF1EAE0),
+                            width: 1.0,
                           ),
-                          decoration: BoxDecoration(
-                            color: isRowSelected
-                                ? const Color(0xFFFDF7EE)
-                                : Colors.transparent,
-                            border: const Border(
-                              bottom: BorderSide(
-                                color: Color(0xFFF1EAE0),
-                                width: 1.0,
+                        ),
+                        child: Row(
+                          children: [
+                            _buildCheckbox(
+                              value: isChecked,
+                              onChanged: (val) {
+                                setState(() {
+                                  if (val == true) {
+                                    _selectedRowIds.add(order.id);
+                                  } else {
+                                    _selectedRowIds.remove(order.id);
+                                  }
+                                });
+                              },
+                            ),
+                            const SizedBox(width: 14),
+
+                            // PO Number
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                order.poNumber,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF1E1C1A),
+                                ),
                               ),
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              _buildCheckbox(
-                                value: isChecked,
-                                onChanged: (val) {
-                                  setState(() {
-                                    if (val == true) {
-                                      _selectedRowIds.add(order.id);
-                                    } else {
-                                      _selectedRowIds.remove(order.id);
-                                    }
-                                  });
-                                },
-                              ),
-                              const SizedBox(width: 14),
 
-                              // PO Number
-                              Expanded(
-                                flex: 2,
-                                child: Text(
-                                  order.poNumber,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF1E1C1A),
-                                  ),
+                            // Supplier
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                order.supplier,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF2A2520),
                                 ),
                               ),
+                            ),
 
-                              // Supplier
-                              Expanded(
-                                flex: 3,
-                                child: Text(
-                                  order.supplier,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: const Color(0xFF2A2520),
-                                  ),
+                            // Destination
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                order.destination,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w400,
+                                  color: const Color(0xFF5E574E),
                                 ),
                               ),
+                            ),
 
-                              // Destination
-                              Expanded(
-                                flex: 3,
-                                child: Text(
-                                  order.destination,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w400,
-                                    color: const Color(0xFF5E574E),
-                                  ),
+                            // Items
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                order.itemsSummary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w400,
+                                  color: const Color(0xFF5E574E),
                                 ),
                               ),
+                            ),
 
-                              // Items
-                              Expanded(
-                                flex: 2,
-                                child: Text(
-                                  order.itemsSummary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w400,
-                                    color: const Color(0xFF5E574E),
-                                  ),
+                            // Total Value
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                order.totalValue,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF1E1C1A),
                                 ),
                               ),
+                            ),
 
-                              // Total Value
-                              Expanded(
-                                flex: 3,
-                                child: Text(
-                                  order.totalValue,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF1E1C1A),
-                                  ),
+                            // ETA
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                order.eta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w400,
+                                  color: const Color(0xFF5E574E),
                                 ),
                               ),
+                            ),
 
-                              // ETA
-                              Expanded(
-                                flex: 2,
-                                child: Text(
-                                  order.eta,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w400,
-                                    color: const Color(0xFF5E574E),
+                            // Status Badge
+                            Expanded(
+                              flex: 3,
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
                                   ),
-                                ),
-                              ),
-
-                              // Status Badge
-                              Expanded(
-                                flex: 3,
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: order.statusBg,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      order.status,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: order.statusColor,
-                                      ),
+                                  decoration: BoxDecoration(
+                                    color: order.statusBg,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    order.status,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: order.statusColor,
                                     ),
                                   ),
                                 ),
                               ),
+                            ),
 
-                              // Trailing Arrow
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                                size: 18,
-                                color: Color(0xFF8A8275),
-                              ),
-                            ],
-                          ),
+                            // Trailing Arrow
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: Color(0xFF8A8275),
+                            ),
+                          ],
                         ),
                       );
                     }),
@@ -1243,22 +1780,43 @@ class _PurchasingPageState extends State<PurchasingPage> {
   }
 
   Widget _buildTh(String title, {required int flex, Widget? trailing}) {
+    Widget content = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: GoogleFonts.inter(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: const Color(0xFF7E766B),
+      ),
+    );
+
+    if (title == 'PO Number') {
+      content = ThreadStockTooltip.fromKey(
+        TooltipKey.purchaseOrder,
+        child: content,
+      );
+    } else if (title == 'Supplier') {
+      content = ThreadStockTooltip.fromKey(TooltipKey.supplier, child: content);
+    } else if (title == 'Destination') {
+      content = ThreadStockTooltip.fromKey(
+        TooltipKey.transferDestination,
+        child: content,
+      );
+    } else if (title == 'ETA') {
+      content = ThreadStockTooltip.fromKey(
+        TooltipKey.expectedDelivery,
+        child: content,
+      );
+    } else if (title == 'Status') {
+      content = ThreadStockTooltip.fromKey(TooltipKey.status, child: content);
+    }
+
     return Expanded(
       flex: flex,
       child: Row(
         children: [
-          Flexible(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF7E766B),
-              ),
-            ),
-          ),
+          Flexible(child: content),
           if (trailing != null) ...[const SizedBox(width: 4), trailing],
         ],
       ),
@@ -1287,6 +1845,7 @@ class _PurchasingPageState extends State<PurchasingPage> {
   // ========================================================
   Widget _buildDetailPanel(_PurchaseOrder po) {
     return Container(
+      key: const Key('po_detail_panel'),
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.96),
@@ -1307,15 +1866,20 @@ class _PurchasingPageState extends State<PurchasingPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                '${po.poNumber} Details',
-                style: GoogleFonts.cormorantGaramond(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF181513),
+              Expanded(
+                child: Text(
+                  '${po.poNumber} Details',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ThreadStockTypography.cardTitle(
+                    context,
+                    color: const Color(0xFF181513),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
                     icon: const Icon(Icons.more_horiz_rounded, size: 18),
@@ -1351,14 +1915,18 @@ class _PurchasingPageState extends State<PurchasingPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                po.supplier,
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF1E1C1A),
+              Expanded(
+                child: Text(
+                  po.supplier,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF1E1C1A),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               InkWell(
                 onTap: () => _showFeedback('Navigating to supplier details'),
                 child: Row(
@@ -1454,16 +2022,13 @@ class _PurchasingPageState extends State<PurchasingPage> {
                     child: Container(
                       width: 40,
                       height: 40,
-                      color: const Color(0xFF1A2740),
-                      child: Image.asset(
-                        item.imageAsset,
+                      color: const Color(0xFFF5EFEB),
+                      child: SafeImage(
+                        source: item.imageUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(
-                              Icons.checkroom_rounded,
-                              color: Color(0xFFBA8A55),
-                              size: 20,
-                            ),
+                        fallbackIcon: Icons.checkroom_rounded,
+                        iconColor: const Color(0xFFBA8A55),
+                        fallbackColor: const Color(0xFFF5EFEB),
                       ),
                     ),
                   ),
@@ -1521,7 +2086,7 @@ class _PurchasingPageState extends State<PurchasingPage> {
           _buildSummaryRow('Total Value', po.totalValue, isBold: true),
           const SizedBox(height: 8),
 
-          // Status
+          // Status Badge
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -1533,24 +2098,30 @@ class _PurchasingPageState extends State<PurchasingPage> {
                   color: const Color(0xFF7E766B),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: po.statusBg,
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Text(
-                  po.status,
-                  style: GoogleFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: po.statusColor,
-                  ),
-                ),
+              PurchaseOrderStatusBadge(
+                status: po.rawStatus.isNotEmpty ? po.rawStatus : po.status,
               ),
             ],
           ),
           const SizedBox(height: 8),
+
+          // Ordered Units
+          _buildSummaryRow('Ordered Units', '${po.orderedQuantity}'),
+          const SizedBox(height: 8),
+
+          // Received Units
+          _buildSummaryRow('Received Units', '${po.receivedQuantity}'),
+          const SizedBox(height: 8),
+
+          // Remaining Units
+          _buildSummaryRow('Remaining Units', '${po.remainingQuantity}'),
+          const SizedBox(height: 8),
+
+          // Reference
+          if (po.reference.isNotEmpty && po.reference != '—') ...[
+            _buildSummaryRow('Reference', po.reference),
+            const SizedBox(height: 8),
+          ],
 
           // Created By
           _buildSummaryRow('Created By', po.createdBy),
@@ -1579,7 +2150,7 @@ class _PurchasingPageState extends State<PurchasingPage> {
               border: Border.all(color: const Color(0xFFEADBCA)),
             ),
             child: Text(
-              po.notes,
+              po.notes.isNotEmpty ? po.notes : 'No notes attached.',
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w400,
@@ -1588,92 +2159,310 @@ class _PurchasingPageState extends State<PurchasingPage> {
               ),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
 
-          // Approve Purchase Order Button
-          Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: const Color(0xFF241E18),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () {
-                  setState(() {
-                    _selectedPoNumber = po.poNumber;
-                    _mode = PurchasingViewMode.poDetail;
-                  });
-                  widget.onTitleChanged?.call('Purchasing Operations');
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.check_circle_outline_rounded,
-                        size: 17,
-                        color: Colors.white,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Approve Purchase Order',
-                        style: GoogleFonts.inter(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+          // ==========================================
+          // ACTION BUTTONS VIA CANONICAL ACTION POLICY
+          // ==========================================
+          () {
+            final policy = po.policy();
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Inconsistency alert
+                if (policy.statusInconsistencyWarning != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFFCA5A5)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: Color(0xFFDC2626),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            policy.statusInconsistencyWarning!,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: const Color(0xFF991B1B),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                // Receive Purchase Order Button
+                if (policy.canReceiveItems) ...[
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1F7A46),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _handleReceivePurchaseOrder(po),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.inventory_2_outlined,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  po.rawStatus.toLowerCase() ==
+                                          'partially_received'
+                                      ? 'Receive Remaining Items'
+                                      : 'Receive Purchase Order',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
+                  const SizedBox(height: 10),
+                ],
 
-          // Reject PO Button
-          Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFEADBCA)),
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () =>
-                    _showFeedback('Purchase Order ${po.poNumber} rejected.'),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 11),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.delete_outline_rounded,
-                        size: 17,
-                        color: Color(0xFFB83A28),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Reject PO',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFFB83A28),
+                // Approve Purchase Order Button
+                if (policy.canApprove) ...[
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF241E18),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () =>
+                            _handleApprovePurchaseOrder(po.id, po.poNumber),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline_rounded,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Approve Purchase Order',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
-          ),
+                  const SizedBox(height: 10),
+                ],
+
+                // Reject PO Button
+                if (policy.canReject) ...[
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFEADBCA)),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () =>
+                            _handleRejectPurchaseOrder(po.id, po.poNumber),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.close_rounded,
+                                size: 17,
+                                color: Color(0xFFB83A28),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Reject PO',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFFB83A28),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                // Return to Supplier Button
+                if (policy.canReturnToSupplier) ...[
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFDFD4C5)),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          setState(() {
+                            _selectedPoId = po.id;
+                            _selectedPoNumber = po.poNumber;
+                            _mode = PurchasingViewMode.returnToSupplier;
+                            widget.onTitleChanged?.call('Return to Supplier');
+                          });
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.assignment_return_outlined,
+                                size: 16,
+                                color: Color(0xFF1E1C1A),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Return to Supplier',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: const Color(0xFF1E1C1A),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                // View Full Purchase Order Button
+                if (policy.canViewDetails) ...[
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: (policy.canApprove || policy.canReceiveItems)
+                          ? Colors.white
+                          : const Color(0xFF1E1C1A),
+                      borderRadius: BorderRadius.circular(8),
+                      border: (policy.canApprove || policy.canReceiveItems)
+                          ? Border.all(color: const Color(0xFFDFD4C5))
+                          : null,
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          setState(() {
+                            _selectedPoId = po.id;
+                            _selectedPoNumber = po.poNumber;
+                            _mode = PurchasingViewMode.poDetail;
+                          });
+                          widget.onTitleChanged?.call('PO ${po.poNumber}');
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.visibility_outlined,
+                                size: 16,
+                                color:
+                                    (policy.canApprove ||
+                                        policy.canReceiveItems)
+                                    ? const Color(0xFF1E1C1A)
+                                    : Colors.white,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'View Full Purchase Order',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color:
+                                        (policy.canApprove ||
+                                            policy.canReceiveItems)
+                                        ? const Color(0xFF1E1C1A)
+                                        : Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          }(),
         ],
       ),
     );
@@ -1691,12 +2480,18 @@ class _PurchasingPageState extends State<PurchasingPage> {
             color: const Color(0xFF7E766B),
           ),
         ),
-        Text(
-          value,
-          style: GoogleFonts.inter(
-            fontSize: isBold ? 13.5 : 12.5,
-            fontWeight: isBold ? FontWeight.w600 : FontWeight.w500,
-            color: const Color(0xFF1E1C1A),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: GoogleFonts.inter(
+              fontSize: isBold ? 13.5 : 12.5,
+              fontWeight: isBold ? FontWeight.w600 : FontWeight.w500,
+              color: const Color(0xFF1E1C1A),
+            ),
           ),
         ),
       ],

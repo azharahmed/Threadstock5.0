@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:threadstock/app/shell/app_shell.dart';
+import 'package:threadstock/core/auth/authorization_service.dart';
 import 'package:threadstock/features/inventory/data/brand_repository.dart';
 import 'package:threadstock/features/inventory/data/category_repository.dart';
 import 'package:threadstock/features/inventory/data/location_repository.dart';
@@ -35,6 +36,11 @@ void main() {
     mediaRepo = ProductMediaRepository();
     productRepo = ProductRepository(mediaRepository: mediaRepo);
     locationRepo = LocationRepository();
+    AuthorizationService.instance.setPermissionsForTesting(isOwner: true);
+  });
+
+  tearDown(() {
+    AuthorizationService.instance.resetForTesting();
   });
 
   Future<void> pumpDesktop(WidgetTester tester, Widget widget) async {
@@ -47,319 +53,391 @@ void main() {
   }
 
   group('ThreadStock Stock Entry & Breadcrumb Verification', () {
-    testWidgets('1. Create Product Breadcrumb is "Inventory > Add Product" and clicking Inventory navigates to root', (tester) async {
-      await pumpDesktop(tester, const AppShell(initialIndex: 1));
+    testWidgets(
+      '1. Create Product Breadcrumb is "Inventory > Add Product" and clicking Inventory navigates to root',
+      (tester) async {
+        await pumpDesktop(tester, const AppShell(initialIndex: 1));
 
-      // Locate Add Product button on Inventory landing page
-      final addProductButton = find.widgetWithText(ElevatedButton, 'Add Product');
-      expect(addProductButton, findsWidgets);
-      await tester.tap(addProductButton.first);
-      await tester.pumpAndSettle();
+        // Locate Add Product button on Inventory landing page
+        final addProductButton = find.widgetWithText(
+          ElevatedButton,
+          'Add Product',
+        );
+        expect(addProductButton, findsWidgets);
+        await tester.tap(addProductButton.first);
+        await tester.pumpAndSettle();
 
-      // Check breadcrumb hierarchy: should be "Inventory" > "Add Product"
-      // Verify obsolete breadcrumb hierarchy "Products > Setup Ledger" is NOT present
-      expect(find.text('Setup Ledger'), findsNothing);
-      expect(find.text('Catalog Setup'), findsNothing);
+        // Check breadcrumb hierarchy: should be "Inventory" > "Add Product"
+        // Verify obsolete breadcrumb hierarchy "Products > Setup Ledger" is NOT present
+        expect(find.text('Setup Ledger'), findsNothing);
+        expect(find.text('Catalog Setup'), findsNothing);
 
-      // Verify canonical breadcrumb shows "Inventory" and "Add Product"
-      expect(find.text('Add Product'), findsWidgets);
-      expect(find.text('Inventory'), findsWidgets);
+        // Verify canonical breadcrumb shows "Inventory" and "Add Product"
+        expect(find.text('Add Product'), findsWidgets);
+        expect(find.text('Inventory'), findsWidgets);
 
-      // Tapping "Inventory" in breadcrumb must navigate back to root inventory list
-      final inventoryBreadcrumb = find.ancestor(
-        of: find.text('Inventory'),
-        matching: find.byType(InkWell),
-      );
-      expect(inventoryBreadcrumb, findsWidgets);
-      await tester.tap(inventoryBreadcrumb.last);
-      await tester.pumpAndSettle();
+        // Tapping "Inventory" in breadcrumb must navigate back to root inventory list
+        final inventoryBreadcrumb = find.ancestor(
+          of: find.text('Inventory'),
+          matching: find.byType(InkWell),
+        );
+        expect(inventoryBreadcrumb, findsWidgets);
+        await tester.tap(inventoryBreadcrumb.last);
+        await tester.pumpAndSettle();
 
-      while (tester.takeException() != null) {}
+        while (tester.takeException() != null) {}
 
-      // Verified root inventory is reached
-      expect(find.widgetWithText(OutlinedButton, 'Adjust Stock'), findsWidgets);
-      expect(find.widgetWithText(ElevatedButton, 'Add Product'), findsWidgets);
-    });
+        // Verified root inventory is reached
+        expect(
+          find.widgetWithText(OutlinedButton, 'Adjust Stock'),
+          findsWidgets,
+        );
+        expect(
+          find.widgetWithText(ElevatedButton, 'Add Product'),
+          findsWidgets,
+        );
+      },
+    );
 
-    testWidgets('2. Track Stock Levels toggle: OFF hides stock fields, ON shows Location *, Opening Stock, Low Stock Threshold', (tester) async {
-      await pumpDesktop(
-        tester,
-        CreateNewProductView(
-          brandRepository: brandRepo,
-          categoryRepository: categoryRepo,
-          supplierRepository: supplierRepo,
-          productRepository: productRepo,
-          mediaRepository: mediaRepo,
-          locationRepository: locationRepo,
-          businessId: 'test_biz_1',
-        ),
-      );
+    testWidgets(
+      '2. Inventory Tracking cards: "Track Inventory" and "Don\'t Track Inventory" options shown; selecting Don\'t Track hides Opening Inventory section',
+      (tester) async {
+        await pumpDesktop(
+          tester,
+          CreateNewProductView(
+            brandRepository: brandRepo,
+            categoryRepository: categoryRepo,
+            supplierRepository: supplierRepo,
+            productRepository: productRepo,
+            mediaRepository: mediaRepo,
+            locationRepository: locationRepo,
+            businessId: 'test_biz_1',
+          ),
+        );
 
-      // Default: trackStockLevels is true
-      expect(find.text('Track Stock Levels'), findsOneWidget);
-      expect(find.text('Location *'), findsOneWidget);
-      expect(find.text('Opening Stock'), findsOneWidget);
-      expect(find.text('Initial quantity available at this location'), findsOneWidget);
-      expect(find.text('Low Stock Threshold'), findsOneWidget);
+        // Default state: Track Inventory is selected, Opening Inventory section visible
+        expect(find.text('Inventory Tracking'), findsOneWidget);
+        expect(find.text('Track Inventory'), findsOneWidget);
+        expect(find.text("Don't Track Inventory"), findsOneWidget);
 
-      // Toggle Track Stock Levels to OFF
-      final switchFinder = find.byType(Switch);
-      expect(switchFinder, findsOneWidget);
-      await tester.tap(switchFinder);
-      await tester.pumpAndSettle();
+        // Simple product + Track Inventory ON → Opening Inventory section is visible
+        expect(find.text('Opening Inventory'), findsOneWidget);
+        expect(find.text('Opening Stock'), findsOneWidget);
+        expect(find.text('Low-Stock Threshold'), findsOneWidget);
 
-      // Now stock fields must be hidden
-      expect(find.text('Location *'), findsNothing);
-      expect(find.text('Initial quantity available at this location'), findsNothing);
-      expect(find.text('Low Stock Threshold'), findsNothing);
+        // Tap "Don't Track Inventory" card
+        await tester.tap(find.text("Don't Track Inventory"));
+        await tester.pumpAndSettle();
 
-      // Toggle back to ON
-      await tester.tap(switchFinder);
-      await tester.pumpAndSettle();
+        // Opening Inventory section must disappear
+        expect(find.text('Opening Inventory'), findsNothing);
+        expect(find.text('Opening Stock'), findsNothing);
+        expect(find.text('Low-Stock Threshold'), findsNothing);
 
-      // Location *, Opening Stock, and Low Stock Threshold are visible again
-      expect(find.text('Location *'), findsOneWidget);
-      expect(find.text('Initial quantity available at this location'), findsOneWidget);
-      expect(find.text('Low Stock Threshold'), findsOneWidget);
-    });
+        // Tap "Track Inventory" to restore
+        await tester.tap(find.text('Track Inventory'));
+        await tester.pumpAndSettle();
 
-    testWidgets('3. Location Requirement: zero locations shows "No location configured", "Create a location before adding stock.", and "Create Location" button', (tester) async {
-      await pumpDesktop(
-        tester,
-        CreateNewProductView(
-          brandRepository: brandRepo,
-          categoryRepository: categoryRepo,
-          supplierRepository: supplierRepo,
-          productRepository: productRepo,
-          mediaRepository: mediaRepo,
-          locationRepository: locationRepo,
-          businessId: 'empty_loc_biz',
-        ),
-      );
+        // Opening Inventory section is visible again
+        expect(find.text('Opening Inventory'), findsOneWidget);
+        expect(find.text('Opening Stock'), findsOneWidget);
+        expect(find.text('Low-Stock Threshold'), findsOneWidget);
+      },
+    );
 
-      // Zero locations state
-      expect(find.text('No location configured'), findsOneWidget);
-      expect(find.text('Create a location before adding stock.'), findsOneWidget);
-      expect(find.widgetWithText(OutlinedButton, 'Create Location'), findsOneWidget);
-    });
+    testWidgets(
+      '3. Location Requirement: zero locations shows "No location configured", "Create a location before adding stock.", and "Create Location" button',
+      (tester) async {
+        await pumpDesktop(
+          tester,
+          CreateNewProductView(
+            brandRepository: brandRepo,
+            categoryRepository: categoryRepo,
+            supplierRepository: supplierRepo,
+            productRepository: productRepo,
+            mediaRepository: mediaRepo,
+            locationRepository: locationRepo,
+            businessId: 'empty_loc_biz',
+          ),
+        );
 
-    testWidgets('4. Valid location + opening stock 20 publishes payload with track_stock_levels: true and opening_stock: 20', (tester) async {
-      // Seed required entities
-      await brandRepo.createBrand(name: 'Tailor Brand', businessId: 'biz_stock_test');
-      await categoryRepo.createCategory(name: 'Suits', businessId: 'biz_stock_test');
-      await supplierRepo.createSupplier(name: 'Fabric Mills', businessId: 'biz_stock_test');
-      await locationRepo.createLocation(name: 'Warehouse A', businessId: 'biz_stock_test');
+        // Simple product + Track Inventory ON + zero locations:
+        // Opening Inventory section shows the zero-locations warning
+        expect(find.text('Opening Inventory'), findsOneWidget);
+        expect(find.text('No location configured'), findsOneWidget);
+        expect(
+          find.text('Create a location before adding stock.'),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(OutlinedButton, 'Create Location'),
+          findsOneWidget,
+        );
+      },
+    );
 
-      Product? publishedResult;
-
-      await pumpDesktop(
-        tester,
-        CreateNewProductView(
-          brandRepository: brandRepo,
-          categoryRepository: categoryRepo,
-          supplierRepository: supplierRepo,
-          productRepository: productRepo,
-          mediaRepository: mediaRepo,
-          locationRepository: locationRepo,
+    testWidgets(
+      '4. Valid location + opening stock 20 publishes payload with track_stock_levels: true and opening_stock: 20',
+      (tester) async {
+        // Seed required entities
+        await brandRepo.createBrand(
+          name: 'Tailor Brand',
           businessId: 'biz_stock_test',
-          onPublishSuccess: (prod) => publishedResult = prod,
-        ),
-      );
+        );
+        await categoryRepo.createCategory(
+          name: 'Suits',
+          businessId: 'biz_stock_test',
+        );
+        await supplierRepo.createSupplier(
+          name: 'Fabric Mills',
+          businessId: 'biz_stock_test',
+        );
+        await locationRepo.createLocation(
+          name: 'Warehouse A',
+          businessId: 'biz_stock_test',
+        );
 
-      // Fill in required product title
-      final titleField = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Enter product title');
-      await tester.enterText(titleField, 'Classic Wool Blazer');
-      await tester.pumpAndSettle();
+        Product? publishedResult;
 
-      // Select brand
-      await tester.tap(find.text('Select brand'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Tailor Brand').last);
-      await tester.pumpAndSettle();
+        await pumpDesktop(
+          tester,
+          CreateNewProductView(
+            brandRepository: brandRepo,
+            categoryRepository: categoryRepo,
+            supplierRepository: supplierRepo,
+            productRepository: productRepo,
+            mediaRepository: mediaRepo,
+            locationRepository: locationRepo,
+            businessId: 'biz_stock_test',
+            onPublishSuccess: (prod) => publishedResult = prod,
+          ),
+        );
 
-      // Select category
-      await tester.tap(find.text('Select category'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Suits').last);
-      await tester.pumpAndSettle();
+        // Fill in required product title
+        final titleField = find.byWidgetPredicate(
+          (w) =>
+              w is TextField && w.decoration?.hintText == 'Enter product title',
+        );
+        await tester.enterText(titleField, 'Classic Wool Blazer');
+        await tester.pumpAndSettle();
 
-      // Select supplier
-      await tester.tap(find.text('Select supplier'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Fabric Mills').last);
-      await tester.pumpAndSettle();
+        // Select brand
+        await tester.tap(find.text('Select brand'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Tailor Brand').last);
+        await tester.pumpAndSettle();
 
-      // Auto-generate SKU
-      await tester.tap(find.text('Auto-generate'));
-      await tester.pumpAndSettle();
+        // Select category
+        await tester.tap(find.text('Select category'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Suits').last);
+        await tester.pumpAndSettle();
 
-      // Enter pricing
-      final priceFields = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == '0.00');
-      await tester.enterText(priceFields.first, '40.00'); // Cost
-      await tester.enterText(priceFields.last, '120.00'); // Retail
-      await tester.pumpAndSettle();
+        // Select supplier
+        await tester.tap(find.text('Select supplier'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Fabric Mills').last);
+        await tester.pumpAndSettle();
 
-      // Enter opening stock = 20
-      final openingStockInput = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == '0');
-      expect(openingStockInput, findsOneWidget);
-      await tester.enterText(openingStockInput, '20');
-      await tester.pumpAndSettle();
+        // Auto-generate SKU
+        await tester.tap(find.text('Auto-generate'));
+        await tester.pumpAndSettle();
 
-      // Select tax category
-      await tester.tap(find.text('Select tax category'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Luxury Apparel (18% GST)').last);
-      await tester.pumpAndSettle();
+        // Enter pricing
+        final priceFields = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == '0.00',
+        );
+        await tester.enterText(priceFields.first, '40.00'); // Cost
+        await tester.enterText(priceFields.last, '120.00'); // Retail
+        await tester.pumpAndSettle();
 
-      // Publish product
-      final publishButton = find.widgetWithText(ElevatedButton, 'Publish Product');
-      await tester.tap(publishButton);
-      await tester.pumpAndSettle();
+        // Enter opening stock = 20
+        final openingStockInput = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == '0',
+        );
+        expect(openingStockInput, findsOneWidget);
+        await tester.enterText(openingStockInput, '20');
+        await tester.pumpAndSettle();
 
-      expect(publishedResult, isNotNull);
-      expect(publishedResult!.trackStockLevels, isTrue);
-    });
+        // Select tax category
+        await tester.tap(find.text('Select tax category'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Luxury Apparel (18% GST)').last);
+        await tester.pumpAndSettle();
 
-    testWidgets('5. Existing product stock action: Inventory landing page has prominent "Adjust Stock" button opening StockAdjustmentView', (tester) async {
-      bool adjustStockTapped = false;
+        // Publish product
+        final publishButton = find.widgetWithText(
+          ElevatedButton,
+          'Publish Product',
+        );
+        await tester.tap(publishButton);
+        await tester.pumpAndSettle();
 
-      await pumpDesktop(
-        tester,
-        InventoryProductsView(
-          businessId: 'biz_action_test',
-          productRepository: productRepo,
-          categoryRepository: categoryRepo,
-          supplierRepository: supplierRepo,
-          locationRepository: locationRepo,
-          onAdjustStock: () => adjustStockTapped = true,
-        ),
-      );
+        expect(publishedResult, isNotNull);
+        expect(publishedResult!.trackStockLevels, isTrue);
+      },
+    );
 
-      // Prominent Adjust Stock button in top action row
-      final adjustStockBtn = find.widgetWithText(OutlinedButton, 'Adjust Stock').first;
-      expect(adjustStockBtn, findsOneWidget);
+    testWidgets(
+      '5. Existing product stock action: Inventory landing page has prominent "Adjust Stock" button opening StockAdjustmentView',
+      (tester) async {
+        bool adjustStockTapped = false;
 
-      await tester.tap(adjustStockBtn);
-      await tester.pumpAndSettle();
-      expect(adjustStockTapped, isTrue);
-    });
+        await pumpDesktop(
+          tester,
+          InventoryProductsView(
+            businessId: 'biz_action_test',
+            productRepository: productRepo,
+            categoryRepository: categoryRepo,
+            supplierRepository: supplierRepo,
+            locationRepository: locationRepo,
+            onAdjustStock: () => adjustStockTapped = true,
+          ),
+        );
 
-    testWidgets('6. StockAdjustmentView supports Add Stock, Remove Stock, and Correct Quantity', (tester) async {
-      final loc = await locationRepo.createLocation(name: 'Central Warehouse', businessId: 'biz_adjust_test');
-      final prod = await productRepo.publishProduct(
-        businessId: 'biz_adjust_test',
-        name: 'Oxford Cotton Shirt',
-        brandId: 'brand_1',
-        categoryId: 'cat_1',
-        supplierId: 'a0000000-0000-0000-0000-000000000001',
-        taxCategory: 'Luxury Apparel (18% GST)',
-        costPriceCents: 1500,
-        retailPriceCents: 4500,
-        sku: 'OXF-SHT-01',
-        trackStockLevels: true,
-        locationId: loc.id,
-        openingStock: 10,
-      );
+        // Prominent Adjust Stock button in top action row
+        final adjustStockBtn = find
+            .widgetWithText(OutlinedButton, 'Adjust Stock')
+            .first;
+        expect(adjustStockBtn, findsOneWidget);
 
-      await pumpDesktop(
-        tester,
-        StockAdjustmentView(
-          initialProductId: prod.id,
-          initialAdjustmentType: StockAdjustmentType.add,
-        ),
-      );
+        await tester.tap(adjustStockBtn);
+        await tester.pumpAndSettle();
+        expect(adjustStockTapped, isTrue);
+      },
+    );
 
-      // Advance from Step 1 (Select Product) to Step 2 (Adjust Details)
-      final continueBtn = find.widgetWithText(ElevatedButton, 'Continue');
-      expect(continueBtn, findsOneWidget);
-      await tester.tap(continueBtn);
-      await tester.pumpAndSettle();
+    testWidgets(
+      '6. StockAdjustmentView supports Add Stock, Remove Stock, and Correct Quantity',
+      (tester) async {
+        final loc = await locationRepo.createLocation(
+          name: 'Central Warehouse',
+          businessId: 'biz_adjust_test',
+        );
+        final prod = await productRepo.publishProduct(
+          businessId: 'biz_adjust_test',
+          name: 'Oxford Cotton Shirt',
+          brandId: 'brand_1',
+          categoryId: 'cat_1',
+          supplierId: 'a0000000-0000-0000-0000-000000000001',
+          taxCategory: 'Luxury Apparel (18% GST)',
+          costPriceCents: 1500,
+          retailPriceCents: 4500,
+          sku: 'OXF-SHT-01',
+          trackStockLevels: true,
+          locationId: loc.id,
+          openingStock: 10,
+        );
 
-      // Verify the 3 adjustment type options are present
-      expect(find.text('Add Stock'), findsWidgets);
-      expect(find.text('Remove Stock'), findsOneWidget);
-      expect(find.text('Correct Quantity'), findsOneWidget);
+        await pumpDesktop(
+          tester,
+          StockAdjustmentView(
+            initialProductId: prod.id,
+            initialAdjustmentType: StockAdjustmentType.add,
+          ),
+        );
 
-      // Switch to Remove Stock
-      await tester.tap(find.text('Remove Stock'));
-      await tester.pumpAndSettle();
+        // Advance from Step 1 (Select Product) to Step 2 (Adjust Details)
+        final continueBtn = find.widgetWithText(ElevatedButton, 'Continue');
+        expect(continueBtn, findsOneWidget);
+        await tester.tap(continueBtn);
+        await tester.pumpAndSettle();
 
-      // Switch to Correct Quantity
-      await tester.tap(find.text('Correct Quantity'));
-      await tester.pumpAndSettle();
-      expect(find.text('Actual Counted / New Quantity'), findsOneWidget);
-    });
+        // Verify the 3 adjustment type options are present
+        expect(find.text('Add Stock'), findsWidgets);
+        expect(find.text('Remove Stock'), findsOneWidget);
+        expect(find.text('Correct Quantity'), findsOneWidget);
 
-    testWidgets('7. Product Details > Inventory: shows location columns (Location, Available, Committed, Damaged, Last Counted) & stock actions', (tester) async {
-      final loc = await locationRepo.createLocation(name: 'Store 1', businessId: 'biz_details_test');
-      final prod = await productRepo.publishProduct(
-        businessId: 'biz_details_test',
-        name: 'Linen Trousers',
-        brandId: 'brand_1',
-        categoryId: 'cat_1',
-        supplierId: 'a0000000-0000-0000-0000-000000000001',
-        taxCategory: 'Luxury Apparel (18% GST)',
-        costPriceCents: 2000,
-        retailPriceCents: 5000,
-        sku: 'LIN-TRS-01',
-        trackStockLevels: true,
-        locationId: loc.id,
-        openingStock: 15,
-      );
+        // Switch to Remove Stock
+        await tester.tap(find.text('Remove Stock'));
+        await tester.pumpAndSettle();
 
-      // Mock details with location balance
-      final mockRepo = ProductRepository();
+        // Switch to Correct Quantity
+        await tester.tap(find.text('Correct Quantity'));
+        await tester.pumpAndSettle();
+        expect(find.text('Actual Counted / New Quantity'), findsOneWidget);
+      },
+    );
 
-      await pumpDesktop(
-        tester,
-        ProductDetailsView(
-          productId: prod.id,
-          productRepository: mockRepo,
-        ),
-      );
+    testWidgets(
+      '7. Product Details > Inventory: shows location columns (Location, Available, Committed, Damaged, Last Counted) & stock actions',
+      (tester) async {
+        final loc = await locationRepo.createLocation(
+          name: 'Store 1',
+          businessId: 'biz_details_test',
+        );
+        final prod = await productRepo.publishProduct(
+          businessId: 'biz_details_test',
+          name: 'Linen Trousers',
+          brandId: 'brand_1',
+          categoryId: 'cat_1',
+          supplierId: 'a0000000-0000-0000-0000-000000000001',
+          taxCategory: 'Luxury Apparel (18% GST)',
+          costPriceCents: 2000,
+          retailPriceCents: 5000,
+          sku: 'LIN-TRS-01',
+          trackStockLevels: true,
+          locationId: loc.id,
+          openingStock: 15,
+        );
 
-      // Tap Inventory Tab
-      final invTab = find.text('Inventory');
-      expect(invTab, findsWidgets);
-      await tester.tap(invTab.first);
-      await tester.pumpAndSettle();
+        // Mock details with location balance
+        final mockRepo = ProductRepository();
 
-      // Check for Tracking Disabled or No stock recorded or location headers
-      // If product has trackStockLevels = false: shows "Tracking Disabled"
-      // If product has trackStockLevels = true and 0 stock: shows "No stock recorded" with "Add Stock"
-      expect(find.text('Add Stock'), findsWidgets);
-    });
+        await pumpDesktop(
+          tester,
+          ProductDetailsView(productId: prod.id, productRepository: mockRepo),
+        );
 
-    testWidgets('8. Product Details > Inventory: Tracking Disabled state shows "Enable Tracking" action', (tester) async {
-      // Create product with trackStockLevels = false
-      final untrackedProduct = Product(
-        id: 'untracked_p1',
-        businessId: 'biz_untracked',
-        name: 'Untracked Scarf',
-        trackStockLevels: false,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
+        // Tap Inventory Tab
+        final invTab = find.text('Inventory');
+        expect(invTab, findsWidgets);
+        await tester.tap(invTab.first);
+        await tester.pumpAndSettle();
 
-      // Local fallback in repository
-      await productRepo.updateProduct(untrackedProduct);
+        // Check for Tracking Disabled or No stock recorded or location headers
+        // If product has trackStockLevels = false: shows "Tracking Disabled"
+        // If product has trackStockLevels = true and 0 stock: shows "No stock recorded" with "Add Stock"
+        expect(find.text('Add Stock'), findsWidgets);
+      },
+    );
 
-      await pumpDesktop(
-        tester,
-        ProductDetailsView(
-          productId: 'untracked_p1',
-          productRepository: productRepo,
-        ),
-      );
+    testWidgets(
+      '8. Product Details > Inventory: Tracking Disabled state shows "Enable Tracking" action',
+      (tester) async {
+        // Create product with trackStockLevels = false
+        final untrackedProduct = Product(
+          id: 'untracked_p1',
+          businessId: 'biz_untracked',
+          name: 'Untracked Scarf',
+          trackStockLevels: false,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        );
 
-      // Navigate to Inventory Tab (tab index 2)
-      final invTab = find.text('Inventory');
-      await tester.tap(invTab.first);
-      await tester.pumpAndSettle();
+        // Local fallback in repository
+        await productRepo.updateProduct(untrackedProduct);
 
-      // Expect "Tracking Disabled" and "Enable Tracking" button
-      expect(find.text('Tracking Disabled'), findsOneWidget);
-      expect(find.widgetWithText(ElevatedButton, 'Enable Tracking'), findsOneWidget);
-    });
+        await pumpDesktop(
+          tester,
+          ProductDetailsView(
+            productId: 'untracked_p1',
+            productRepository: productRepo,
+          ),
+        );
+
+        // Navigate to Inventory Tab (tab index 2)
+        final invTab = find.text('Inventory');
+        await tester.tap(invTab.first);
+        await tester.pumpAndSettle();
+
+        // Expect "Tracking Disabled" and "Enable Tracking" button
+        expect(find.text('Tracking Disabled'), findsOneWidget);
+        expect(
+          find.widgetWithText(ElevatedButton, 'Enable Tracking'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

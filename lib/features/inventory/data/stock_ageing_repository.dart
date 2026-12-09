@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
+import '../../insights/data/insights_snapshot_store.dart';
+import '../../insights/data/insights_snapshot_access.dart';
+import '../../insights/presentation/widgets/insights_state_widgets.dart';
 
 class StockAgeingItem {
   final String productId;
@@ -9,6 +12,9 @@ class StockAgeingItem {
   final String sku;
   final String category;
   final int ageDays;
+  final int? receiptAgeDays;
+  final int? inactivityDays;
+  final bool hasKnownInactivity;
   final int qty;
   final double numericValue;
   final String valueFormatted;
@@ -19,6 +25,18 @@ class StockAgeingItem {
   final String monthlyCarryingCost;
   final String aiSuggestion;
   final DateTime? stockInDate;
+  final DateTime? lastMovementDate;
+  final bool hasKnownAge;
+  final String? color;
+  final String? size;
+  final String? material;
+  final String? imagePath;
+  final String? damageStatus;
+  final int? costPriceCents;
+  final int? retailPriceCents;
+  final bool isRetailPriceFallback;
+  final bool hasCostPrice;
+  final bool isAgeEstimated;
 
   const StockAgeingItem({
     required this.productId,
@@ -27,6 +45,9 @@ class StockAgeingItem {
     required this.sku,
     required this.category,
     required this.ageDays,
+    this.receiptAgeDays,
+    this.inactivityDays,
+    this.hasKnownInactivity = true,
     required this.qty,
     required this.numericValue,
     required this.valueFormatted,
@@ -37,7 +58,163 @@ class StockAgeingItem {
     required this.monthlyCarryingCost,
     required this.aiSuggestion,
     this.stockInDate,
+    this.lastMovementDate,
+    this.hasKnownAge = true,
+    this.color,
+    this.size,
+    this.material,
+    this.imagePath,
+    this.damageStatus,
+    this.costPriceCents,
+    this.retailPriceCents,
+    this.isRetailPriceFallback = false,
+    this.hasCostPrice = false,
+    this.isAgeEstimated = false,
   });
+
+  String get variantDisplayTitle {
+    final parts = [
+      if (color != null && color!.trim().isNotEmpty) color!.trim(),
+      if (size != null && size!.trim().isNotEmpty) size!.trim(),
+    ];
+    if (parts.isNotEmpty) {
+      if (material != null && material!.trim().isNotEmpty) {
+        return '${parts.join(' / ')} • ${material!.trim()}';
+      }
+      return parts.join(' / ');
+    }
+    if (material != null && material!.trim().isNotEmpty) {
+      return material!.trim();
+    }
+    return 'Default Variant';
+  }
+
+  double get costValue => (costPriceCents != null && costPriceCents! > 0)
+      ? (qty * (costPriceCents! / 100.0))
+      : 0.0;
+
+  double get retailValue => (retailPriceCents != null && retailPriceCents! > 0)
+      ? (qty * (retailPriceCents! / 100.0))
+      : 0.0;
+
+  double getValueForBasis(String basis) {
+    if (basis == 'Selling Price Basis') {
+      return retailValue;
+    }
+    if (hasCostPrice) {
+      return costValue;
+    }
+    if (isRetailPriceFallback) {
+      return retailValue;
+    }
+    return numericValue;
+  }
+
+  String getFormattedValueForBasis(String basis) {
+    if (basis == 'Selling Price Basis') {
+      return StockAgeingRepository.formatCurrency(retailValue);
+    }
+    if (hasCostPrice) {
+      return StockAgeingRepository.formatCurrency(costValue);
+    }
+    if (isRetailPriceFallback) {
+      return '${StockAgeingRepository.formatCurrency(retailValue)} (Retail Est.)';
+    }
+    if (numericValue > 0) {
+      return valueFormatted;
+    }
+    return '₹0 (Unrecorded)';
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'productId': productId,
+      'variantId': variantId,
+      'name': name,
+      'sku': sku,
+      'category': category,
+      'ageDays': ageDays,
+      if (receiptAgeDays != null) 'receiptAgeDays': receiptAgeDays,
+      if (inactivityDays != null) 'inactivityDays': inactivityDays,
+      'hasKnownInactivity': hasKnownInactivity,
+      'qty': qty,
+      'numericValue': numericValue,
+      'valueFormatted': valueFormatted,
+      'location': location,
+      'riskLevel': riskLevel,
+      'monthlyCarryingCost': monthlyCarryingCost,
+      'aiSuggestion': aiSuggestion,
+      if (stockInDate != null) 'stockInDate': stockInDate!.toIso8601String(),
+      if (lastMovementDate != null)
+        'lastMovementDate': lastMovementDate!.toIso8601String(),
+      'hasKnownAge': hasKnownAge,
+      if (color != null) 'color': color,
+      if (size != null) 'size': size,
+      if (material != null) 'material': material,
+      if (imagePath != null) 'imagePath': imagePath,
+      if (damageStatus != null) 'damageStatus': damageStatus,
+      if (costPriceCents != null) 'costPriceCents': costPriceCents,
+      if (retailPriceCents != null) 'retailPriceCents': retailPriceCents,
+      'isRetailPriceFallback': isRetailPriceFallback,
+      'hasCostPrice': hasCostPrice,
+      'isAgeEstimated': isAgeEstimated,
+    };
+  }
+
+  factory StockAgeingItem.fromJson(Map<String, dynamic> json) {
+    final riskLvl = json['riskLevel'] as String? ?? 'low';
+    Color bg;
+    Color fg;
+    final lowerRisk = riskLvl.toLowerCase();
+    if (lowerRisk.contains('high') || lowerRisk.contains('critical')) {
+      bg = const Color(0xFFFDE8E8);
+      fg = const Color(0xFFE02424);
+    } else if (lowerRisk.contains('med') || lowerRisk.contains('moderate')) {
+      bg = const Color(0xFFFEF08A);
+      fg = const Color(0xFF854D0E);
+    } else {
+      bg = const Color(0xFFDEF7EC);
+      fg = const Color(0xFF03543F);
+    }
+
+    return StockAgeingItem(
+      productId: json['productId'] as String? ?? '',
+      variantId: json['variantId'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      sku: json['sku'] as String? ?? '',
+      category: json['category'] as String? ?? '',
+      ageDays: json['ageDays'] as int? ?? 0,
+      receiptAgeDays: json['receiptAgeDays'] as int?,
+      inactivityDays: json['inactivityDays'] as int?,
+      hasKnownInactivity: json['hasKnownInactivity'] as bool? ?? true,
+      qty: json['qty'] as int? ?? 0,
+      numericValue: (json['numericValue'] as num?)?.toDouble() ?? 0.0,
+      valueFormatted: json['valueFormatted'] as String? ?? '',
+      location: json['location'] as String? ?? '',
+      riskLevel: riskLvl,
+      riskBg: bg,
+      riskColor: fg,
+      monthlyCarryingCost: json['monthlyCarryingCost'] as String? ?? '',
+      aiSuggestion: json['aiSuggestion'] as String? ?? '',
+      stockInDate: json['stockInDate'] != null
+          ? DateTime.tryParse(json['stockInDate'].toString())
+          : null,
+      lastMovementDate: json['lastMovementDate'] != null
+          ? DateTime.tryParse(json['lastMovementDate'].toString())
+          : null,
+      hasKnownAge: json['hasKnownAge'] as bool? ?? true,
+      color: json['color'] as String?,
+      size: json['size'] as String?,
+      material: json['material'] as String?,
+      imagePath: json['imagePath'] as String?,
+      damageStatus: json['damageStatus'] as String?,
+      costPriceCents: json['costPriceCents'] as int?,
+      retailPriceCents: json['retailPriceCents'] as int?,
+      isRetailPriceFallback: json['isRetailPriceFallback'] as bool? ?? false,
+      hasCostPrice: json['hasCostPrice'] as bool? ?? false,
+      isAgeEstimated: json['isAgeEstimated'] as bool? ?? false,
+    );
+  }
 }
 
 class StockAgeingSummary {
@@ -51,6 +228,17 @@ class StockAgeingSummary {
   final double bucket180PlusValue;
   final Map<String, double> categoryDistribution;
   final List<String> categories;
+  final double totalCostBasisValue;
+  final double totalRetailBasisValue;
+  final int itemsUsingRetailFallback;
+  final int itemsMissingCost;
+  final bool isEstimateBasedOnEarliestReceipt;
+  final bool hasInactivityTracking;
+  final bool isUnavailable;
+  final bool isVerifiedEmpty;
+  final String? cacheScope;
+  final bool isCoverageQualified;
+  final DateTime? cachedAt;
 
   const StockAgeingSummary({
     required this.items,
@@ -63,6 +251,17 @@ class StockAgeingSummary {
     required this.bucket180PlusValue,
     required this.categoryDistribution,
     required this.categories,
+    this.totalCostBasisValue = 0,
+    this.totalRetailBasisValue = 0,
+    this.itemsUsingRetailFallback = 0,
+    this.itemsMissingCost = 0,
+    this.isEstimateBasedOnEarliestReceipt = true,
+    this.hasInactivityTracking = true,
+    this.isUnavailable = false,
+    this.isVerifiedEmpty = false,
+    this.cacheScope,
+    this.isCoverageQualified = true,
+    this.cachedAt,
   });
 
   static const empty = StockAgeingSummary(
@@ -76,15 +275,142 @@ class StockAgeingSummary {
     bucket180PlusValue: 0,
     categoryDistribution: {},
     categories: ['All Categories'],
+    totalCostBasisValue: 0,
+    totalRetailBasisValue: 0,
+    itemsUsingRetailFallback: 0,
+    itemsMissingCost: 0,
+    isEstimateBasedOnEarliestReceipt: true,
+    hasInactivityTracking: true,
+    isUnavailable: false,
+    isVerifiedEmpty: true,
+    cacheScope: null,
+    isCoverageQualified: true,
+  );
+
+  static StockAgeingSummary unavailable({String? scope}) => StockAgeingSummary(
+    items: const [],
+    totalValue: 0,
+    totalUnits: 0,
+    trackedSkus: 0,
+    bucket0to30Value: 0,
+    bucket31to90Value: 0,
+    bucket91to180Value: 0,
+    bucket180PlusValue: 0,
+    categoryDistribution: const {},
+    categories: const ['All Categories'],
+    totalCostBasisValue: 0,
+    totalRetailBasisValue: 0,
+    itemsUsingRetailFallback: 0,
+    itemsMissingCost: 0,
+    isEstimateBasedOnEarliestReceipt: true,
+    hasInactivityTracking: true,
+    isUnavailable: true,
+    isVerifiedEmpty: false,
+    cacheScope: scope,
+    isCoverageQualified: false,
   );
 
   bool get isEmpty => items.isEmpty;
 }
 
+class CachedStockScope {
+  final String businessId;
+  final String? locationId;
+  final List<StockAgeingItem> items;
+  final DateTime cachedAt;
+  final bool isCoverageQualified;
+
+  const CachedStockScope({
+    required this.businessId,
+    this.locationId,
+    required this.items,
+    required this.cachedAt,
+    this.isCoverageQualified = true,
+  });
+}
+
 class StockAgeingRepository {
   final SupabaseClient? client;
+  final String? businessId;
 
-  StockAgeingRepository({this.client});
+  StockAgeingRepository({this.client, this.businessId});
+
+  /// Documented cache freshness policy for offline stock ageing snapshots.
+  /// Cached entries older than [defaultCacheTtl] (24 hours) are considered expired and rejected as unavailable.
+  static const Duration defaultCacheTtl = Duration(hours: 24);
+
+  static final Map<String, List<StockAgeingItem>> _localStockCache = {};
+  static final Map<String, CachedStockScope> _scopedStockCache = {};
+
+  static void setLocalStockForTesting(
+    String key,
+    List<StockAgeingItem> items, {
+    String? businessId,
+    String? locationId,
+    DateTime? cachedAt,
+    bool isCoverageQualified = true,
+  }) {
+    _localStockCache[key] = items;
+    _scopedStockCache[key] = CachedStockScope(
+      businessId: businessId ?? key,
+      locationId: locationId,
+      items: items,
+      cachedAt: cachedAt ?? DateTime.now(),
+      isCoverageQualified: isCoverageQualified,
+    );
+
+    final effectiveBiz = businessId ?? key;
+    if (isCoverageQualified && effectiveBiz.trim().isNotEmpty) {
+      try {
+        final callerPrincipal =
+            InsightsSnapshotStore.resolveCurrentPrincipalId();
+        final snap = InsightsSnapshotRecord.create(
+          userId: callerPrincipal ?? 'test_principal',
+          businessId: effectiveBiz,
+          locationId: locationId,
+          reportType: 'dead_stock',
+          filterCriteria: 'all',
+          sourceObservedAt: cachedAt ?? DateTime.now(),
+          createdAt: cachedAt ?? DateTime.now(),
+          ttl: defaultCacheTtl,
+          isCoverageQualified: isCoverageQualified,
+          payload: {
+            'totalUnits': items.fold<int>(0, (sum, i) => sum + i.qty),
+            'items': items.map((i) => i.toJson()).toList(),
+          },
+        );
+        InsightsSnapshotStore.instance.saveSnapshot(snap);
+      } catch (_) {}
+    }
+  }
+
+  /// Sets legacy unscoped stock in raw cache without scoped metadata for negative testing.
+  static void setLegacyUnscopedStockForTesting(
+    String key,
+    List<StockAgeingItem> items,
+  ) {
+    _localStockCache[key] = items;
+    _scopedStockCache.remove(key);
+  }
+
+  /// Clears in-memory test caches and durable snapshot store.
+  static void clearCacheForTesting() {
+    _localStockCache.clear();
+    _scopedStockCache.clear();
+    InsightsSnapshotStore.clearForTesting();
+  }
+
+  /// Clears only in-memory repository caches while preserving durable disk snapshots.
+  static void clearMemoryCacheOnlyForTesting() {
+    _localStockCache.clear();
+    _scopedStockCache.clear();
+  }
+
+  static bool hasLocalStockForTesting(String key) =>
+      _scopedStockCache.containsKey(key) || _localStockCache.containsKey(key);
+
+  static List<StockAgeingItem> getLocalStockForTesting(String key) =>
+      _scopedStockCache[key]?.items ?? _localStockCache[key] ?? const [];
 
   SupabaseClient? get _resolvedClient {
     if (client != null) return client;
@@ -95,21 +421,100 @@ class StockAgeingRepository {
     }
   }
 
-  Future<StockAgeingSummary> loadStockAgeing({String? locationId}) async {
-    final sb = _resolvedClient;
-    final businessId = CurrentBusinessService.instance.currentBusinessId;
+  Future<List<Map<String, dynamic>>> _fetchAllPages(
+    Future<dynamic> Function(int from, int to) queryBuilder, {
+    int pageSize = 1000,
+    int maxPages = 50,
+    String entityName = 'records',
+  }) async {
+    final List<Map<String, dynamic>> results = [];
+    int offset = 0;
+    bool hasMore = true;
+    int pages = 0;
+    int? detectedServerCap;
 
-    if (sb == null || businessId == null || businessId.isEmpty) {
-      return _buildEmptySummary();
+    while (hasMore && pages < maxPages) {
+      pages++;
+      final dynamic res;
+      try {
+        res = await queryBuilder(offset, offset + pageSize - 1);
+      } catch (e) {
+        debugPrint(
+          '[Pagination] Fetch failed on page $pages for $entityName: $e',
+        );
+        rethrow;
+      }
+
+      if (res is! List) {
+        throw StateError(
+          'Failed to establish pagination completeness for $entityName on page $pages: expected List but received ${res.runtimeType}.',
+        );
+      }
+
+      final list = res.map((r) => Map<String, dynamic>.from(r as Map)).toList();
+      results.addAll(list);
+
+      if (list.isEmpty) {
+        hasMore = false;
+      } else {
+        if (list.length < pageSize) {
+          if (detectedServerCap == null) {
+            detectedServerCap = list.length;
+          } else if (list.length < detectedServerCap) {
+            hasMore = false;
+          }
+        }
+        offset += list.length;
+      }
+    }
+
+    if (hasMore) {
+      throw StateError(
+        'Pagination safety cap reached ($maxPages pages / ${results.length} records) for $entityName. '
+        'Incomplete data cannot be returned as complete.',
+      );
+    }
+    return results;
+  }
+
+  static String normalizeLocationScope(String? loc) {
+    if (loc == null) return 'all';
+    final trimmed = loc.trim();
+    if (trimmed.isEmpty || trimmed.toLowerCase() == 'all') return 'all';
+    return trimmed;
+  }
+
+  Future<StockAgeingSummary> loadStockAgeing({
+    String? locationId,
+    String? businessId,
+  }) async {
+    bindInsightsSnapshotAccess();
+    final effectiveBusinessId =
+        (businessId ??
+                this.businessId ??
+                CurrentBusinessService.instance.currentBusinessId)
+            ?.trim();
+
+    // Require a non-empty effective business ID before reading database or cached stock
+    if (effectiveBusinessId == null || effectiveBusinessId.isEmpty) {
+      return StockAgeingSummary.unavailable(scope: locationId);
+    }
+
+    final sb = _resolvedClient;
+    if (sb == null) {
+      return _buildLocalFallbackSummary(locationId, effectiveBusinessId);
     }
 
     try {
-      // 1. Fetch real products for current business
-      final productsRes = await sb
-          .from('products')
-          .select('id, name, category_id, created_at')
-          .eq('business_id', businessId);
-      final productsList = (productsRes as List);
+      // 1. Fetch real products with pagination and completeness check
+      final productsList = await _fetchAllPages(
+        (from, to) => sb
+            .from('products')
+            .select('id, name, category_id, created_at')
+            .eq('business_id', effectiveBusinessId)
+            .order('id')
+            .range(from, to),
+      );
       if (productsList.isEmpty) {
         return _buildEmptySummary();
       }
@@ -117,77 +522,116 @@ class StockAgeingRepository {
       final productIds = productsList.map((p) => p['id'] as String).toList();
       final productMap = {for (var p in productsList) p['id'] as String: p};
 
-      // 2. Fetch real categories
-      final categoriesRes = await sb
-          .from('categories')
-          .select('id, name')
-          .eq('business_id', businessId);
+      // 2. Fetch real categories with pagination
+      final categoriesList = await _fetchAllPages(
+        (from, to) => sb
+            .from('categories')
+            .select('id, name')
+            .eq('business_id', effectiveBusinessId)
+            .order('id')
+            .range(from, to),
+      );
       final categoryMap = {
-        for (var c in (categoriesRes as List))
-          c['id'] as String: c['name'] as String,
+        for (var c in categoriesList) c['id'] as String: c['name'] as String,
       };
 
-      // 3. Fetch real locations
-      final locationsRes = await sb
-          .from('locations')
-          .select('id, name')
-          .eq('business_id', businessId);
+      // 3. Fetch real locations with pagination
+      final locationsList = await _fetchAllPages(
+        (from, to) => sb
+            .from('locations')
+            .select('id, name')
+            .eq('business_id', effectiveBusinessId)
+            .order('id')
+            .range(from, to),
+      );
       final locationMap = {
-        for (var l in (locationsRes as List))
-          l['id'] as String: l['name'] as String,
+        for (var l in locationsList) l['id'] as String: l['name'] as String,
       };
 
-      // 4. Fetch real product variants
-      final variantsRes = await sb
-          .from('product_variants')
-          .select(
-            'id, product_id, sku, cost_price_cents, retail_price_cents, created_at',
-          )
-          .inFilter('product_id', productIds);
-      final variantsList = (variantsRes as List);
+      // 4. Fetch real product variants (chunked to prevent HTTP 414 URI Too Long)
+      final List<Map<String, dynamic>> variantsList = [];
+      const chunkSize = 50;
+      for (var i = 0; i < productIds.length; i += chunkSize) {
+        final chunk = productIds.sublist(
+          i,
+          i + chunkSize > productIds.length ? productIds.length : i + chunkSize,
+        );
+        final rows = await _fetchAllPages(
+          (from, to) => sb
+              .from('product_variants')
+              .select(
+                'id, product_id, sku, cost_price_cents, retail_price_cents, color, size, material, created_at',
+              )
+              .inFilter('product_id', chunk)
+              .order('id')
+              .range(from, to),
+        );
+        variantsList.addAll(rows);
+      }
       if (variantsList.isEmpty) {
         return _buildEmptySummary();
       }
 
-      final variantIds = variantsList.map((v) => v['id'] as String).toList();
       final variantMap = {for (var v in variantsList) v['id'] as String: v};
 
-      // 5. Fetch inventory balances
-      var balancesQuery = sb
-          .from('inventory_balances')
-          .select('id, location_id, variant_id, available_qty')
-          .eq('business_id', businessId);
-      if (locationId != null && locationId != 'none' && locationId.isNotEmpty) {
-        balancesQuery = balancesQuery.eq('location_id', locationId);
-      }
-      final balancesRes = await balancesQuery;
-      final balancesList = (balancesRes as List);
+      // 5. Fetch inventory balances with pagination
+      final balancesList = await _fetchAllPages((from, to) {
+        var q = sb
+            .from('inventory_balances')
+            .select('id, location_id, variant_id, available_qty')
+            .eq('business_id', effectiveBusinessId);
+        if (locationId != null &&
+            locationId != 'none' &&
+            locationId.isNotEmpty &&
+            locationId != 'all') {
+          q = q.eq('location_id', locationId);
+        }
+        return q.order('id').range(from, to);
+      });
 
-      // 6. Fetch inventory ledger for accurate stock-in / receipt dates
-      var ledgerQuery = sb
-          .from('inventory_ledger')
-          .select(
-            'id, variant_id, location_id, event_type, quantity_delta, occurred_at, created_at',
-          )
-          .eq('business_id', businessId)
-          .inFilter('variant_id', variantIds)
-          .order('occurred_at', ascending: true);
-      final ledgerRes = await ledgerQuery;
-      final ledgerList = (ledgerRes as List);
+      // 6. Fetch inventory ledger with pagination, ordered deterministically
+      final ledgerList = await _fetchAllPages((from, to) {
+        var q = sb
+            .from('inventory_ledger')
+            .select(
+              'id, variant_id, location_id, event_type, quantity_delta, occurred_at, created_at',
+            )
+            .eq('business_id', effectiveBusinessId);
+        if (locationId != null &&
+            locationId != 'none' &&
+            locationId.isNotEmpty &&
+            locationId != 'all') {
+          q = q.eq('location_id', locationId);
+        }
+        return q
+            .order('occurred_at', ascending: true)
+            .order('id')
+            .range(from, to);
+      });
 
-      // Map variant_id -> earliest / relevant stock_in date
-      final Map<String, DateTime> variantStockInDates = {};
+      // Map (variant_id, location_id) -> latest ledger movement date & stock-in date
+      final Map<String, DateTime> locationVariantLastMovement = {};
+      final Map<String, DateTime> locationVariantStockInDates = {};
+
       for (final entry in ledgerList) {
         final vId = entry['variant_id'] as String?;
-        final qtyDelta = (entry['quantity_delta'] as num?)?.toInt() ?? 0;
-        if (vId != null && qtyDelta > 0) {
-          final dateStr =
-              entry['occurred_at'] as String? ?? entry['created_at'] as String?;
-          if (dateStr != null) {
-            final date = DateTime.tryParse(dateStr);
-            if (date != null) {
-              // Track stock receipt date
-              variantStockInDates.putIfAbsent(vId, () => date);
+        if (vId == null) continue;
+        final locId = entry['location_id'] as String?;
+        final dateStr =
+            entry['occurred_at'] as String? ?? entry['created_at'] as String?;
+        if (dateStr != null) {
+          final date = DateTime.tryParse(dateStr);
+          if (date != null) {
+            final qtyDelta = (entry['quantity_delta'] as num?)?.toInt() ?? 0;
+            if (locId != null && locId.isNotEmpty) {
+              final key = '$vId::$locId';
+              if (qtyDelta > 0) {
+                locationVariantStockInDates.putIfAbsent(key, () => date);
+              }
+              final currentLatest = locationVariantLastMovement[key];
+              if (currentLatest == null || date.isAfter(currentLatest)) {
+                locationVariantLastMovement[key] = date;
+              }
             }
           }
         }
@@ -217,31 +661,64 @@ class StockAgeingRepository {
         final locId = b['location_id'] as String?;
         final locationName = (locId != null && locationMap.containsKey(locId))
             ? locationMap[locId]!
-            : (locationsRes.isNotEmpty
-                  ? locationsRes.first['name'] as String
-                  : 'Main Store');
+            : (locId != null && locId.isNotEmpty
+                  ? locId
+                  : 'Unspecified Location');
 
-        // Determine stock age from inventory_ledger first, then variant/product creation
-        final stockInDate =
-            variantStockInDates[vId] ??
+        // Scoped to (variant_id, location_id)
+        final locKey = locId != null ? '$vId::$locId' : null;
+        final lastMovementDate = locKey != null
+            ? locationVariantLastMovement[locKey]
+            : null;
+        final stockInDate = locKey != null
+            ? locationVariantStockInDates[locKey]
+            : null;
+
+        final fallbackCreatedDate =
             DateTime.tryParse(v['created_at'] as String? ?? '') ??
-            DateTime.tryParse(p['created_at'] as String? ?? '') ??
-            now;
+            DateTime.tryParse(p['created_at'] as String? ?? '');
 
-        final ageDays = now.difference(stockInDate).inDays.clamp(0, 9999);
+        final bool hasKnownMovement = lastMovementDate != null;
+        final bool hasKnownReceipt = stockInDate != null;
+        // Keep catalogue-created age explicitly estimated:
+        final bool hasKnownAge = hasKnownReceipt;
+        final bool isAgeEstimated =
+            !hasKnownReceipt && fallbackCreatedDate != null;
+        // Catalogue-created age must NOT establish known movement inactivity:
+        final bool hasKnownInactivity = hasKnownMovement || hasKnownReceipt;
+
+        // Receipt age (how long stock has been in inventory):
+        final effectiveReceiptDate = stockInDate ?? fallbackCreatedDate ?? now;
+        final receiptAgeDays = now
+            .difference(effectiveReceiptDate)
+            .inDays
+            .clamp(0, 9999);
+
+        // Inactivity (duration since last movement at this specific location):
+        final effectiveActivityDate =
+            lastMovementDate ?? stockInDate ?? fallbackCreatedDate ?? now;
+        final inactivityDays = now
+            .difference(effectiveActivityDate)
+            .inDays
+            .clamp(0, 9999);
+
+        // Preserve ageDays as receipt-based stock age for existing ageing consumers
+        final ageDays = receiptAgeDays;
 
         // Unit cost in INR
         final costPriceCents = v['cost_price_cents'] as num?;
         final retailPriceCents = v['retail_price_cents'] as num?;
-        final unitCost = (costPriceCents != null && costPriceCents > 0)
+        final hasCost = costPriceCents != null && costPriceCents > 0;
+        final hasRetail = retailPriceCents != null && retailPriceCents > 0;
+        final isRetailFallback = !hasCost && hasRetail;
+
+        final unitCost = hasCost
             ? (costPriceCents / 100.0)
-            : (retailPriceCents != null && retailPriceCents > 0
-                  ? retailPriceCents / 100.0
-                  : 0.0);
+            : (hasRetail ? retailPriceCents / 100.0 : 0.0);
 
         final totalValue = availableQty * unitCost;
 
-        // Risk buckets & colors
+        // Risk buckets & colors based on stock age
         String riskLevel;
         Color riskBg;
         Color riskColor;
@@ -288,9 +765,12 @@ class StockAgeingRepository {
             sku: v['sku'] as String? ?? '—',
             category: categoryName,
             ageDays: ageDays,
+            receiptAgeDays: receiptAgeDays,
+            inactivityDays: inactivityDays,
+            hasKnownInactivity: hasKnownInactivity,
             qty: availableQty,
             numericValue: totalValue,
-            valueFormatted: _formatCurrency(totalValue),
+            valueFormatted: formatCurrency(totalValue),
             location: locationName,
             riskLevel: riskLevel,
             riskBg: riskBg,
@@ -298,21 +778,112 @@ class StockAgeingRepository {
             monthlyCarryingCost: carryingCost,
             aiSuggestion: aiSuggestion,
             stockInDate: stockInDate,
+            lastMovementDate: lastMovementDate,
+            hasKnownAge: hasKnownAge,
+            isAgeEstimated: isAgeEstimated,
+            color: v['color'] as String?,
+            size: v['size'] as String?,
+            material: v['material'] as String?,
+            imagePath: p['image_url'] as String?,
+            damageStatus: ageDays > 180
+                ? 'Quarantine Recommended'
+                : 'Standard Stock',
+            costPriceCents: costPriceCents?.toInt(),
+            retailPriceCents: retailPriceCents?.toInt(),
+            isRetailPriceFallback: isRetailFallback,
+            hasCostPrice: hasCost,
           ),
         );
       }
 
-      return _compileSummary(items);
+      final summary = _compileSummary(items);
+      final callerPrincipal = InsightsSnapshotStore.resolveCurrentPrincipalId(
+        _resolvedClient?.auth.currentUser?.id,
+      );
+      if (callerPrincipal != null && callerPrincipal.isNotEmpty) {
+        final now = DateTime.now();
+        final normLoc = normalizeLocationScope(locationId);
+        final snap = InsightsSnapshotRecord.create(
+          userId: callerPrincipal,
+          businessId: effectiveBusinessId,
+          locationId: normLoc,
+          reportType: 'dead_stock',
+          filterCriteria: 'all',
+          sourceObservedAt: now,
+          createdAt: now,
+          ttl: defaultCacheTtl,
+          isCoverageQualified: true,
+          payload: {
+            'totalUnits': items.fold<int>(0, (sum, i) => sum + i.qty),
+            'items': items.map((i) => i.toJson()).toList(),
+          },
+        );
+        try {
+          InsightsSnapshotStore.instance.saveSnapshot(snap);
+        } catch (_) {}
+      }
+
+      return summary;
     } catch (e, st) {
       debugPrint('[StockAgeingRepository] Error loading stock ageing: $e\n$st');
-      return _buildEmptySummary();
+      if (e is! StateError && e is! TypeError && e is! FormatException) {
+        final errKind = classifyInsightsError(e);
+        if (errKind == InsightsErrorKind.transientError) {
+          final callerPrincipal =
+              InsightsSnapshotStore.resolveCurrentPrincipalId(
+                _resolvedClient?.auth.currentUser?.id,
+              );
+          final normLoc = normalizeLocationScope(locationId);
+          final snap = InsightsSnapshotStore.instance.getSnapshot(
+            businessId: effectiveBusinessId,
+            locationId: normLoc,
+            reportType: 'dead_stock',
+            filterCriteria: 'all',
+            userId: callerPrincipal,
+          );
+          if (snap != null && snap.isCoverageQualified && !snap.isExpired) {
+            final rawItems = snap.payload['items'] as List?;
+            if (rawItems != null) {
+              final restored = rawItems
+                  .map(
+                    (m) => StockAgeingItem.fromJson(
+                      Map<String, dynamic>.from(m as Map),
+                    ),
+                  )
+                  .toList();
+              return _compileSummary(
+                restored,
+                cacheScope: snap.locationId ?? normLoc,
+                isCoverageQualified: snap.isCoverageQualified,
+                cachedAt: snap.sourceObservedAt,
+              );
+            }
+          }
+        }
+      }
+      rethrow;
     }
   }
 
-  StockAgeingSummary _compileSummary(List<StockAgeingItem> items) {
-    if (items.isEmpty) return _buildEmptySummary();
+  StockAgeingSummary _compileSummary(
+    List<StockAgeingItem> items, {
+    String? cacheScope,
+    bool isCoverageQualified = true,
+    DateTime? cachedAt,
+  }) {
+    if (items.isEmpty) {
+      return _buildEmptySummary(
+        cacheScope: cacheScope,
+        isCoverageQualified: isCoverageQualified,
+        cachedAt: cachedAt,
+      );
+    }
 
     double totalVal = 0;
+    double totalCostVal = 0;
+    double totalRetailVal = 0;
+    int itemsUsingFallback = 0;
+    int itemsMissingCostCount = 0;
     int totalUnits = 0;
     double b0 = 0;
     double b31 = 0;
@@ -323,6 +894,10 @@ class StockAgeingRepository {
 
     for (final item in items) {
       totalVal += item.numericValue;
+      totalCostVal += item.costValue;
+      totalRetailVal += item.retailValue;
+      if (item.isRetailPriceFallback) itemsUsingFallback++;
+      if (!item.hasCostPrice) itemsMissingCostCount++;
       totalUnits += item.qty;
 
       if (item.ageDays <= 30) {
@@ -363,12 +938,27 @@ class StockAgeingRepository {
       bucket180PlusValue: b180,
       categoryDistribution: catDist,
       categories: categories,
+      totalCostBasisValue: totalCostVal,
+      totalRetailBasisValue: totalRetailVal,
+      itemsUsingRetailFallback: itemsUsingFallback,
+      itemsMissingCost: itemsMissingCostCount,
+      isEstimateBasedOnEarliestReceipt: true,
+      hasInactivityTracking: true,
+      isUnavailable: false,
+      isVerifiedEmpty: items.isEmpty,
+      cacheScope: cacheScope,
+      isCoverageQualified: isCoverageQualified,
+      cachedAt: cachedAt,
     );
   }
 
-  StockAgeingSummary _buildEmptySummary() {
-    return const StockAgeingSummary(
-      items: [],
+  StockAgeingSummary _buildEmptySummary({
+    String? cacheScope,
+    bool isCoverageQualified = true,
+    DateTime? cachedAt,
+  }) {
+    return StockAgeingSummary(
+      items: const [],
       totalValue: 0,
       totalUnits: 0,
       trackedSkus: 0,
@@ -376,12 +966,127 @@ class StockAgeingRepository {
       bucket31to90Value: 0,
       bucket91to180Value: 0,
       bucket180PlusValue: 0,
-      categoryDistribution: {},
-      categories: ['All Categories'],
+      categoryDistribution: const {},
+      categories: const ['All Categories'],
+      totalCostBasisValue: 0,
+      totalRetailBasisValue: 0,
+      itemsUsingRetailFallback: 0,
+      itemsMissingCost: 0,
+      isEstimateBasedOnEarliestReceipt: true,
+      hasInactivityTracking: true,
+      isUnavailable: false,
+      isVerifiedEmpty: true,
+      cacheScope: cacheScope,
+      isCoverageQualified: isCoverageQualified,
+      cachedAt: cachedAt,
     );
   }
 
-  static String _formatCurrency(double amount) {
+  Future<StockAgeingSummary> _buildLocalFallbackSummary(
+    String? locationId,
+    String? businessId,
+  ) async {
+    final effectiveBiz = businessId?.trim();
+    // Require a non-empty effective business ID before reading cached stock
+    if (effectiveBiz == null || effectiveBiz.isEmpty) {
+      return StockAgeingSummary.unavailable(scope: locationId);
+    }
+
+    final normalizedReqLoc = normalizeLocationScope(locationId);
+    final now = DateTime.now();
+
+    // Look for candidate in _scopedStockCache
+    CachedStockScope? candidate;
+    String? matchedKey;
+
+    final compoundKey = '$effectiveBiz::$normalizedReqLoc';
+    if (_scopedStockCache.containsKey(compoundKey)) {
+      candidate = _scopedStockCache[compoundKey];
+      matchedKey = compoundKey;
+    } else if (locationId != null &&
+        locationId.trim().isNotEmpty &&
+        _scopedStockCache.containsKey('$effectiveBiz::${locationId.trim()}')) {
+      candidate = _scopedStockCache['$effectiveBiz::${locationId.trim()}'];
+      matchedKey = '$effectiveBiz::${locationId.trim()}';
+    } else if (locationId != null &&
+        locationId.trim().isNotEmpty &&
+        _scopedStockCache.containsKey(locationId.trim())) {
+      candidate = _scopedStockCache[locationId.trim()];
+      matchedKey = locationId.trim();
+    } else if (_scopedStockCache.containsKey(effectiveBiz)) {
+      candidate = _scopedStockCache[effectiveBiz];
+      matchedKey = effectiveBiz;
+    }
+
+    if (candidate == null) {
+      // Check durable store before returning unavailable
+      final callerPrincipal = InsightsSnapshotStore.resolveCurrentPrincipalId(
+        _resolvedClient?.auth.currentUser?.id,
+      );
+      final snap = InsightsSnapshotStore.instance.getSnapshot(
+        businessId: effectiveBiz,
+        locationId: normalizedReqLoc,
+        reportType: 'dead_stock',
+        filterCriteria: 'all',
+        userId: callerPrincipal,
+      );
+      if (snap != null && snap.isCoverageQualified && !snap.isExpired) {
+        final rawItems = snap.payload['items'] as List?;
+        if (rawItems != null) {
+          final restored = rawItems
+              .map(
+                (m) => StockAgeingItem.fromJson(
+                  Map<String, dynamic>.from(m as Map),
+                ),
+              )
+              .toList();
+          return _compileSummary(
+            restored,
+            cacheScope: snap.locationId ?? normalizedReqLoc,
+            isCoverageQualified: snap.isCoverageQualified,
+            cachedAt: snap.sourceObservedAt,
+          );
+        }
+      }
+      return StockAgeingSummary.unavailable(scope: locationId ?? effectiveBiz);
+    }
+
+    // 1. Exact cached business match; missing scope metadata must return unavailable
+    if (candidate.businessId.trim().isEmpty ||
+        candidate.businessId.trim() != effectiveBiz) {
+      return StockAgeingSummary.unavailable(scope: locationId ?? effectiveBiz);
+    }
+
+    // 2. Missing cached location metadata must return unavailable
+    if (candidate.locationId == null || candidate.locationId!.trim().isEmpty) {
+      return StockAgeingSummary.unavailable(scope: locationId ?? effectiveBiz);
+    }
+
+    // 3. Normalized location match
+    final normalizedCachedLoc = normalizeLocationScope(candidate.locationId);
+    if (normalizedCachedLoc != normalizedReqLoc) {
+      return StockAgeingSummary.unavailable(scope: locationId ?? effectiveBiz);
+    }
+
+    // 4. Coverage completeness check
+    if (!candidate.isCoverageQualified) {
+      return StockAgeingSummary.unavailable(scope: locationId ?? effectiveBiz);
+    }
+
+    // 5. Freshness policy check (TTL 24 hours)
+    if (now.difference(candidate.cachedAt) > defaultCacheTtl) {
+      return StockAgeingSummary.unavailable(scope: locationId ?? effectiveBiz);
+    }
+
+    return _compileSummary(
+      candidate.items,
+      cacheScope: matchedKey,
+      isCoverageQualified: true,
+      cachedAt: candidate.cachedAt,
+    );
+  }
+
+  static String formatCurrency(double amount) {
     if (amount >= 10000000) {
       return '₹${(amount / 10000000).toStringAsFixed(1)}Cr';
     } else if (amount >= 100000) {

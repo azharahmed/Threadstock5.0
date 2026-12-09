@@ -16,11 +16,19 @@ class CheckEmailPage extends StatelessWidget {
     final displayEmail = email ?? routeEmail ?? 'your email address';
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDark ? const Color(0xFF141312) : ThreadStockTheme.ivory;
+    final backgroundColor = isDark
+        ? const Color(0xFF141312)
+        : ThreadStockTheme.ivory;
     final cardColor = isDark ? const Color(0xFF1E1C1A) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF332F2A) : const Color(0xFFE7DFC7);
-    final primaryTextColor = isDark ? const Color(0xFFF6F1EA) : ThreadStockTheme.graphite;
-    final secondaryTextColor = isDark ? const Color(0xFFA69F94) : const Color(0xFF6B655B);
+    final borderColor = isDark
+        ? const Color(0xFF332F2A)
+        : const Color(0xFFE7DFC7);
+    final primaryTextColor = isDark
+        ? const Color(0xFFF6F1EA)
+        : ThreadStockTheme.graphite;
+    final secondaryTextColor = isDark
+        ? const Color(0xFFA69F94)
+        : const Color(0xFF6B655B);
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -52,10 +60,14 @@ class CheckEmailPage extends StatelessWidget {
                       width: 64,
                       height: 64,
                       decoration: BoxDecoration(
-                        color: ThreadStockTheme.champagne.withValues(alpha: 0.15),
+                        color: ThreadStockTheme.champagne.withValues(
+                          alpha: 0.15,
+                        ),
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: ThreadStockTheme.champagne.withValues(alpha: 0.4),
+                          color: ThreadStockTheme.champagne.withValues(
+                            alpha: 0.4,
+                          ),
                           width: 1.2,
                         ),
                       ),
@@ -99,7 +111,8 @@ class CheckEmailPage extends StatelessWidget {
                           ),
                         ),
                         const TextSpan(
-                          text: '.\nPlease inspect your inbox or spam directory to continue.',
+                          text:
+                              '.\nPlease inspect your inbox or spam directory to continue.',
                         ),
                       ],
                     ),

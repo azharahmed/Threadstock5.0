@@ -19,7 +19,8 @@ class BusinessProfileRepository {
   }
 
   /// In-memory cache for test/offline environments
-  static final Map<String, Map<String, dynamic>> _inMemoryProfiles = {};
+  static final Map<(String, String?), Map<String, dynamic>> _inMemoryProfiles =
+      {};
 
   static String _formatCountryOption(String? countryCode) {
     if (countryCode == null || countryCode.isEmpty) return 'India (IN)';
@@ -70,99 +71,290 @@ class BusinessProfileRepository {
     final sb = _resolvedClient;
 
     // Resolve active business context as authoritative fallback
-    final activeBiz = (CurrentBusinessService.instance.currentBusinessId == businessId ||
+    final activeBiz =
+        (CurrentBusinessService.instance.currentBusinessId == businessId ||
             CurrentBusinessService.instance.currentBusiness?.id == businessId)
         ? CurrentBusinessService.instance.currentBusiness
         : null;
 
     Map<String, dynamic>? bizRow;
     Map<String, dynamic>? profileRow;
-    String? logoUrl = AppPreferencesService.instance.getCompanyLogoUrl(businessId);
+    Map<String, dynamic>? commerceRow;
+    final cacheKey = (businessId, sb?.auth.currentUser?.id);
+    var profileRead = false;
+    var commerceRead = false;
+    var logoRead = false;
+    final preferences = AppPreferencesService.instance;
+    final cachedLogoUrl = preferences.getCompanyLogoUrl(businessId);
+    String? logoUrl = cachedLogoUrl;
+    if (logoUrl?.startsWith('mock_logo_') == true) logoUrl = null;
+    var cached = <String, dynamic>{};
 
     if (sb != null && sb.auth.currentUser != null) {
       try {
         // 1. Fetch from businesses
         bizRow = await sb
             .from('businesses')
-            .select('id, legal_name, business_type, country_code, currency_code, location_range')
+            .select(
+              'id, legal_name, business_type, country_code, currency_code, location_range',
+            )
             .eq('id', businessId)
             .maybeSingle();
 
-        // 2. Fetch from business_profile_settings
-        profileRow = await sb
-            .from('business_profile_settings')
-            .select()
-            .eq('business_id', businessId)
-            .maybeSingle();
-
-        // 3. Resolve logo
-        if (logoUrl == null || logoUrl.isEmpty) {
-          try {
-            final files = await sb.storage.from('product-media').list(path: '$businessId/company');
-            if (files.isNotEmpty) {
-              files.sort((a, b) => (b.createdAt ?? '').compareTo(a.createdAt ?? ''));
-              final latestFile = files.first;
-              logoUrl = sb.storage
-                  .from('product-media')
-                  .getPublicUrl('$businessId/company/${latestFile.name}');
-              await AppPreferencesService.instance.setCompanyLogoUrl(businessId, logoUrl);
-            }
-          } catch (_) {}
+        if (bizRow == null) {
+          return {
+            'business_id': businessId,
+            'profile_read_status': 'unavailable',
+          };
         }
+        cached = Map.of(_inMemoryProfiles[cacheKey] ?? {});
+
+        // 2. Fetch profile settings independently of the commerce profile.
+        try {
+          profileRow = await sb
+              .from('business_profile_settings')
+              .select()
+              .eq('business_id', businessId)
+              .maybeSingle();
+          profileRead = true;
+        } on PostgrestException catch (error) {
+          if (const {'42501', '401', '403'}.contains(error.code)) rethrow;
+        } on Exception {
+          // A same-user cached profile may still be shown with its source marked.
+        }
+
+        // 3. Fetch from business_commerce_profiles
+        try {
+          commerceRow = await sb
+              .from('business_commerce_profiles')
+              .select('gst_registered, gstin, tax_system')
+              .eq('business_id', businessId)
+              .maybeSingle();
+          commerceRead = true;
+          for (final key in ['gst_registered', 'gstin', 'tax_system']) {
+            cached.remove(key);
+            if (commerceRow?[key] != null) cached[key] = commerceRow![key];
+          }
+        } catch (e) {
+          if (e is PostgrestException &&
+              const {'42501', '401', '403'}.contains(e.code)) {
+            for (final key in ['gst_registered', 'gstin', 'tax_system']) {
+              cached.remove(key);
+            }
+          }
+          debugPrint(
+            '[BusinessProfileRepository] commerce profile load error: $e',
+          );
+        }
+
+        // 4. Refresh the logo on each load, keeping the cache if Storage fails.
+        final logo = await refreshCompanyLogo(
+          businessId: businessId,
+          isCurrent: () => sb.auth.currentUser?.id == cacheKey.$2,
+        );
+        logoRead = logo.confirmed;
+        logoUrl = logo.url;
       } catch (e) {
+        if (e is PostgrestException &&
+            const {'42501', '401', '403'}.contains(e.code)) {
+          return {
+            'business_id': businessId,
+            'profile_read_status': 'unavailable',
+          };
+        }
         debugPrint('[BusinessProfileRepository] loadProfile error: $e');
       }
     }
 
-    final cached = _inMemoryProfiles[businessId] ?? {};
+    if (sb != null && bizRow == null) {
+      return {'business_id': businessId, 'profile_read_status': 'unavailable'};
+    }
+    if (sb == null) cached = Map.of(_inMemoryProfiles[cacheKey] ?? {});
+    final profileCache = profileRead ? const <String, dynamic>{} : cached;
+    const profileFields = {
+      'display_name',
+      'business_type',
+      'registered_country',
+      'primary_currency',
+      'default_language',
+      'timezone',
+      'email',
+      'phone',
+      'website',
+      'street_address',
+      'city',
+      'postal_code',
+    };
+    const commerceFields = {'gst_registered', 'gstin', 'tax_system'};
+    final cachedFields = [
+      if (!profileRead)
+        for (final key in profileFields)
+          if (cached[key] != null) key,
+      if (!commerceRead)
+        for (final key in commerceFields)
+          if (cached[key] != null) key,
+    ];
+    final usesFormDefaults =
+        profileRow?['default_language'] == null ||
+        profileRow?['timezone'] == null ||
+        commerceRow?['tax_system'] == null;
+    final status = cachedFields.isNotEmpty
+        ? 'cached'
+        : (profileRead && commerceRead && !usesFormDefaults
+              ? 'current'
+              : 'partial');
 
     // Authoritative fallback values from businesses / CurrentBusiness
-    final fallbackLegalName = bizRow?['legal_name'] as String? ?? activeBiz?.legalName ?? '';
-    final fallbackBusinessType = bizRow?['business_type'] as String? ?? activeBiz?.businessType ?? 'Apparel & Accessories Retail';
-    final rawCountry = bizRow?['country_code'] as String? ?? activeBiz?.countryCode ?? 'IN';
-    final rawCurrency = bizRow?['currency_code'] as String? ?? activeBiz?.currencyCode ?? 'INR';
+    final fallbackLegalName =
+        bizRow?['legal_name'] as String? ?? activeBiz?.legalName ?? '';
+    final fallbackBusinessType =
+        bizRow?['business_type'] as String? ??
+        activeBiz?.businessType ??
+        'Apparel & Accessories Retail';
+    final rawCountry =
+        bizRow?['country_code'] as String? ?? activeBiz?.countryCode ?? 'IN';
+    final rawCurrency =
+        bizRow?['currency_code'] as String? ?? activeBiz?.currencyCode ?? 'INR';
 
     final result = <String, dynamic>{
       'business_id': businessId,
-      'display_name': profileRow?['display_name'] ??
-          cached['display_name'] ??
+      'profile_read_status': status,
+      'profile_read_confirmed': profileRead && commerceRead,
+      'logo_read_confirmed': logoRead,
+      'cached_profile_fields': cachedFields,
+      'verified_tax_settings': <String, dynamic>{
+        'currency': profileRow?['primary_currency'] ?? bizRow?['currency_code'],
+        'country': profileRow?['registered_country'] ?? bizRow?['country_code'],
+        if (commerceRead && commerceRow != null) ...commerceRow,
+      },
+      'display_name':
+          profileRow?['display_name'] ??
+          profileCache['display_name'] ??
           (fallbackLegalName.isNotEmpty ? fallbackLegalName : ''),
-      'legal_entity_name': profileRow?['legal_entity_name'] ??
-          cached['legal_entity_name'] ??
+      'legal_entity_name':
+          bizRow?['legal_name'] ??
+          profileRow?['legal_entity_name'] ??
+          profileCache['legal_entity_name'] ??
           (fallbackLegalName.isNotEmpty ? fallbackLegalName : ''),
-      'business_type': profileRow?['business_type'] ??
-          cached['business_type'] ??
+      'business_type':
+          profileRow?['business_type'] ??
+          profileCache['business_type'] ??
           fallbackBusinessType,
-      'registered_country': profileRow?['registered_country'] ??
-          cached['registered_country'] ??
+      'registered_country':
+          profileRow?['registered_country'] ??
+          profileCache['registered_country'] ??
           _formatCountryOption(rawCountry),
-      'primary_currency': profileRow?['primary_currency'] ??
-          cached['primary_currency'] ??
+      'primary_currency':
+          profileRow?['primary_currency'] ??
+          profileCache['primary_currency'] ??
           _formatCurrencyOption(rawCurrency),
-      'default_language': profileRow?['default_language'] ??
-          cached['default_language'] ??
+      'default_language':
+          profileRow?['default_language'] ??
+          profileCache['default_language'] ??
           'English (United States)',
-      'timezone': profileRow?['timezone'] ??
-          cached['timezone'] ??
+      'timezone':
+          profileRow?['timezone'] ??
+          profileCache['timezone'] ??
           'India Standard Time (GMT+5:30)',
-      'email': profileRow?['email'] ?? cached['email'] ?? '',
-      'phone': profileRow?['phone'] ?? cached['phone'] ?? '',
-      'website': profileRow?['website'] ?? cached['website'] ?? '',
-      'street_address': profileRow?['street_address'] ?? cached['street_address'] ?? '',
-      'city': profileRow?['city'] ?? cached['city'] ?? '',
-      'postal_code': profileRow?['postal_code'] ?? cached['postal_code'] ?? '',
+      'email': profileRow?['email'] ?? profileCache['email'] ?? '',
+      'phone': profileRow?['phone'] ?? profileCache['phone'] ?? '',
+      'website': profileRow?['website'] ?? profileCache['website'] ?? '',
+      'street_address':
+          profileRow?['street_address'] ?? profileCache['street_address'] ?? '',
+      'city': profileRow?['city'] ?? profileCache['city'] ?? '',
+      'postal_code':
+          profileRow?['postal_code'] ?? profileCache['postal_code'] ?? '',
+      'gst_registered': cached['gst_registered'] ?? false,
+      'gstin': cached['gstin'] ?? '',
+      'tax_system': cached['tax_system'] ?? 'GST — India',
       if (logoUrl != null && logoUrl.isNotEmpty) 'logo_url': logoUrl,
     };
 
-    _inMemoryProfiles[businessId] = result;
+    if (bizRow != null) {
+      _inMemoryProfiles[cacheKey] = {
+        if (!profileRead) ...cached else ...?profileRow,
+        for (final key in ['gst_registered', 'gstin', 'tax_system'])
+          if (cached.containsKey(key)) key: cached[key],
+      };
+    }
     return result;
   }
 
-  /// Persists business profile updates to `businesses` and `business_profile_settings`.
+  static final _logoImageName = RegExp(
+    r'^[^/\\]+\.(png|jpe?g|webp|svg)$',
+    caseSensitive: false,
+  );
+
+  /// Reads workspace branding without requiring Business Profile access.
+  Future<({String? url, bool confirmed})> refreshCompanyLogo({
+    required String businessId,
+    required bool Function() isCurrent,
+  }) async {
+    final sb = _resolvedClient;
+    final actorId = sb?.auth.currentUser?.id;
+    final preferences = AppPreferencesService.instance;
+    final cachedUrl = preferences.getCompanyLogoUrl(businessId);
+    if (sb == null ||
+        actorId == null ||
+        !CurrentBusinessService.isValidUuid(businessId) ||
+        !isCurrent()) {
+      return (url: null, confirmed: false);
+    }
+
+    try {
+      final latestUrl = await _loadLatestLogoUrl(sb, businessId);
+      if (sb.auth.currentUser?.id != actorId || !isCurrent()) {
+        return (url: null, confirmed: false);
+      }
+      final currentUrl = preferences.getCompanyLogoUrl(businessId);
+      // An upload or another read may have confirmed a logo while this ran.
+      if (currentUrl != cachedUrl) return (url: currentUrl, confirmed: true);
+      if (latestUrl != currentUrl) {
+        await preferences.setCompanyLogoUrl(businessId, latestUrl);
+      }
+      return (url: latestUrl, confirmed: true);
+    } catch (_) {
+      if (sb.auth.currentUser?.id != actorId || !isCurrent()) {
+        return (url: null, confirmed: false);
+      }
+      final currentUrl = preferences.getCompanyLogoUrl(businessId);
+      return (
+        url: currentUrl?.startsWith('mock_logo_') == true ? null : currentUrl,
+        confirmed: false,
+      );
+    }
+  }
+
+  Future<String?> _loadLatestLogoUrl(
+    SupabaseClient client,
+    String businessId,
+  ) async {
+    final storage = client.storage.from('product-media');
+    final folder = '$businessId/company';
+    const pageSize = 100;
+    for (var offset = 0; ; offset += pageSize) {
+      final files = await storage.list(
+        path: folder,
+        searchOptions: SearchOptions(
+          limit: pageSize,
+          offset: offset,
+          sortBy: const SortBy(column: 'created_at', order: 'desc'),
+        ),
+      );
+      for (final file in files) {
+        if (file.id != null && _logoImageName.hasMatch(file.name)) {
+          return storage.getPublicUrl('$folder/${file.name}');
+        }
+      }
+      if (files.length < pageSize) return null;
+    }
+  }
+
+  /// Saves the submitted fields in one transaction and checks the persisted result.
   Future<void> saveProfile({
     required String businessId,
     required String displayName,
-    required String legalEntityName,
+    String? legalEntityName,
     required String businessType,
     required String registeredCountry,
     required String primaryCurrency,
@@ -174,13 +366,18 @@ class BusinessProfileRepository {
     required String streetAddress,
     required String city,
     required String postalCode,
+    bool? gstRegistered,
+    String? gstin,
+    String? taxSystem,
   }) async {
     final sb = _resolvedClient;
+    final actorId = sb?.auth.currentUser?.id;
+    if (sb == null || actorId == null) {
+      throw StateError('A signed-in session is required to save the profile.');
+    }
 
     final profileData = {
-      'business_id': businessId,
       'display_name': displayName.trim(),
-      'legal_entity_name': legalEntityName.trim(),
       'business_type': businessType.trim(),
       'registered_country': registeredCountry.trim(),
       'primary_currency': primaryCurrency.trim(),
@@ -192,78 +389,108 @@ class BusinessProfileRepository {
       'street_address': streetAddress.trim(),
       'city': city.trim(),
       'postal_code': postalCode.trim(),
-      'updated_at': DateTime.now().toIso8601String(),
     };
+    final legalName = legalEntityName?.trim();
+    final commerceData = gstRegistered == null
+        ? null
+        : {
+            'gst_registered': gstRegistered,
+            'gstin': gstRegistered ? gstin?.trim() : null,
+            'tax_system': taxSystem?.trim(),
+          };
+    final response = await sb.rpc<Object?>(
+      'save_business_profile',
+      params: {
+        'p_business_id': businessId,
+        'p_profile': profileData,
+        'p_legal_name': ?legalName,
+        'p_commerce': ?commerceData,
+      },
+    );
 
-    if (sb != null && sb.auth.currentUser != null) {
-      // 1. Update businesses table legal_name and updated_at
-      try {
-        await sb
-            .from('businesses')
-            .update({
-              'legal_name': legalEntityName.trim(),
-              'updated_at': DateTime.now().toIso8601String(),
-            })
-            .eq('id', businessId);
-      } catch (e) {
-        debugPrint('[BusinessProfileRepository] businesses update error: $e');
-      }
-
-      // 2. Upsert into business_profile_settings (authoritative settings table)
-      await sb.from('business_profile_settings').upsert(
-        profileData,
-        onConflict: 'business_id',
-      );
-
-      // 3. Re-resolve authoritative business in CurrentBusinessService
-      await CurrentBusinessService.instance.resolveCurrentBusinessId(forceRefresh: true);
+    bool confirms(Object? actual, Map<String, Object?> submitted) {
+      return actual is Map &&
+          submitted.entries.every(
+            (entry) =>
+                actual.containsKey(entry.key) &&
+                actual[entry.key] == entry.value,
+          );
     }
 
-    _inMemoryProfiles[businessId] = {
-      ..._inMemoryProfiles[businessId] ?? {},
+    if (response is! Map ||
+        response['success'] != true ||
+        response['business_id'] != businessId ||
+        !confirms(response['profile'], {
+          'business_id': businessId,
+          ...profileData,
+          'legal_entity_name': ?legalName,
+        }) ||
+        (legalName != null && response['legal_name'] != legalName) ||
+        (commerceData != null &&
+            !confirms(response['commerce'], commerceData)) ||
+        sb.auth.currentUser?.id != actorId) {
+      throw StateError(
+        'The server did not confirm all business profile changes.',
+      );
+    }
+
+    final cacheKey = (businessId, actorId);
+    _inMemoryProfiles[cacheKey] = {
+      ...?_inMemoryProfiles[cacheKey],
       ...profileData,
+      'legal_entity_name': ?legalName,
+      ...?commerceData,
     };
   }
 
-  /// Uploads a company logo file to Supabase Storage bucket 'product-media'.
+  /// Uploads a new logo and caches its URL after Storage confirms the object.
   Future<String> uploadLogo({
     required String businessId,
     required List<int> bytes,
     required String fileName,
   }) async {
-    final cleanFileName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final storagePath = '$businessId/company/logo_${DateTime.now().millisecondsSinceEpoch}_$cleanFileName';
-
     final sb = _resolvedClient;
-    if (sb != null && sb.auth.currentUser != null) {
-      final ext = fileName.split('.').last.toLowerCase();
-      String contentType = 'image/png';
-      if (ext == 'jpg' || ext == 'jpeg') {
-        contentType = 'image/jpeg';
-      } else if (ext == 'webp') {
-        contentType = 'image/webp';
-      } else if (ext == 'svg') {
-        contentType = 'image/svg+xml';
-      }
-
-      await sb.storage.from('product-media').uploadBinary(
-            storagePath,
-            Uint8List.fromList(bytes),
-            fileOptions: FileOptions(contentType: contentType, upsert: true),
-          );
-
-      final publicUrl = sb.storage.from('product-media').getPublicUrl(storagePath);
-      await AppPreferencesService.instance.setCompanyLogoUrl(businessId, publicUrl);
-
-      // Invalidate business service so UI listeners refresh
-      await CurrentBusinessService.instance.resolveCurrentBusinessId(forceRefresh: true);
-
-      return publicUrl;
+    final actorId = sb?.auth.currentUser?.id;
+    if (sb == null || actorId == null) {
+      throw const StorageException('Sign-in required.', statusCode: '401');
+    }
+    if (!CurrentBusinessService.isValidUuid(businessId)) {
+      throw ArgumentError.value(businessId, 'businessId');
     }
 
-    // In-memory / offline mock fallback
-    final mockUrl = 'mock_logo_${DateTime.now().millisecondsSinceEpoch}_$cleanFileName';
-    await AppPreferencesService.instance.setCompanyLogoUrl(businessId, mockUrl);
-    return mockUrl;
+    final contentType = switch (fileName.split('.').last.toLowerCase()) {
+      'png' => 'image/png',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'webp' => 'image/webp',
+      _ => throw ArgumentError('Unsupported logo image type.'),
+    };
+    final cleanFileName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final storagePath =
+        '$businessId/company/logo_${DateTime.now().microsecondsSinceEpoch}_$cleanFileName';
+    const bucket = 'product-media';
+    final storage = sb.storage.from(bucket);
+    final confirmedKey = await storage.uploadBinary(
+      storagePath,
+      Uint8List.fromList(bytes),
+      fileOptions: FileOptions(contentType: contentType),
+      retryAttempts: 0,
+    );
+
+    if (confirmedKey != '$bucket/$storagePath' ||
+        sb.auth.currentUser?.id != actorId) {
+      throw StateError('Storage did not confirm the requested logo.');
+    }
+
+    final publicUrl = storage.getPublicUrl(storagePath);
+    try {
+      await AppPreferencesService.instance.setCompanyLogoUrl(
+        businessId,
+        publicUrl,
+      );
+    } catch (_) {
+      // Storage has confirmed the object even if local preferences cannot save.
+      debugPrint('Could not cache the confirmed company logo.');
+    }
+    return publicUrl;
   }
 }

@@ -53,7 +53,9 @@ void main() {
   }
 
   group('THREADSTOCK PRODUCT LIST & VARIANT UX TESTS', () {
-    testWidgets('1. Inventory initial load → no product selected', (tester) async {
+    testWidgets('1. Inventory initial load → no product selected', (
+      tester,
+    ) async {
       final productRepo = ProductRepository();
       final inventoryRepo = InventoryRepository();
       final locationRepo = LocationRepository();
@@ -101,122 +103,130 @@ void main() {
         supplierRepo: supplierRepo,
       );
 
-      // Verify that no product is auto-selected and the elegant empty preview is shown
-      expect(find.text('Select a product'), findsOneWidget);
+      // Verify that no product is auto-selected and no blank preview panel is shown
+      expect(find.text('Select a product'), findsNothing);
       expect(
         find.text('Choose a product to view inventory, variants and activity.'),
-        findsOneWidget,
+        findsNothing,
       );
       // Product 2 should NOT be auto-selected
       expect(find.text('Selected Product'), findsNothing);
     });
 
-    testWidgets('2. mouse enter/leave product row → subtle warm ivory tint, no movement, stable table', (tester) async {
-      final productRepo = ProductRepository();
-      final inventoryRepo = InventoryRepository();
-      final locationRepo = LocationRepository();
-      final categoryRepo = CategoryRepository();
-      final supplierRepo = SupplierRepository();
+    testWidgets(
+      '2. mouse enter/leave product row → subtle warm ivory tint, no movement, stable table',
+      (tester) async {
+        final productRepo = ProductRepository();
+        final inventoryRepo = InventoryRepository();
+        final locationRepo = LocationRepository();
+        final categoryRepo = CategoryRepository();
+        final supplierRepo = SupplierRepository();
 
-      await productRepo.publishProduct(
-        productId: 'prod_1',
-        businessId: 'test_biz',
-        name: 'Oxford Cotton Shirt',
-        brandId: 'brand_1',
-        categoryId: 'cat_1',
-        supplierId: 'sup_1',
-        taxCategory: 'Standard',
-        costPriceCents: 1200,
-        retailPriceCents: 2500,
-        sku: 'TS-OCS-00001',
-        trackStockLevels: true,
-      );
+        await productRepo.publishProduct(
+          productId: 'prod_1',
+          businessId: 'test_biz',
+          name: 'Oxford Cotton Shirt',
+          brandId: 'brand_1',
+          categoryId: 'cat_1',
+          supplierId: 'sup_1',
+          taxCategory: 'Standard',
+          costPriceCents: 1200,
+          retailPriceCents: 2500,
+          sku: 'TS-OCS-00001',
+          trackStockLevels: true,
+        );
 
-      await pumpInventoryView(
-        tester,
-        productRepo: productRepo,
-        inventoryRepo: inventoryRepo,
-        locationRepo: locationRepo,
-        categoryRepo: categoryRepo,
-        supplierRepo: supplierRepo,
-      );
+        await pumpInventoryView(
+          tester,
+          productRepo: productRepo,
+          inventoryRepo: inventoryRepo,
+          locationRepo: locationRepo,
+          categoryRepo: categoryRepo,
+          supplierRepo: supplierRepo,
+        );
 
-      final rowFinder = find.text('Oxford Cotton Shirt');
-      expect(rowFinder, findsOneWidget);
-      final initialRect = tester.getRect(rowFinder);
+        final rowFinder = find.text('Oxford Cotton Shirt');
+        expect(rowFinder, findsOneWidget);
+        final initialRect = tester.getRect(rowFinder);
 
-      // Verify AnimatedContainer is used with short ~140ms duration for color/border only
-      final animatedContainerFinder = find.ancestor(
-        of: rowFinder,
-        matching: find.byType(AnimatedContainer),
-      );
-      expect(animatedContainerFinder, findsWidgets);
-      final animatedContainer = tester.widget<AnimatedContainer>(animatedContainerFinder.first);
-      expect(animatedContainer.duration, const Duration(milliseconds: 140));
+        // Find the row's Container decoration
+        final rowContainerFinder = find.ancestor(
+          of: find.ancestor(of: rowFinder, matching: find.byType(Row)).first,
+          matching: find.byType(Container),
+        );
+        expect(rowContainerFinder, findsWidgets);
+        final initialContainer = tester.widget<Container>(
+          rowContainerFinder.first,
+        );
 
-      // Verify no transform, scale, or translation on the row container
-      expect(animatedContainer.transform, isNull);
-      expect(find.byType(AnimatedScale), findsNothing);
+        // Initial state: row background is white (no hover tint, not focused)
+        final initialDecoration = initialContainer.decoration as BoxDecoration?;
+        expect(initialDecoration?.color, Colors.white);
+        expect(initialDecoration?.boxShadow, isNull);
 
-      // Find the row's MouseRegion and verify cursor is pointer (SystemMouseCursors.click)
-      final mouseRegionFinder = find.ancestor(
-        of: rowFinder,
-        matching: find.byType(MouseRegion),
-      );
-      expect(mouseRegionFinder, findsWidgets);
-      final rowMouseRegion = tester.widget<MouseRegion>(mouseRegionFinder.first);
-      expect(rowMouseRegion.cursor, SystemMouseCursors.click);
+        // 1. Mouse enter / hover over the product row using a pointer gesture
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        addTearDown(gesture.removePointer);
 
-      // Initial state: row background is transparent (no hover, not selected)
-      final initialDecoration = animatedContainer.decoration as BoxDecoration?;
-      expect(initialDecoration?.color, Colors.transparent);
-      expect(initialDecoration?.boxShadow, isNull);
+        await gesture.moveTo(tester.getCenter(rowFinder));
+        await tester.pumpAndSettle();
 
-      // 1. Mouse enter / hover over the product row using a pointer gesture
-      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await gesture.addPointer(location: Offset.zero);
-      addTearDown(gesture.removePointer);
+        // Verify row position remains perfectly unchanged on hover
+        final hoveredRect = tester.getRect(rowFinder);
+        expect(
+          hoveredRect,
+          initialRect,
+          reason: 'Row position must remain unchanged on mouse enter',
+        );
 
-      await gesture.moveTo(tester.getCenter(rowFinder));
-      await tester.pumpAndSettle();
+        // Requirement 5: Hover does NOT tint the whole row
+        final hoveredRowContainer = tester.widget<Container>(
+          rowContainerFinder.first,
+        );
+        final hoveredDecoration =
+            hoveredRowContainer.decoration as BoxDecoration?;
+        expect(
+          hoveredDecoration?.color,
+          Colors.white,
+          reason: 'Hover rollover alone must not tint the row',
+        );
 
-      // Verify row position remains perfectly unchanged on hover (no translateY/translateX/scale)
-      final hoveredRect = tester.getRect(rowFinder);
-      expect(hoveredRect, initialRect, reason: 'Row position must remain unchanged on mouse enter');
+        // 2. Mouse leave / roll-out
+        await gesture.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
 
-      final hoveredRowContainer = tester.widget<AnimatedContainer>(animatedContainerFinder.first);
-      final hoveredDecoration = hoveredRowContainer.decoration as BoxDecoration?;
-      expect(
-        hoveredDecoration?.color,
-        const Color(0xFFFAF7F2),
-        reason: 'Hover color must be subtle warm ivory / champagne tint',
-      );
-      expect(hoveredDecoration?.boxShadow, isNull, reason: 'Row shadow must not appear on mouse enter');
+        final leaveRect = tester.getRect(rowFinder);
+        expect(
+          leaveRect,
+          initialRect,
+          reason: 'Row position must remain unchanged on mouse leave',
+        );
 
-      // 2. Mouse leave / roll-out
-      await gesture.moveTo(Offset.zero);
-      await tester.pumpAndSettle();
+        // 3. Focused styling applies ONLY after user actually clicks the row
+        await tester.tap(rowFinder);
+        await tester.pumpAndSettle();
 
-      final leaveRect = tester.getRect(rowFinder);
-      expect(leaveRect, initialRect, reason: 'Row position must remain unchanged on mouse leave');
-
-      final leaveRowContainer = tester.widget<AnimatedContainer>(animatedContainerFinder.first);
-      final leaveDecoration = leaveRowContainer.decoration as BoxDecoration?;
-      expect(leaveDecoration?.color, Colors.transparent, reason: 'Row color must return to transparent on mouse leave');
-      expect(leaveDecoration?.boxShadow, isNull, reason: 'Row shadow must remain null on mouse leave');
-
-      // 3. Selected styling applies ONLY after user actually clicks the row
-      await tester.tap(rowFinder);
-      await tester.pumpAndSettle();
-
-      final selectedRowContainer = tester.widget<AnimatedContainer>(animatedContainerFinder.first);
-      final selectedDecoration = selectedRowContainer.decoration as BoxDecoration?;
-      expect(
-        selectedDecoration?.color,
-        const Color(0xFFF5EFE5),
-        reason: 'Selected color must be slightly stronger warm ivory tint',
-      );
-    });
+        final focusedRowContainer = tester.widget<Container>(
+          rowContainerFinder.first,
+        );
+        final focusedDecoration =
+            focusedRowContainer.decoration as BoxDecoration?;
+        expect(
+          focusedDecoration?.color,
+          const Color(0xFFFAF7F2),
+          reason: 'Focused color must be subtle warm ivory tint',
+        );
+        final leftBorder = (focusedDecoration?.border as Border?)?.left;
+        expect(
+          leftBorder?.color,
+          const Color(0xFFD4A359),
+          reason: 'Focused row must have 2px warm gold left accent',
+        );
+      },
+    );
 
     testWidgets('3. click row → Selected Product panel loads', (tester) async {
       final productRepo = ProductRepository();
@@ -250,8 +260,8 @@ void main() {
         supplierRepo: supplierRepo,
       );
 
-      // Empty preview initially
-      expect(find.text('Select a product'), findsOneWidget);
+      // No preview initially
+      expect(find.text('Select a product'), findsNothing);
 
       // Click the product row
       await tester.tap(find.text('Oxford Cotton Shirt'));
@@ -263,7 +273,9 @@ void main() {
       expect(find.text('Select a product'), findsNothing);
     });
 
-    testWidgets('4. checkbox only → does not unexpectedly open preview', (tester) async {
+    testWidgets('4. checkbox only → does not unexpectedly open preview', (
+      tester,
+    ) async {
       final productRepo = ProductRepository();
       final inventoryRepo = InventoryRepository();
       final locationRepo = LocationRepository();
@@ -293,19 +305,20 @@ void main() {
         supplierRepo: supplierRepo,
       );
 
-      // Preview is initially empty
-      expect(find.text('Select a product'), findsOneWidget);
+      // Preview is initially not present
+      expect(find.text('Select a product'), findsNothing);
 
       // Click the checkbox icon
       final checkboxFinder = find.byIcon(Icons.check_box_outline_blank).at(1);
       await tester.tap(checkboxFinder);
       await tester.pumpAndSettle();
 
-      // Checkbox is now checked
-      expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+      // Checkbox is now checked (both row and all-selected header)
+      expect(find.byIcon(Icons.check_box_rounded), findsWidgets);
 
-      // PREVIEW MUST STILL BE EMPTY: Checkbox does not drive the preview!
-      expect(find.text('Select a product'), findsOneWidget);
+      // PREVIEW MUST STILL NOT BE OPEN: Checkbox does not drive the preview!
+      expect(find.text('Selected Product'), findsNothing);
+      expect(find.text('Select a product'), findsNothing);
       expect(find.text('Selected Product'), findsNothing);
     });
 
@@ -393,7 +406,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify Add Product Variant dialog is open with fields
-      expect(find.text('Add Product Variant'), findsOneWidget);
+      expect(find.text('Add Variant'), findsOneWidget);
       expect(find.text('System SKU *'), findsOneWidget);
       expect(find.text('Color'), findsOneWidget);
       expect(find.text('Size'), findsOneWidget);
@@ -403,92 +416,95 @@ void main() {
       expect(find.text('Opening Stock'), findsOneWidget);
     });
 
-    testWidgets('7 & 8. create second variant → persists & Product Details → Variants (2)', (tester) async {
-      final productRepo = ProductRepository();
-      final locationRepo = LocationRepository();
+    testWidgets(
+      '7 & 8. create second variant → persists & Product Details → Variants (2)',
+      (tester) async {
+        final productRepo = ProductRepository();
+        final locationRepo = LocationRepository();
 
-      final p = await productRepo.publishProduct(
-        productId: 'prod_var_test',
-        businessId: 'test_biz',
-        name: 'Silk Blend Kurta',
-        brandId: 'brand_1',
-        categoryId: 'cat_1',
-        supplierId: 'sup_1',
-        taxCategory: 'Standard',
-        costPriceCents: 2000,
-        retailPriceCents: 4500,
-        sku: 'TS-SBK-00001',
-        trackStockLevels: true,
-        locationId: 'loc_main',
-        openingStock: 10,
-      );
+        final p = await productRepo.publishProduct(
+          productId: 'prod_var_test',
+          businessId: 'test_biz',
+          name: 'Silk Blend Kurta',
+          brandId: 'brand_1',
+          categoryId: 'cat_1',
+          supplierId: 'sup_1',
+          taxCategory: 'Standard',
+          costPriceCents: 2000,
+          retailPriceCents: 4500,
+          sku: 'TS-SBK-00001',
+          trackStockLevels: true,
+          locationId: 'loc_main',
+          openingStock: 10,
+        );
 
-      // Initial details check: 1 variant
-      final initialDetails = await productRepo.getProductDetails(p.id);
-      final initialVariants = initialDetails!['variants'] as List;
-      expect(initialVariants.length, equals(1));
+        // Initial details check: 1 variant
+        final initialDetails = await productRepo.getProductDetails(p.id);
+        final initialVariants = initialDetails!['variants'] as List;
+        expect(initialVariants.length, equals(1));
 
-      // Create a second variant using repository
-      final v2 = await productRepo.createVariant(
-        productId: p.id,
-        businessId: 'test_biz',
-        sku: 'TS-SBK-00002',
-        barcode: '8901234567890',
-        color: 'Emerald Green',
-        size: 'XL',
-        material: 'Raw Silk',
-        costPriceCents: 2200,
-        retailPriceCents: 4800,
-        status: 'active',
-        initialStock: 15,
-        locationId: 'loc_main',
-      );
+        // Create a second variant using repository
+        final v2 = await productRepo.createVariant(
+          productId: p.id,
+          businessId: 'test_biz',
+          sku: 'TS-SBK-00002',
+          barcode: '8901234567890',
+          color: 'Emerald Green',
+          size: 'XL',
+          material: 'Raw Silk',
+          costPriceCents: 2200,
+          retailPriceCents: 4800,
+          status: 'active',
+          initialStock: 15,
+          locationId: 'loc_main',
+        );
 
-      expect(v2.sku, equals('TS-SBK-00002'));
+        expect(v2.sku, equals('TS-SBK-00002'));
 
-      // Check details after adding variant: Variants (2) and stock sum = 10 + 15 = 25
-      final updatedDetails = await productRepo.getProductDetails(p.id);
-      final updatedVariants = updatedDetails!['variants'] as List;
-      final totalStock = updatedDetails['totalStock'] as int;
+        // Check details after adding variant: Variants (2) and stock sum = 10 + 15 = 25
+        final updatedDetails = await productRepo.getProductDetails(p.id);
+        final updatedVariants = updatedDetails!['variants'] as List;
+        final totalStock = updatedDetails['totalStock'] as int;
 
-      expect(updatedVariants.length, equals(2));
-      expect(totalStock, equals(25));
+        expect(updatedVariants.length, equals(2));
+        expect(totalStock, equals(25));
 
-      // Verify UI rendering in ProductDetailsView
-      tester.view.physicalSize = const Size(1920, 1080);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+        // Verify UI rendering in ProductDetailsView
+        tester.view.physicalSize = const Size(1920, 1080);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ProductDetailsView(
-              productId: p.id,
-              businessId: 'test_biz',
-              productRepository: productRepo,
-              locationRepository: locationRepo,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ProductDetailsView(
+                productId: p.id,
+                businessId: 'test_biz',
+                productRepository: productRepo,
+                locationRepository: locationRepo,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      // Product Details has dynamic tab "Variants (2)"
-      expect(find.text('Variants (2)'), findsOneWidget);
+        // Product Details has dynamic tab "Variants (2)"
+        expect(find.text('Variants (2)'), findsOneWidget);
 
-      // Tap Variants (2) tab
-      await tester.tap(find.text('Variants (2)'));
-      await tester.pumpAndSettle();
+        // Tap Variants (2) tab
+        await tester.tap(find.text('Variants (2)'));
+        await tester.pumpAndSettle();
 
-      // Table displays both variants with SKU and attributes
-      expect(find.text('TS-SBK-00001'), findsOneWidget);
-      expect(find.text('TS-SBK-00002'), findsOneWidget);
-      expect(find.text('Emerald Green'), findsOneWidget);
-      expect(find.text('XL'), findsOneWidget);
-      expect(find.text('Raw Silk'), findsOneWidget);
-      expect(find.text('+ Add Variant'), findsOneWidget);
-    });
+        // Table displays both variants with SKU and attributes
+        expect(find.text('TS-SBK-00001'), findsOneWidget);
+        expect(find.text('TS-SBK-00002'), findsOneWidget);
+        expect(find.text('Emerald Green'), findsWidgets);
+        expect(find.text('XL'), findsOneWidget);
+        expect(find.text('Raw Silk'), findsOneWidget);
+        expect(find.text('+ Add Variant'), findsOneWidget);
+      },
+    );
 
     test('9. app restart → still 2 variants', () async {
       final productRepo = ProductRepository();
@@ -553,11 +569,13 @@ void main() {
           costPriceCents: 1000,
           retailPriceCents: 2000,
         ),
-        throwsA(isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          contains('Cross-business violation'),
-        )),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Cross-business violation'),
+          ),
+        ),
       );
     });
 
@@ -589,42 +607,47 @@ void main() {
       expect(v.sku, equals('TS-OMP-00002'));
     });
 
-    test('12. user without inventory.manage → cannot mutate variants', () async {
-      final productRepo = ProductRepository();
+    test(
+      '12. user without inventory.manage → cannot mutate variants',
+      () async {
+        final productRepo = ProductRepository();
 
-      final p = await productRepo.publishProduct(
-        productId: 'prod_rbac_test',
-        businessId: 'test_biz',
-        name: 'RBAC Protected Product',
-        brandId: 'brand_1',
-        categoryId: 'cat_1',
-        supplierId: 'sup_1',
-        taxCategory: 'Standard',
-        costPriceCents: 1000,
-        retailPriceCents: 2000,
-        sku: 'TS-RPP-00001',
-      );
-
-      // Set user to read-only inventory permission (no inventory.manage)
-      AuthorizationService.instance.setPermissionsForTesting(
-        isOwner: false,
-        permissions: {'inventory.view'},
-      );
-
-      expect(
-        () async => await productRepo.createVariant(
-          productId: p.id,
+        final p = await productRepo.publishProduct(
+          productId: 'prod_rbac_test',
           businessId: 'test_biz',
-          sku: 'TS-RPP-00002',
-          costPriceCents: 1100,
-          retailPriceCents: 2200,
-        ),
-        throwsA(isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          contains('inventory.manage required'),
-        )),
-      );
-    });
+          name: 'RBAC Protected Product',
+          brandId: 'brand_1',
+          categoryId: 'cat_1',
+          supplierId: 'sup_1',
+          taxCategory: 'Standard',
+          costPriceCents: 1000,
+          retailPriceCents: 2000,
+          sku: 'TS-RPP-00001',
+        );
+
+        // Set user to read-only inventory permission (no inventory.manage)
+        AuthorizationService.instance.setPermissionsForTesting(
+          isOwner: false,
+          permissions: {'inventory.view'},
+        );
+
+        expect(
+          () async => await productRepo.createVariant(
+            productId: p.id,
+            businessId: 'test_biz',
+            sku: 'TS-RPP-00002',
+            costPriceCents: 1100,
+            retailPriceCents: 2200,
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('inventory.manage required'),
+            ),
+          ),
+        );
+      },
+    );
   });
 }

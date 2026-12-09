@@ -156,7 +156,7 @@ void main() {
       expect(repo.lastStep1Data!['locationRange'], '1');
 
       // Step 2 Locations should now be displayed
-      expect(find.text('STEP 2 OF 5 — NODES'), findsOneWidget);
+      expect(find.byKey(const ValueKey('step_2_location')), findsOneWidget);
     },
   );
 
@@ -211,7 +211,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Should have advanced to Step 2
-      expect(find.text('STEP 2 OF 5 — NODES'), findsOneWidget);
+      expect(find.byKey(const ValueKey('step_2_location')), findsOneWidget);
     },
   );
 
@@ -261,7 +261,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Should NOT advance to Step 2
-      expect(find.text('STEP 2 OF 5 — NODES'), findsNothing);
+      expect(find.byKey(const ValueKey('step_2_location')), findsNothing);
 
       // Should display concise, actionable error banner
       expect(

@@ -70,7 +70,7 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
         children: [
           Text(
             'Activity',
-            style: GoogleFonts.cormorantGaramond(
+            style: GoogleFonts.inter(
               fontSize: 28,
               fontWeight: FontWeight.w600,
               color: const Color(0xFF161412),
@@ -101,7 +101,7 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
     );
   }
 
-  // Tabs: All Logs, My Tasks (2), Mentions (1)
+  // Tabs: All Logs, My Tasks, Mentions
   Widget _buildTabs() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -111,21 +111,9 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
           children: [
             _buildTabItem(index: 0, label: 'All Logs'),
             const SizedBox(width: 24),
-            _buildTabItem(
-              index: 1,
-              label: 'My Tasks',
-              badgeText: '2',
-              badgeBg: const Color(0xFFFAF0E1),
-              badgeColor: const Color(0xFF9E7744),
-            ),
+            _buildTabItem(index: 1, label: 'My Tasks'),
             const SizedBox(width: 24),
-            _buildTabItem(
-              index: 2,
-              label: 'Mentions',
-              badgeText: '1',
-              badgeBg: const Color(0xFFEFF6FF),
-              badgeColor: const Color(0xFF2563EB),
-            ),
+            _buildTabItem(index: 2, label: 'Mentions'),
           ],
         ),
       ),
@@ -202,6 +190,7 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
 
   // Filter Row with Module Dropdown and Mark all as read
   Widget _buildFilterRow() {
+    final hasUnread = _unreadIds.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: SingleChildScrollView(
@@ -266,9 +255,11 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
 
             // Mark all as read action
             InkWell(
-              onTap: () {
-                setState(() => _unreadIds.clear());
-              },
+              onTap: hasUnread
+                  ? () {
+                      setState(() => _unreadIds.clear());
+                    }
+                  : null,
               borderRadius: BorderRadius.circular(4),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -277,7 +268,9 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
                   style: GoogleFonts.inter(
                     fontSize: 12,
                     fontWeight: FontWeight.w400,
-                    color: const Color(0xFF7A7268),
+                    color: hasUnread
+                        ? const Color(0xFF7A7268)
+                        : const Color(0xFFC4BCB3),
                   ),
                 ),
               ),
@@ -298,7 +291,12 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
     return _buildAllLogsFeed();
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState({
+    String title = 'No activity yet',
+    String subtitle =
+        'Activity will appear here as you create products, receive stock, make sales and transfer inventory.',
+    IconData icon = Icons.notifications_none_rounded,
+  }) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -313,16 +311,12 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
                 color: const Color(0xFFFAF7F2),
                 border: Border.all(color: const Color(0xFFDECDB9)),
               ),
-              child: const Icon(
-                Icons.notifications_none_rounded,
-                size: 26,
-                color: Color(0xFFBA8A55),
-              ),
+              child: Icon(icon, size: 26, color: const Color(0xFFBA8A55)),
             ),
             const SizedBox(height: 16),
             Text(
-              'No activity yet',
-              style: GoogleFonts.cormorantGaramond(
+              title,
+              style: GoogleFonts.inter(
                 fontSize: 24,
                 fontWeight: FontWeight.w600,
                 color: const Color(0xFF161412),
@@ -330,7 +324,7 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Activity will appear here as you create products, receive stock, make sales and transfer inventory.',
+              subtitle,
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 fontSize: 13,
@@ -344,7 +338,22 @@ class _ActivityDrawerState extends State<ActivityDrawer> {
     );
   }
 
-  Widget _buildAllLogsFeed() => _buildEmptyState();
-  Widget _buildMyTasksFeed() => _buildEmptyState();
-  Widget _buildMentionsFeed() => _buildEmptyState();
+  Widget _buildAllLogsFeed() => _buildEmptyState(
+    title: 'No activity yet',
+    subtitle:
+        'Activity will appear here as you create products, receive stock, make sales and transfer inventory.',
+    icon: Icons.notifications_none_rounded,
+  );
+
+  Widget _buildMyTasksFeed() => _buildEmptyState(
+    title: 'No tasks pending',
+    subtitle: 'Tasks and action items assigned to you will appear here.',
+    icon: Icons.task_alt_outlined,
+  );
+
+  Widget _buildMentionsFeed() => _buildEmptyState(
+    title: 'No mentions',
+    subtitle: 'Comments and system updates mentioning you will appear here.',
+    icon: Icons.alternate_email_rounded,
+  );
 }

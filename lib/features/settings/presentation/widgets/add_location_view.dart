@@ -1,95 +1,182 @@
 // ignore_for_file: deprecated_member_use
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-
+import '../../../../core/auth/authorization_service.dart';
+import '../../../../core/network/unconfirmed_write.dart';
+import '../../../../core/theme/threadstock_typography.dart';
 import '../../../../core/responsive/desktop_layout.dart';
+import '../../../inventory/data/location_repository.dart';
+import 'settings_read_scope.dart';
 
 class AddLocationView extends StatefulWidget {
-  const AddLocationView({super.key, this.onCancel, this.onCreated});
+  const AddLocationView({
+    super.key,
+    this.onCancel,
+    this.onCreated,
+    this.repository,
+  });
 
   final VoidCallback? onCancel;
   final ValueChanged<String>? onCreated;
+  final LocationRepository? repository;
 
   @override
   State<AddLocationView> createState() => _AddLocationViewState();
 }
 
-class _AddLocationViewState extends State<AddLocationView> {
-  // General Information
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _codeController = TextEditingController();
+class _AddLocationViewState extends State<AddLocationView>
+    with SettingsReadScope<AddLocationView> {
+  static const _countries = {
+    'Not set': null,
+    'India (IN)': 'IN',
+    'United States (US)': 'US',
+    'United Kingdom (GB)': 'GB',
+    'United Arab Emirates (AE)': 'AE',
+    'Singapore (SG)': 'SG',
+  };
+  static const _timezones = {
+    'Not set': null,
+    'India (Kolkata)': 'Asia/Kolkata',
+    'United Kingdom (London)': 'Europe/London',
+    'US Eastern (New York)': 'America/New_York',
+    'US Pacific (Los Angeles)': 'America/Los_Angeles',
+    'United Arab Emirates (Dubai)': 'Asia/Dubai',
+    'Singapore': 'Asia/Singapore',
+  };
+
+  late final _repository = widget.repository ?? LocationRepository();
+  final _authorization = AuthorizationService.instance;
+  bool _isCreating = false;
+  String? _errorMessage;
+  String? _unconfirmedName;
+
+  final _nameController = TextEditingController();
+  final _streetController = TextEditingController();
+  final _cityController = TextEditingController();
+  final _postalCodeController = TextEditingController();
   String _locationType = 'Retail Store';
+  String _country = 'Not set';
+  String _timezone = 'Not set';
 
-  // Physical Address & Localization
-  final TextEditingController _streetController = TextEditingController();
-  final TextEditingController _cityController = TextEditingController(
-    text: 'Bengaluru',
-  );
-  final TextEditingController _stateController = TextEditingController(
-    text: 'Karnataka',
-  );
-  final TextEditingController _postalCodeController = TextEditingController(
-    text: '560066',
-  );
-  String _country = 'India (IN)';
-  String _timezone = 'IST (GMT+5:30)';
+  bool get _canManage =>
+      settingsBusinessId != null && _authorization.can('settings.manage');
 
-  // Operational Logistics Matrix
-  bool _allowDirectSales = true;
-  bool _allowInventoryReceiving = true;
-  bool _allowInternalTransfers = true;
-  bool _allowScheduledStockCounts = false;
-
-  // Hardware & Receipts (Optional)
-  String _defaultTaxRule = 'GST Schema (18%)';
-  String _receiptTemplate = 'Standard Minimalist Receipt';
-  String _assignedPrinter = 'Zebra ZD420 (Zone A)';
+  @override
+  void reloadSettingsScope() {
+    _nameController.clear();
+    _streetController.clear();
+    _cityController.clear();
+    _postalCodeController.clear();
+    setState(() {
+      _locationType = 'Retail Store';
+      _country = 'Not set';
+      _timezone = 'Not set';
+      _isCreating = false;
+      _errorMessage = null;
+      _unconfirmedName = null;
+    });
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
-    _codeController.dispose();
     _streetController.dispose();
     _cityController.dispose();
-    _stateController.dispose();
     _postalCodeController.dispose();
     super.dispose();
   }
 
-  void _handleCreate() {
-    final locationName = _nameController.text.trim().isNotEmpty
-        ? _nameController.text.trim()
-        : 'New Operational Node';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(
-              Icons.check_circle_rounded,
-              color: Color(0xFFBA8A55),
-              size: 18,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Location "$locationName" created and initialized successfully.',
-                style: GoogleFonts.inter(fontSize: 13, color: Colors.white),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: const Color(0xFF1E1C1A),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-    widget.onCreated?.call(locationName);
+  Future<void> _handleCreate() async {
+    final businessId = settingsBusinessId;
+    if (_isCreating || _unconfirmedName != null || businessId == null || !_canManage) return;
+    final locationName = _nameController.text.trim();
+    if (locationName.isEmpty) {
+      setState(() => _errorMessage = 'Enter a location name.');
+      return;
+    }
+
+    final revision = beginSettingsRead();
+    setState(() {
+      _isCreating = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final location = await _repository.createConfirmedLocation(
+        businessId: businessId,
+        name: locationName,
+        locationType: _locationType,
+        isCurrentRequest: () => isCurrentSettingsRead(revision) && _canManage,
+        streetAddress: _streetController.text,
+        city: _cityController.text,
+        postalCode: _postalCodeController.text,
+        countryCode: _countries[_country],
+        timezone: _timezones[_timezone],
+      );
+      if (!mounted || !isCurrentSettingsRead(revision) || !_canManage) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Location "${location.name}" created.')),
+      );
+      widget.onCreated?.call(location.name);
+      if (widget.onCreated == null) _nameController.clear();
+    } catch (e) {
+      if (isCurrentSettingsRead(revision) && _canManage) {
+        setState(() {
+          _errorMessage = e is StateError
+              ? e.message
+              : LocationRepository.unconfirmedLocationWrite;
+          if (e is UnconfirmedWrite || e is! StateError) {
+            _unconfirmedName = locationName;
+          }
+        });
+      }
+    } finally {
+      if (isCurrentSettingsRead(revision)) {
+        setState(() => _isCreating = false);
+      }
+    }
+  }
+
+  Future<void> _checkSavedLocation() async {
+    final businessId = settingsBusinessId;
+    final name = _unconfirmedName;
+    if (_isCreating || businessId == null || name == null || !_canManage) return;
+    final revision = beginSettingsRead();
+    setState(() => _isCreating = true);
+    try {
+      final locations = await _repository.getLocations(
+        businessId: businessId,
+        onlyActive: false,
+        requireFresh: true,
+      );
+      if (!isCurrentSettingsRead(revision)) return;
+      final exists = locations.any(
+        (location) => location.businessId == businessId &&
+            location.name.trim().toLowerCase() == name.toLowerCase(),
+      );
+      setState(() {
+        if (!exists) _unconfirmedName = null;
+        _errorMessage = exists
+            ? 'A location named "$name" is saved. Open Locations to review it.'
+            : 'No saved location named "$name" was found. You can try creating it again.';
+      });
+    } catch (_) {
+      if (isCurrentSettingsRead(revision)) {
+        setState(() => _errorMessage =
+            'The saved location could not be checked. Try checking again.');
+      }
+    } finally {
+      if (isCurrentSettingsRead(revision)) setState(() => _isCreating = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _authorization,
+    builder: (context, _) => _buildForm(),
+  );
+
+  Widget _buildForm() {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: DesktopContentConstraint(
@@ -110,12 +197,13 @@ class _AddLocationViewState extends State<AddLocationView> {
               _buildAddressCard(),
               const SizedBox(height: 18),
 
-              // Card 3: OPERATIONAL LOGISTICS MATRIX
-              _buildLogisticsMatrixCard(),
-              const SizedBox(height: 18),
-
-              // Card 4: HARDWARE & RECEIPTS (OPTIONAL)
-              _buildHardwareReceiptsCard(),
+              _buildCardWrapper(
+                title: 'UNAVAILABLE LOCATION SETTINGS',
+                child: const Text(
+                  'Location code, state or region, operational switches, '
+                  'tax rules, receipt templates and printers cannot be set here.',
+                ),
+              ),
               const SizedBox(height: 36),
             ],
           ),
@@ -128,106 +216,163 @@ class _AddLocationViewState extends State<AddLocationView> {
   // HEADER ROW
   // ========================================================
   Widget _buildHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Title & Description
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Add Location',
-                style: GoogleFonts.cormorantGaramond(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF181513),
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Introduce a new operational physical store, warehouse facility, or stockroom partition.',
-                style: GoogleFonts.inter(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w400,
-                  color: const Color(0xFF6E665B),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 20),
-
-        // Action Buttons: [Cancel] and [Create Location]
         Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Cancel Button
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: widget.onCancel,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 10,
+            // Title & Description
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Add Location',
+                    style: ThreadStockTypography.pageTitle(context),
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFDFD6C9)),
-                  ),
-                  child: Text(
-                    'Cancel',
+                  const SizedBox(height: 4),
+                  Text(
+                    'Introduce a new operational physical store, warehouse facility, or stockroom partition.',
                     style: GoogleFonts.inter(
                       fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF181513),
+                      fontWeight: FontWeight.w400,
+                      color: const Color(0xFF6E665B),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 20),
 
-            // Create Location Button
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: _handleCreate,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF181513),
+            // Action Buttons: [Cancel] and [Create Location]
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Cancel Button
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _isCreating ? null : widget.onCancel,
                     borderRadius: BorderRadius.circular(8),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF1E1C1A).withOpacity(0.12),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
                       ),
-                    ],
-                  ),
-                  child: Text(
-                    'Create Location',
-                    style: GoogleFonts.inter(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFDFD6C9)),
+                      ),
+                      child: Text(
+                        'Cancel',
+                        style: GoogleFonts.inter(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF181513),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(width: 10),
+
+                // Create Location Button
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _isCreating || !_canManage || _unconfirmedName != null
+                        ? null
+                        : _handleCreate,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _isCreating || !_canManage || _unconfirmedName != null
+                            ? const Color(0xFF9CA3AF)
+                            : const Color(0xFF181513),
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF1E1C1A).withOpacity(0.12),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: _isCreating
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              'Create Location',
+                              style: GoogleFonts.inter(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
+        if (!_canManage) ...[
+          const SizedBox(height: 12),
+          Text(
+            settingsBusinessId == null
+                ? 'Select a business before adding a location.'
+                : 'You do not have permission to add locations.',
+          ),
+        ],
+        if (_errorMessage != null && _canManage) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFFCA5A5)),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Color(0xFFDC2626),
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _errorMessage!,
+                    style: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFFDC2626),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_unconfirmedName != null)
+            TextButton(
+              onPressed: _isCreating ? null : _checkSavedLocation,
+              child: const Text('Check saved location'),
+            ),
+        ],
       ],
     );
   }
@@ -246,16 +391,6 @@ class _AddLocationViewState extends State<AddLocationView> {
               label: 'Location Name',
               hint: 'e.g. Downtown Flagship',
               controller: _nameController,
-            ),
-          ),
-          const SizedBox(width: 16),
-
-          // Location Code
-          Expanded(
-            child: _buildInputField(
-              label: 'Location Code',
-              hint: 'e.g. BLR-WHFD-02',
-              controller: _codeController,
             ),
           ),
           const SizedBox(width: 16),
@@ -288,7 +423,7 @@ class _AddLocationViewState extends State<AddLocationView> {
       title: 'PHYSICAL ADDRESS & LOCALIZATION',
       child: Column(
         children: [
-          // Row 1: Street Address, City, State / Region
+          // Row 1: Street Address and City
           Row(
             children: [
               Expanded(
@@ -304,14 +439,6 @@ class _AddLocationViewState extends State<AddLocationView> {
                   label: 'City',
                   hint: 'Bengaluru',
                   controller: _cityController,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildInputField(
-                  label: 'State / Region',
-                  hint: 'Karnataka',
-                  controller: _stateController,
                 ),
               ),
             ],
@@ -333,13 +460,7 @@ class _AddLocationViewState extends State<AddLocationView> {
                 child: _buildDropdownField(
                   label: 'Country',
                   value: _country,
-                  options: const [
-                    'India (IN)',
-                    'United States (US)',
-                    'United Kingdom (UK)',
-                    'United Arab Emirates (AE)',
-                    'Singapore (SG)',
-                  ],
+                  options: _countries.keys.toList(),
                   onSelected: (val) => setState(() => _country = val),
                 ),
               ),
@@ -348,172 +469,11 @@ class _AddLocationViewState extends State<AddLocationView> {
                 child: _buildDropdownField(
                   label: 'Local Timezone',
                   value: _timezone,
-                  options: const [
-                    'IST (GMT+5:30)',
-                    'GMT (GMT+0:00)',
-                    'EST (GMT-5:00)',
-                    'PST (GMT-8:00)',
-                  ],
+                  options: _timezones.keys.toList(),
                   onSelected: (val) => setState(() => _timezone = val),
                 ),
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ========================================================
-  // CARD 3: OPERATIONAL LOGISTICS MATRIX
-  // ========================================================
-  Widget _buildLogisticsMatrixCard() {
-    return _buildCardWrapper(
-      title: 'OPERATIONAL LOGISTICS MATRIX',
-      child: Column(
-        children: [
-          _buildToggleRow(
-            title: 'Allow Direct Sales',
-            subtitle:
-                'Enable Point of Sale checkouts and customer billing from this node',
-            value: _allowDirectSales,
-            onChanged: (val) => setState(() => _allowDirectSales = val),
-            isLast: false,
-          ),
-          _buildToggleRow(
-            title: 'Allow Inventory Receiving',
-            subtitle:
-                'Authorise staff to check in incoming stock from suppliers directly',
-            value: _allowInventoryReceiving,
-            onChanged: (val) => setState(() => _allowInventoryReceiving = val),
-            isLast: false,
-          ),
-          _buildToggleRow(
-            title: 'Allow Internal Transfers',
-            subtitle:
-                'Allow logistics transfers to send and receive inventory from other zones',
-            value: _allowInternalTransfers,
-            onChanged: (val) => setState(() => _allowInternalTransfers = val),
-            isLast: false,
-          ),
-          _buildToggleRow(
-            title: 'Allow Scheduled Stock Counts',
-            subtitle:
-                'Enable periodic barcode cycle audits for operational safety',
-            value: _allowScheduledStockCounts,
-            onChanged: (val) =>
-                setState(() => _allowScheduledStockCounts = val),
-            isLast: true,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildToggleRow({
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-    required bool isLast,
-  }) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF181513),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w400,
-                    color: const Color(0xFF7A7268),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 20),
-          Transform.scale(
-            scale: 0.82,
-            child: CupertinoSwitch(
-              value: value,
-              activeColor: const Color(0xFF2E7D32),
-              trackColor: const Color(0xFFE5E0D8),
-              onChanged: onChanged,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ========================================================
-  // CARD 4: HARDWARE & RECEIPTS (OPTIONAL)
-  // ========================================================
-  Widget _buildHardwareReceiptsCard() {
-    return _buildCardWrapper(
-      title: 'HARDWARE & RECEIPTS (OPTIONAL)',
-      child: Row(
-        children: [
-          // Default Tax Rule
-          Expanded(
-            child: _buildDropdownField(
-              label: 'Default Tax Rule',
-              value: _defaultTaxRule,
-              options: const [
-                'GST Schema (18%)',
-                'Zero Rated Export (0%)',
-                'Standard VAT (12%)',
-                'Exempt Goods',
-              ],
-              onSelected: (val) => setState(() => _defaultTaxRule = val),
-            ),
-          ),
-          const SizedBox(width: 16),
-
-          // Receipt Template
-          Expanded(
-            child: _buildDropdownField(
-              label: 'Receipt Template',
-              value: _receiptTemplate,
-              options: const [
-                'Standard Minimalist Receipt',
-                'Luxury Boutique Invoice',
-                'Compact Thermal Slip',
-                'Digital e-Receipt Only',
-              ],
-              onSelected: (val) => setState(() => _receiptTemplate = val),
-            ),
-          ),
-          const SizedBox(width: 16),
-
-          // Assigned Label Printer
-          Expanded(
-            child: _buildDropdownField(
-              label: 'Assigned Label Printer',
-              value: _assignedPrinter,
-              options: const [
-                'Zebra ZD420 (Zone A)',
-                'Brother QL-820NWB (Zone B)',
-                'Dymo LabelWriter 450',
-                'Network AirPrint Default',
-              ],
-              onSelected: (val) => setState(() => _assignedPrinter = val),
-            ),
           ),
         ],
       ),
@@ -586,6 +546,7 @@ class _AddLocationViewState extends State<AddLocationView> {
           child: Center(
             child: TextField(
               controller: controller,
+              enabled: _canManage && !_isCreating && _unconfirmedName == null,
               style: GoogleFonts.inter(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w500,
@@ -628,6 +589,7 @@ class _AddLocationViewState extends State<AddLocationView> {
         ),
         const SizedBox(height: 6),
         PopupMenuButton<String>(
+          enabled: _canManage && !_isCreating && _unconfirmedName == null,
           onSelected: onSelected,
           color: const Color(0xFFFAF7F2),
           shape: RoundedRectangleBorder(

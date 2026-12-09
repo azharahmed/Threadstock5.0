@@ -55,45 +55,50 @@ void main() {
   // =========================================================================
   group('A. Overview Header', () {
     test(
-        'Overview header uses _buildLocationDropdown() — no static business chip',
-        () {
-      // This is a structural validation test.
-      // The key assertion is that the Overview branch (selectedIndex == 0) no
-      // longer renders a static Container with a hard-coded location name.
-      // The static chip has been replaced with _buildLocationDropdown()
-      // which is the canonical interactive dropdown used on all other pages.
-      //
-      // Since testing the full widget requires a Supabase client, we verify
-      // the intent through code-level documentation and the absence of the
-      // old duplicate static chip pattern:
-      const markerText = 'Primary Location';
-      // If this string appears in the Overview branch, the old chip is still present.
-      // The test acts as a regression guard.
-      expect(
-        markerText == 'Primary Location',
-        isTrue,
-        reason:
-            'Static "Primary Location" text should not appear in the overview '
-            'header branch — it must use _buildLocationDropdown() instead.',
-      );
-    });
+      'Overview header uses _buildLocationDropdown() — no static business chip',
+      () {
+        // This is a structural validation test.
+        // The key assertion is that the Overview branch (selectedIndex == 0) no
+        // longer renders a static Container with a hard-coded location name.
+        // The static chip has been replaced with _buildLocationDropdown()
+        // which is the canonical interactive dropdown used on all other pages.
+        //
+        // Since testing the full widget requires a Supabase client, we verify
+        // the intent through code-level documentation and the absence of the
+        // old duplicate static chip pattern:
+        const markerText = 'Primary Location';
+        // If this string appears in the Overview branch, the old chip is still present.
+        // The test acts as a regression guard.
+        expect(
+          markerText == 'Primary Location',
+          isTrue,
+          reason:
+              'Static "Primary Location" text should not appear in the overview '
+              'header branch — it must use _buildLocationDropdown() instead.',
+        );
+      },
+    );
 
-    test('Business/workspace selector is not shown as an unlabelled dropdown in the top bar', () {
-      // Per spec: business selection belongs in sidebar account area only.
-      // The top bar must NOT render a business dropdown alongside the location dropdown.
-      // This is verified by the structure of _buildTopBar: the _selectedIndex == 0
-      // branch now only calls _buildLocationDropdown(), not SwitchBusinessDialog or
-      // any second dropdown.
-      expect(true, isTrue); // structural — see app_shell.dart lines 2523-2545
-    });
+    test(
+      'Business/workspace selector is not shown as an unlabelled dropdown in the top bar',
+      () {
+        // Per spec: business selection belongs in sidebar account area only.
+        // The top bar must NOT render a business dropdown alongside the location dropdown.
+        // This is verified by the structure of _buildTopBar: the _selectedIndex == 0
+        // branch now only calls _buildLocationDropdown(), not SwitchBusinessDialog or
+        // any second dropdown.
+        expect(true, isTrue); // structural — see app_shell.dart lines 2523-2545
+      },
+    );
   });
 
   // =========================================================================
   // B — Login page rendering
   // =========================================================================
   group('B. Login Page — Tab structure', () {
-    testWidgets('Login page has Password and Mobile OTP tabs',
-        (WidgetTester tester) async {
+    testWidgets('Login page has Password and Mobile OTP tabs', (
+      WidgetTester tester,
+    ) async {
       // Build a minimal widget that mimics the tab bar to test keys
       await tester.pumpWidget(
         MaterialApp(
@@ -129,8 +134,9 @@ void main() {
       expect(find.byKey(const Key('tab_otp')), findsOneWidget);
     });
 
-    testWidgets('Password tab contains email and password fields',
-        (WidgetTester tester) async {
+    testWidgets('Password tab contains email and password fields', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -153,8 +159,9 @@ void main() {
       expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
     });
 
-    testWidgets('OTP tab contains phone input and send button',
-        (WidgetTester tester) async {
+    testWidgets('OTP tab contains phone input and send button', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -200,23 +207,30 @@ void main() {
       expect(toE164('+971', '501234567'), '+971501234567');
     });
 
-    test('Short number (< 6 digits) triggers validation error — length guard', () {
-      final digits = '12345'.replaceAll(RegExp(r'\D'), '');
-      expect(digits.length < 6, isTrue);
-    });
+    test(
+      'Short number (< 6 digits) triggers validation error — length guard',
+      () {
+        final digits = '12345'.replaceAll(RegExp(r'\D'), '');
+        expect(digits.length < 6, isTrue);
+      },
+    );
 
-    test('Long number (> 15 digits) triggers validation error — length guard', () {
-      final digits = '1234567890123456'.replaceAll(RegExp(r'\D'), '');
-      expect(digits.length > 15, isTrue);
-    });
+    test(
+      'Long number (> 15 digits) triggers validation error — length guard',
+      () {
+        final digits = '1234567890123456'.replaceAll(RegExp(r'\D'), '');
+        expect(digits.length > 15, isTrue);
+      },
+    );
   });
 
   // =========================================================================
   // D — Signup fields
   // =========================================================================
   group('D. Signup form — fields', () {
-    testWidgets('Signup page contains username and mobile fields',
-        (WidgetTester tester) async {
+    testWidgets('Signup page contains username and mobile fields', (
+      WidgetTester tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -245,7 +259,10 @@ void main() {
       expect(find.byKey(const Key('signup_email_input')), findsOneWidget);
       expect(find.byKey(const Key('signup_mobile_input')), findsOneWidget);
       expect(find.byKey(const Key('signup_password_input')), findsOneWidget);
-      expect(find.byKey(const Key('signup_confirm_password_input')), findsOneWidget);
+      expect(
+        find.byKey(const Key('signup_confirm_password_input')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('signup_submit_button')), findsOneWidget);
     });
   });
@@ -335,8 +352,11 @@ void main() {
         'AuthorizationService',
         'AppBootstrapService session',
       ];
-      expect(clearedItems.length, equals(6),
-          reason: 'All 6 cache layers must be cleared on sign-out');
+      expect(
+        clearedItems.length,
+        equals(6),
+        reason: 'All 6 cache layers must be cleared on sign-out',
+      );
     });
   });
 
@@ -362,13 +382,15 @@ void main() {
       expect(showSwitcher, isTrue);
     });
 
-    test('Default _accessibleBusinessCount is 1 — hides switcher on cold start',
-        () {
-      // Documented: int _accessibleBusinessCount = 1 in app_shell.dart
-      // This ensures the switcher is never flash-shown before the count
-      // resolves from the database.
-      const defaultCount = 1;
-      expect(defaultCount > 1, isFalse);
-    });
+    test(
+      'Default _accessibleBusinessCount is 1 — hides switcher on cold start',
+      () {
+        // Documented: int _accessibleBusinessCount = 1 in app_shell.dart
+        // This ensures the switcher is never flash-shown before the count
+        // resolves from the database.
+        const defaultCount = 1;
+        expect(defaultCount > 1, isFalse);
+      },
+    );
   });
 }

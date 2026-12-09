@@ -19,7 +19,9 @@ class InventoryLedgerRepository {
 
   Future<String?> _resolveBusinessId() async {
     final centralId = CurrentBusinessService.instance.currentBusinessId;
-    if (centralId != null && centralId.isNotEmpty && !centralId.startsWith('biz_')) {
+    if (centralId != null &&
+        centralId.isNotEmpty &&
+        !centralId.startsWith('biz_')) {
       return centralId;
     }
     final sb = _resolvedClient;
@@ -70,7 +72,9 @@ class InventoryLedgerRepository {
     if (businessId == null) return [];
 
     try {
-      var query = sb.from('inventory_ledger').select('''
+      var query = sb
+          .from('inventory_ledger')
+          .select('''
         id,
         business_id,
         location_id,
@@ -80,10 +84,8 @@ class InventoryLedgerRepository {
         available_delta,
         committed_delta,
         damaged_delta,
-        balance_after,
         reference_type,
         reference_id,
-        notes,
         actor_id,
         metadata,
         created_at,
@@ -91,7 +93,7 @@ class InventoryLedgerRepository {
           full_name,
           email
         ),
-        stock_locations:location_id (
+        locations:location_id (
           name
         ),
         product_variants:variant_id (
@@ -100,7 +102,8 @@ class InventoryLedgerRepository {
             name
           )
         )
-      ''').eq('business_id', businessId);
+      ''')
+          .eq('business_id', businessId);
 
       if (locationId != null && locationId.isNotEmpty) {
         query = query.eq('location_id', locationId);
@@ -127,11 +130,21 @@ class InventoryLedgerRepository {
           .range(offset, offset + limit - 1);
 
       return (response as List<dynamic>)
-          .map((row) => InventoryLedgerEntry.fromJson(row as Map<String, dynamic>))
+          .map(
+            (row) => InventoryLedgerEntry.fromJson(row as Map<String, dynamic>),
+          )
           .toList();
-    } catch (e) {
-      debugPrint('[InventoryLedgerRepository] Error fetching ledger entries: $e');
-      return [];
+    } catch (e, st) {
+      if (e is PostgrestException && e.code == '42703') {
+        debugPrint(
+          '[InventoryLedgerRepository] 42703 undefined_column error: ${e.message}',
+        );
+        rethrow;
+      }
+      debugPrint(
+        '[InventoryLedgerRepository] Error fetching ledger entries: $e\n$st',
+      );
+      rethrow;
     }
   }
 }

@@ -1,7 +1,25 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Service responsible for restoring real authenticated sessions on startup.
+import '../business/app_bootstrap_service.dart';
+import '../business/current_business_service.dart';
+import '../config/app_preferences_service.dart';
+import '../../features/inventory/data/location_repository.dart';
+import '../../features/onboarding/data/onboarding_repository.dart';
+import '../../features/sales/presentation/active_sale_session.dart';
+import 'auth_network_utils.dart';
+import 'auth_service.dart';
+import 'authorization_service.dart';
+
+enum AuthValidationResult {
+  valid,
+  networkError,
+  invalidSession,
+  unauthenticated,
+}
+
+/// Service responsible for validating cached authenticated sessions on startup.
 /// Automatic anonymous sign-ins have been completely removed.
 class AuthBootstrapService {
   const AuthBootstrapService._();
@@ -12,6 +30,8 @@ class AuthBootstrapService {
   static String? _lastAuthError;
   static String? get lastAuthError => _lastAuthError;
 
+  static Future<AuthValidationResult>? _inFlightValidation;
+
   static SupabaseClient? _getClient(SupabaseClient? client) {
     if (client != null) return client;
     try {
@@ -21,50 +41,223 @@ class AuthBootstrapService {
     }
   }
 
-  /// Restores an existing authenticated Supabase session at startup if present.
-  /// Does NOT create anonymous sessions.
-  /// If no valid session is present, returns null so the user is routed to /login.
-  static Future<User?> initializeAuthSession({SupabaseClient? client}) async {
-    final sb = _getClient(client);
-    if (sb == null) {
+  /// Single-flight session validation to prevent startup race conditions or storms.
+  static Future<AuthValidationResult> validateSession({
+    SupabaseClient? client,
+  }) {
+    if (_inFlightValidation != null) {
       debugPrint(
-        '[AuthBootstrap] Supabase client not initialized; skipping session restore.',
+        '[AuthBootstrap] Reusing in-flight session validation Future.',
       );
-      _initialized = true;
-      return null;
+      return _inFlightValidation!;
     }
 
-    try {
-      final session = sb.auth.currentSession;
-      final user = sb.auth.currentUser;
+    final future = _doValidateSession(client: client).whenComplete(() {
+      _inFlightValidation = null;
+    });
 
-      if (session != null && user != null) {
-        debugPrint(
-          '[AuthBootstrap] Reusing existing persisted session for user: ${user.id}',
-        );
+    _inFlightValidation = future;
+    return future;
+  }
+
+  static Future<AuthValidationResult> _doValidateSession({
+    SupabaseClient? client,
+  }) async {
+    final sb = _getClient(client);
+    if (sb == null) {
+      if (AuthService.instance.isAuthenticated) {
+        debugPrint('[AuthBootstrap] cachedSession=true');
+        debugPrint('[AuthBootstrap] tokenExpired=false');
+        debugPrint('[AuthBootstrap] validation=valid');
         _initialized = true;
-        _lastAuthError = null;
-        return user;
+        return AuthValidationResult.valid;
       }
+      if (AuthService.instance.isNetworkUnavailable) {
+        debugPrint('[AuthBootstrap] cachedSession=true');
+        debugPrint('[AuthBootstrap] tokenExpired=true');
+        debugPrint('[AuthBootstrap] validation=network_error');
+        _initialized = true;
+        return AuthValidationResult.networkError;
+      }
+      if (AuthService.instance.isSessionInvalid) {
+        debugPrint('[AuthBootstrap] cachedSession=true');
+        debugPrint('[AuthBootstrap] tokenExpired=true');
+        debugPrint('[AuthBootstrap] validation=invalid_session');
+        _initialized = true;
+        return AuthValidationResult.invalidSession;
+      }
+      debugPrint('[AuthBootstrap] cachedSession=false');
+      debugPrint('[AuthBootstrap] tokenExpired=false');
+      _initialized = true;
+      AuthService.instance.setUnauthenticated();
+      return AuthValidationResult.unauthenticated;
+    }
 
-      debugPrint(
-        '[AuthBootstrap] No active session found. Unauthenticated startup.',
-      );
+    Session? session;
+    try {
+      session = sb.auth.currentSession ?? AuthService.instance.currentSession;
+    } catch (e) {
+      debugPrint('[AuthBootstrap] Error reading currentSession: $e');
+    }
+
+    final user = AuthService.instance.currentUser ?? sb.auth.currentUser;
+    if (session == null &&
+        user != null &&
+        AuthService.instance.isAuthenticated) {
+      debugPrint('[AuthBootstrap] cachedSession=true');
+      debugPrint('[AuthBootstrap] tokenExpired=false');
+      debugPrint('[AuthBootstrap] validation=valid');
       _initialized = true;
-      _lastAuthError = null;
-      return null;
-    } catch (e, st) {
-      _lastAuthError = e.toString();
-      debugPrint(
-        '[AuthBootstrap] Unexpected error during session restore: $e\n$st',
-      );
+      return AuthValidationResult.valid;
+    }
+
+    final cachedSession = session != null;
+    debugPrint('[AuthBootstrap] cachedSession=$cachedSession');
+
+    if (!cachedSession) {
+      debugPrint('[AuthBootstrap] tokenExpired=false');
       _initialized = true;
-      return null;
+      AuthService.instance.setUnauthenticated();
+      return AuthValidationResult.unauthenticated;
+    }
+
+    final bool tokenExpired = session.isExpired;
+    debugPrint('[AuthBootstrap] tokenExpired=$tokenExpired');
+    debugPrint('[AuthBootstrap] validation=starting');
+
+    try {
+      if (tokenExpired) {
+        // Attempt to refresh the expired access token
+        final response = await sb.auth.refreshSession();
+        if (response.session != null && response.user != null) {
+          debugPrint('[AuthBootstrap] validation=valid');
+          _initialized = true;
+          _lastAuthError = null;
+          AuthService.instance.setAuthenticated(
+            session: response.session,
+            user: response.user,
+          );
+          return AuthValidationResult.valid;
+        } else {
+          debugPrint('[AuthBootstrap] validation=invalid_session');
+          _initialized = true;
+          await _purgeInvalidSession(
+            sb,
+            error: 'Session refresh returned empty payload',
+          );
+          return AuthValidationResult.invalidSession;
+        }
+      } else {
+        // Token is still within expiry window; verify user still exists server-authoritatively
+        try {
+          final userResponse = await sb.auth.getUser();
+          if (userResponse.user != null) {
+            debugPrint('[AuthBootstrap] validation=valid');
+            _initialized = true;
+            _lastAuthError = null;
+            AuthService.instance.setAuthenticated(
+              session: session,
+              user: userResponse.user,
+            );
+            return AuthValidationResult.valid;
+          } else {
+            debugPrint('[AuthBootstrap] validation=invalid_session');
+            _initialized = true;
+            await _purgeInvalidSession(sb, error: 'getUser returned null user');
+            return AuthValidationResult.invalidSession;
+          }
+        } catch (getUserError) {
+          if (AuthNetworkUtils.isNetworkError(getUserError)) {
+            debugPrint('[AuthBootstrap] validation=network_error');
+            _initialized = true;
+            _lastAuthError = getUserError.toString();
+            AuthService.instance.setNetworkUnavailable(
+              error: getUserError.toString(),
+            );
+            return AuthValidationResult.networkError;
+          } else if (AuthNetworkUtils.isDefinitiveInvalidSession(
+                getUserError,
+              ) ||
+              getUserError is AuthException) {
+            debugPrint('[AuthBootstrap] validation=invalid_session');
+            _initialized = true;
+            await _purgeInvalidSession(sb, error: getUserError.toString());
+            return AuthValidationResult.invalidSession;
+          } else {
+            debugPrint('[AuthBootstrap] validation=network_error');
+            _initialized = true;
+            _lastAuthError = getUserError.toString();
+            AuthService.instance.setNetworkUnavailable(
+              error: getUserError.toString(),
+            );
+            return AuthValidationResult.networkError;
+          }
+        }
+      }
+    } catch (e) {
+      if (AuthNetworkUtils.isNetworkError(e)) {
+        debugPrint('[AuthBootstrap] validation=network_error');
+        _initialized = true;
+        _lastAuthError = e.toString();
+        // Transient network failure must NEVER sign out the user
+        AuthService.instance.setNetworkUnavailable(error: e.toString());
+        return AuthValidationResult.networkError;
+      } else if (AuthNetworkUtils.isDefinitiveInvalidSession(e) ||
+          e is AuthException) {
+        debugPrint('[AuthBootstrap] validation=invalid_session');
+        _initialized = true;
+        await _purgeInvalidSession(sb, error: e.toString());
+        return AuthValidationResult.invalidSession;
+      } else {
+        // Unknown error - check if message looks like network or auth
+        final category = AuthNetworkUtils.categorize(e);
+        if (category == AuthErrorCategory.transientNetwork) {
+          debugPrint('[AuthBootstrap] validation=network_error');
+          _initialized = true;
+          _lastAuthError = e.toString();
+          AuthService.instance.setNetworkUnavailable(error: e.toString());
+          return AuthValidationResult.networkError;
+        } else {
+          debugPrint('[AuthBootstrap] validation=invalid_session');
+          _initialized = true;
+          await _purgeInvalidSession(sb, error: e.toString());
+          return AuthValidationResult.invalidSession;
+        }
+      }
     }
   }
 
+  /// Purges stale credentials and auth-dependent caches when a session is definitively invalid or deleted.
+  static Future<void> _purgeInvalidSession(
+    SupabaseClient sb, {
+    String? error,
+  }) async {
+    _lastAuthError = error;
+    try {
+      await sb.auth.signOut();
+    } catch (_) {}
+
+    await AppPreferencesService.instance.clearAuthDependentCache();
+    AppBootstrapService.reset();
+    AuthorizationService.instance.reset();
+    CurrentBusinessService.instance.reset();
+    LocationRepository.reset();
+    OnboardingRepository.instance.clearCache();
+    ActiveSaleSession.instance.clear(preserveLocation: false);
+    AuthService.instance.setSessionInvalid(error: error);
+  }
+
+  /// Restores an existing authenticated Supabase session at startup if present.
+  /// If no valid session is present, returns null so the user is routed to /login.
+  static Future<User?> initializeAuthSession({SupabaseClient? client}) async {
+    final result = await validateSession(client: client);
+    if (result == AuthValidationResult.valid) {
+      return AuthService.instance.currentUser;
+    }
+    return null;
+  }
+
   /// Backward-compatible alias for existing call sites.
-  /// Now only restores existing sessions without anonymous fallback.
   static Future<User?> initializeSilentAuth({SupabaseClient? client}) async {
     return initializeAuthSession(client: client);
   }
@@ -73,5 +266,6 @@ class AuthBootstrapService {
   static void resetForTesting() {
     _initialized = false;
     _lastAuthError = null;
+    _inFlightValidation = null;
   }
 }

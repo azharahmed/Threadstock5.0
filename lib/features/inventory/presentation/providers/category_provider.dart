@@ -92,6 +92,43 @@ class CategoryProvider extends ChangeNotifier {
     return newCategory;
   }
 
+  /// Updates a category name and refreshes the category list.
+  Future<ProductCategory> updateCategory({
+    required String id,
+    required String name,
+    String? businessId,
+  }) async {
+    final targetBusinessId =
+        businessId ??
+        _currentBusinessId ??
+        await _repository.resolveCurrentBusinessId();
+    final updatedCategory = await _repository.updateCategory(
+      id: id,
+      name: name,
+      businessId: targetBusinessId,
+    );
+
+    await loadCategories(businessId: targetBusinessId, forceRefresh: true);
+    return updatedCategory;
+  }
+
+  /// Deletes a category and refreshes the category list.
+  Future<void> deleteCategory({
+    required String id,
+    String? businessId,
+  }) async {
+    final targetBusinessId =
+        businessId ??
+        _currentBusinessId ??
+        await _repository.resolveCurrentBusinessId();
+    await _repository.deleteCategory(
+      id: id,
+      businessId: targetBusinessId,
+    );
+
+    await loadCategories(businessId: targetBusinessId, forceRefresh: true);
+  }
+
   /// Clears category cache (e.g. when switching businesses).
   void clear() {
     _categories = [];

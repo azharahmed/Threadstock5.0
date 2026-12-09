@@ -12,9 +12,7 @@ import 'package:threadstock/features/onboarding/domain/models/onboarding_progres
 import 'package:threadstock/features/onboarding/presentation/pages/onboarding_page.dart';
 
 class _MockAuthoritativeOnboardingRepo extends OnboardingRepository {
-  _MockAuthoritativeOnboardingRepo({
-    required this.progress,
-  });
+  _MockAuthoritativeOnboardingRepo({required this.progress});
 
   OnboardingProgress progress;
 
@@ -49,7 +47,8 @@ class _MockAuthoritativeOnboardingRepo extends OnboardingRepository {
       isTeamCompleted: true,
       isOnboardingCompleted: true,
       inventorySetupStatus: 'skipped',
-      inventoryStartMethod: inventoryStartMethod ?? progress.inventoryStartMethod,
+      inventoryStartMethod:
+          inventoryStartMethod ?? progress.inventoryStartMethod,
       businessId: businessId ?? progress.businessId,
     );
     return progress;
@@ -82,37 +81,36 @@ void main() {
   });
 
   group('THREADSTOCK COMPLETED ONBOARDING BOOTSTRAP VERIFICATION TESTS', () {
-    testWidgets(
-      '1. LaunchGrid complete + step 6 -> app startup -> Overview',
-      (tester) async {
-        setDesktopSize(tester);
-        final repo = _MockAuthoritativeOnboardingRepo(
-          progress: const OnboardingProgress(
-            businessId: launchGridBizId,
-            businessName: 'LaunchGrid',
-            isBusinessCompleted: true,
-            isLocationCompleted: true,
-            isCommerceCompleted: true,
-            isInventoryCompleted: true,
-            isTeamCompleted: true,
-            isOnboardingCompleted: true,
-          ),
-        );
-        AppRouter.setRepositoryForTesting(repo);
+    testWidgets('1. LaunchGrid complete + step 6 -> app startup -> Overview', (
+      tester,
+    ) async {
+      setDesktopSize(tester);
+      final repo = _MockAuthoritativeOnboardingRepo(
+        progress: const OnboardingProgress(
+          businessId: launchGridBizId,
+          businessName: 'LaunchGrid',
+          isBusinessCompleted: true,
+          isLocationCompleted: true,
+          isCommerceCompleted: true,
+          isInventoryCompleted: true,
+          isTeamCompleted: true,
+          isOnboardingCompleted: true,
+        ),
+      );
+      AppRouter.setRepositoryForTesting(repo);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            initialRoute: AppRoutes.overview,
-            onGenerateRoute: AppRouter.onGenerateRoute,
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          initialRoute: AppRoutes.overview,
+          onGenerateRoute: AppRouter.onGenerateRoute,
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        // Must render AppShell/Dashboard and never OnboardingPage
-        expect(find.byType(AppShell), findsOneWidget);
-        expect(find.byType(OnboardingPage), findsNothing);
-      },
-    );
+      // Must render AppShell/Dashboard and never OnboardingPage
+      expect(find.byType(AppShell), findsOneWidget);
+      expect(find.byType(OnboardingPage), findsNothing);
+    });
 
     testWidgets(
       '2. App restart with completed status routes directly to Overview',
@@ -152,7 +150,9 @@ void main() {
         setDesktopSize(tester);
 
         // Configure current state
-        await AppPreferencesService.instance.setCurrentBusinessId(launchGridBizId);
+        await AppPreferencesService.instance.setCurrentBusinessId(
+          launchGridBizId,
+        );
         CurrentBusinessService.instance.setCurrentBusinessId(launchGridBizId);
 
         // Perform sign out
@@ -164,7 +164,9 @@ void main() {
 
         // Simulate re-authenticated user with completed onboarding
         AppRouter.setAuthOverrideForTesting(true);
-        await AppPreferencesService.instance.setCurrentBusinessId(launchGridBizId);
+        await AppPreferencesService.instance.setCurrentBusinessId(
+          launchGridBizId,
+        );
         final repo = _MockAuthoritativeOnboardingRepo(
           progress: const OnboardingProgress(
             businessId: launchGridBizId,
@@ -287,52 +289,48 @@ void main() {
       },
     );
 
-    testWidgets(
-      '6. Skip Step 4 -> completes backend -> immediately Overview',
-      (tester) async {
-        setDesktopSize(tester);
+    testWidgets('6. Skip Step 4 -> completes backend -> immediately Overview', (
+      tester,
+    ) async {
+      setDesktopSize(tester);
 
-        final repo = _MockAuthoritativeOnboardingRepo(
-          progress: const OnboardingProgress(
-            businessId: launchGridBizId,
-            businessName: 'LaunchGrid',
-            isBusinessCompleted: true,
-            isLocationCompleted: true,
-            isCommerceCompleted: true,
-            isInventoryCompleted: false,
-            isOnboardingCompleted: false,
-          ),
-        );
+      final repo = _MockAuthoritativeOnboardingRepo(
+        progress: const OnboardingProgress(
+          businessId: launchGridBizId,
+          businessName: 'LaunchGrid',
+          isBusinessCompleted: true,
+          isLocationCompleted: true,
+          isCommerceCompleted: true,
+          isInventoryCompleted: false,
+          isOnboardingCompleted: false,
+        ),
+      );
 
-        AppRouter.setRepositoryForTesting(repo);
-        AppRouter.setAuthOverrideForTesting(true);
+      AppRouter.setRepositoryForTesting(repo);
+      AppRouter.setAuthOverrideForTesting(true);
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: OnboardingPage(
-              initialStep: 4,
-              repository: repo,
-            ),
-            onGenerateRoute: AppRouter.onGenerateRoute,
-          ),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OnboardingPage(initialStep: 4, repository: repo),
+          onGenerateRoute: AppRouter.onGenerateRoute,
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final skipFinder = find.widgetWithText(
-          ElevatedButton,
-          'Skip & Go to Dashboard',
-        );
-        expect(skipFinder, findsOneWidget);
+      final skipFinder = find.widgetWithText(
+        ElevatedButton,
+        'Skip & Go to Dashboard',
+      );
+      expect(skipFinder, findsOneWidget);
 
-        await tester.ensureVisible(skipFinder);
-        await tester.tap(skipFinder);
-        await tester.pumpAndSettle();
+      await tester.ensureVisible(skipFinder);
+      await tester.tap(skipFinder);
+      await tester.pumpAndSettle();
 
-        expect(repo.currentProgress.isOnboardingCompleted, isTrue);
-        expect(find.byType(AppShell), findsOneWidget);
-        expect(find.byType(OnboardingPage), findsNothing);
-      },
-    );
+      expect(repo.currentProgress.isOnboardingCompleted, isTrue);
+      expect(find.byType(AppShell), findsOneWidget);
+      expect(find.byType(OnboardingPage), findsNothing);
+    });
 
     testWidgets(
       '7. No onboarding flash before bootstrap finishes (renders splash/loading shell)',

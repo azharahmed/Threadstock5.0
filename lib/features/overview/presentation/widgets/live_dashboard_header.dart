@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/theme/threadstock_typography.dart';
 import 'package:threadstock/features/overview/presentation/helpers/date_time_greeting_helper.dart';
 import 'package:threadstock/features/overview/presentation/widgets/live_date_time_text.dart';
 
@@ -84,7 +85,8 @@ class _LiveDashboardHeaderState extends State<LiveDashboardHeader> {
   }
 
   String _computeGreeting() {
-    final now = widget.customNow ??
+    final now =
+        widget.customNow ??
         DateTimeGreetingHelper.nowInTimezone(
           locationOffset: widget.locationOffset,
           locationTimezone: widget.locationTimezone,
@@ -103,7 +105,9 @@ class _LiveDashboardHeaderState extends State<LiveDashboardHeader> {
   @override
   Widget build(BuildContext context) {
     final cleanBiz = widget.businessName?.trim();
-    final bizDisplay = (cleanBiz != null && cleanBiz.isNotEmpty) ? cleanBiz : 'LaunchGrid';
+    final bizDisplay = (cleanBiz != null && cleanBiz.isNotEmpty)
+        ? cleanBiz
+        : 'LaunchGrid';
 
     final cleanLoc = widget.locationName?.trim();
 
@@ -114,12 +118,7 @@ class _LiveDashboardHeaderState extends State<LiveDashboardHeader> {
         // 1. Time-aware Greeting
         Text(
           _greetingTitle,
-          style: GoogleFonts.inter(
-            fontSize: 26,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF181513),
-            letterSpacing: -0.4,
-          ),
+          style: ThreadStockTypography.dashboardGreeting(context),
         ),
         const SizedBox(height: 6),
 
@@ -152,9 +151,9 @@ class _LiveDashboardHeaderState extends State<LiveDashboardHeader> {
         else if (widget.isFreshMode)
           Text(
             '$bizDisplay is ready.\nLet’s get your store operational.',
-            style: GoogleFonts.cormorantGaramond(
-              fontSize: 20,
-              fontWeight: FontWeight.w500,
+            style: GoogleFonts.inter(
+              fontSize: 15,
+              fontWeight: FontWeight.w400,
               color: const Color(0xFF5E574E),
               height: 1.3,
             ),
@@ -170,6 +169,43 @@ class _LiveDashboardHeaderState extends State<LiveDashboardHeader> {
               fontWeight: FontWeight.w400,
             ),
           ),
+
+        // 4. Explicit Location Scope Indicator
+        if (cleanLoc != null && cleanLoc.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  cleanLoc == 'All Locations'
+                      ? Icons.storefront_outlined
+                      : Icons.location_on_outlined,
+                  size: 13,
+                  color: const Color(0xFF475569),
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    'Viewing inventory for: $cleanLoc',
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF334155),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

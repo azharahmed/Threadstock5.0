@@ -1,0 +1,70 @@
+{
+  "run_id": "ae172e82",
+  "timestamp": "2026-10-17T06:41:44Z",
+  "stage": "fixtures_staged",
+  "container": "supabase_db_threadstock",
+  "docker_target": [
+    "--context",
+    "desktop-linux"
+  ],
+  "baseline_checks": {
+    "pre_execution": {
+      "transfers": 19,
+      "ledger": 47,
+      "pos": 22,
+      "suppliers": 1,
+      "sales": 1,
+      "customers": 1,
+      "returns": 1,
+      "silk_trench": "95:15"
+    }
+  },
+  "businesses": {
+    "tenant_a": "a6443122-eca9-43f6-b8f5-5c431956b759",
+    "tenant_b": "3bfd5d1e-b26e-4ee8-9ab3-432bf36113d0"
+  },
+  "locations": {
+    "src": "161bf593-34eb-4beb-9308-887e71fafaac",
+    "dst": "7852594d-4818-4c2b-82c7-3f15b1b6d53a",
+    "b_loc": "30efe207-7c75-4956-9d7b-239cf554d0a4"
+  },
+  "products": {
+    "a1": "192123fc-b0dd-4522-8dbc-27f6216d6ab9",
+    "a2": "5cf02c05-4f5c-483c-bfc3-b9f01f207645",
+    "b": "299a10ce-1d0c-4873-b8b3-41be2ae1004c"
+  },
+  "variants": {
+    "a1": "61410cce-6eb4-4c0d-8e83-f296d7c2e507",
+    "a2": "997bb406-bcd7-46fc-a1e4-4496d2b8a6df",
+    "b": "add836f3-96e0-4807-8cff-287153d88a61"
+  },
+  "roles": {
+    "cashier_view_only": "79e4f3e3-c358-4b7c-a893-5e2270dd417b"
+  },
+  "users": {
+    "owner_a": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "email": "trf2_own_a_ae172e82@test.local"
+    },
+    "cashier_a": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "email": "trf2_csh_a_ae172e82@test.local"
+    },
+    "owner_b": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "email": "trf2_own_b_ae172e82@test.local"
+    }
+  },
+  "transfers": {},
+  "transfer_lines": {},
+  "recoveries": {},
+  "concurrency_measurements": [],
+  "planned_users": {
+    "owner_a": "trf2_own_a_ae172e82@test.local",
+    "cashier_a": "trf2_csh_a_ae172e82@test.local",
+    "owner_b": "trf2_own_b_ae172e82@test.local"
+  },
+  "status": "FAILED",
+  "failure_error": "User login failed (400) for trf2_csh_a_ae172e82@test.local: {\"code\":400,\"error_code\":\"invalid_credentials\",\"msg\":\"Invalid login credentials\"}\nResponse: {'code': 400, 'error_code': 'invalid_credentials', 'msg': 'Invalid login credentials'}",
+  "failure_time": "2026-10-17T06:41:44Z"
+}

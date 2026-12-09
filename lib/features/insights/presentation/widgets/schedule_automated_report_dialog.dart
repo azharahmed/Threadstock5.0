@@ -2,17 +2,39 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/business/current_business_service.dart';
+import '../../../inventory/data/location_repository.dart';
+import '../../../inventory/domain/models/stock_location.dart';
 
 class ScheduleAutomatedReportDialog extends StatefulWidget {
   final VoidCallback? onScheduled;
+  final List<StockLocation>? availableLocations;
+  final LocationRepository? locationRepository;
+  final bool isModalRoute;
 
-  const ScheduleAutomatedReportDialog({super.key, this.onScheduled});
+  const ScheduleAutomatedReportDialog({
+    super.key,
+    this.onScheduled,
+    this.availableLocations,
+    this.locationRepository,
+    this.isModalRoute = false,
+  });
 
-  static Future<void> show(BuildContext context, {VoidCallback? onScheduled}) {
+  static Future<void> show(
+    BuildContext context, {
+    VoidCallback? onScheduled,
+    List<StockLocation>? availableLocations,
+    LocationRepository? locationRepository,
+  }) {
     return showDialog(
       context: context,
       barrierColor: Colors.black.withOpacity(0.38),
-      builder: (_) => ScheduleAutomatedReportDialog(onScheduled: onScheduled),
+      builder: (_) => ScheduleAutomatedReportDialog(
+        onScheduled: onScheduled,
+        availableLocations: availableLocations,
+        locationRepository: locationRepository,
+        isModalRoute: true,
+      ),
     );
   }
 
@@ -27,17 +49,144 @@ class _ScheduleAutomatedReportDialogState
   String _selectedFrequency = 'Weekly';
   String _dayAndTime = 'Monday at 8:00 AM';
   bool _includeAiCommentary = true;
-  final List<String> _recipients = [
-    'alex@threadstock.com',
-    'sarah.admin@threadstock.com',
-  ];
-  String _selectedLocation = 'Primary Flagship, Distribution Hub A';
+  final List<String> _recipients = [];
+  String? _selectedLocationId;
+  List<StockLocation> _locations = [];
+  String? _lastObservedBusinessId;
+  ModalRoute<dynamic>? _dialogRoute;
+  final Set<Route<dynamic>> _ownedChildRoutes = {};
+  bool _isInvalidated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastObservedBusinessId = CurrentBusinessService.instance.currentBusinessId;
+    CurrentBusinessService.instance.addListener(_onBusinessContextChanged);
+    _initLocations();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.isModalRoute) {
+      _dialogRoute ??= ModalRoute.of(context);
+    } else {
+      _dialogRoute = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    CurrentBusinessService.instance.removeListener(_onBusinessContextChanged);
+    super.dispose();
+  }
+
+  void _onBusinessContextChanged() {
+    final currentBiz = CurrentBusinessService.instance.currentBusinessId;
+    if (currentBiz != _lastObservedBusinessId) {
+      _lastObservedBusinessId = currentBiz;
+      _invalidateAndDismiss();
+    }
+  }
+
+  void _registerChildRoute(BuildContext ctx) {
+    final route = ModalRoute.of(ctx);
+    if (route != null && route != _dialogRoute) {
+      _ownedChildRoutes.add(route);
+    }
+  }
+
+  void _invalidateAndDismiss() {
+    _isInvalidated = true;
+    _locations = [];
+    _selectedLocationId = null;
+    _recipients.clear();
+
+    if (!mounted) return;
+
+    final navigator = Navigator.maybeOf(context);
+
+    // 1. Remove all active child routes (subdialogs, popups) explicitly owned by this dialog flow
+    for (final childRoute in _ownedChildRoutes.toList()) {
+      if (childRoute.isActive && navigator != null) {
+        navigator.removeRoute(childRoute);
+      }
+    }
+    _ownedChildRoutes.clear();
+
+    // 2. If opened via show(), remove this dialog route itself without touching unrelated routes above it
+    final route = _dialogRoute;
+    if (widget.isModalRoute && route != null && route.isActive && navigator != null) {
+      navigator.removeRoute(route);
+    } else if (mounted && !widget.isModalRoute) {
+      // 3. In embedded mode, refresh for new business context without restoring previous tenant injected locations
+      setState(() {
+        _isInvalidated = false;
+        _initLocations();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(ScheduleAutomatedReportDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_isInvalidated) return;
+    if (widget.availableLocations != oldWidget.availableLocations ||
+        widget.locationRepository != oldWidget.locationRepository) {
+      setState(() {
+        _initLocations();
+      });
+    }
+  }
+
+  void _initLocations() {
+    final previousSelection = _selectedLocationId;
+    _locations = [];
+    _selectedLocationId = null;
+
+    final currentBizId = CurrentBusinessService.instance.currentBusinessId;
+    if (currentBizId == null || currentBizId.isEmpty) {
+      _locations = [];
+      return;
+    }
+
+    if (widget.availableLocations != null) {
+      _locations = widget.availableLocations!
+          .where((l) => l.businessId == currentBizId)
+          .toList();
+    } else {
+      final repo = widget.locationRepository ?? LocationRepository();
+      try {
+        final cached = repo.getCachedLocations(
+          businessId: currentBizId,
+          onlyActive: true,
+        );
+        _locations = cached;
+      } catch (_) {
+        _locations = [];
+      }
+    }
+
+    if (_locations.isNotEmpty) {
+      if (previousSelection != null &&
+          _locations.any((l) => l.id == previousSelection)) {
+        _selectedLocationId = previousSelection;
+      } else {
+        _selectedLocationId = _locations.first.id;
+      }
+    } else {
+      _selectedLocationId = null;
+    }
+  }
 
   void _addRecipientDialog() {
     final controller = TextEditingController();
-    showDialog(
+    final route = DialogRoute<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierColor: Colors.black.withOpacity(0.38),
+      builder: (ctx) {
+        _registerChildRoute(ctx);
+        return AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
@@ -45,7 +194,7 @@ class _ScheduleAutomatedReportDialogState
         ),
         title: Text(
           'Add Recipient Email',
-          style: GoogleFonts.cormorantGaramond(
+          style: GoogleFonts.inter(
             fontSize: 20,
             fontWeight: FontWeight.w600,
             color: const Color(0xFF181513),
@@ -71,10 +220,34 @@ class _ScheduleAutomatedReportDialogState
         ),
         actions: [
           TextButton(
+            key: const ValueKey('add_recipient_cancel_button'),
             onPressed: () => Navigator.of(ctx).pop(),
+            style: ButtonStyle(
+              foregroundColor: MaterialStateProperty.resolveWith<Color>((states) {
+                if (states.contains(MaterialState.focused)) {
+                  return const Color(0xFF7A481B);
+                }
+                return const Color(0xFF6B6357);
+              }),
+              backgroundColor: MaterialStateProperty.resolveWith<Color>((states) {
+                if (states.contains(MaterialState.focused)) {
+                  return const Color(0xFF7A481B).withOpacity(0.08);
+                }
+                return Colors.transparent;
+              }),
+              side: MaterialStateProperty.resolveWith<BorderSide>((states) {
+                if (states.contains(MaterialState.focused)) {
+                  return const BorderSide(color: Color(0xFF7A481B), width: 2.0);
+                }
+                return BorderSide.none;
+              }),
+              shape: MaterialStateProperty.all<RoundedRectangleBorder>(
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
             child: Text(
               'Cancel',
-              style: GoogleFonts.inter(color: const Color(0xFF6B6357)),
+              style: GoogleFonts.inter(),
             ),
           ),
           ElevatedButton(
@@ -86,6 +259,7 @@ class _ScheduleAutomatedReportDialogState
               ),
             ),
             onPressed: () {
+              if (_isInvalidated || !mounted) return;
               final text = controller.text.trim();
               if (text.isNotEmpty && text.contains('@')) {
                 setState(() => _recipients.add(text));
@@ -98,8 +272,13 @@ class _ScheduleAutomatedReportDialogState
             ),
           ),
         ],
-      ),
-    );
+      );
+    },
+  );
+  _ownedChildRoutes.add(route);
+    Navigator.of(context).push(route).then((_) {
+      _ownedChildRoutes.remove(route);
+    });
   }
 
   @override
@@ -130,27 +309,36 @@ class _ScheduleAutomatedReportDialogState
             children: [
               // Dialog Header
               _buildHeader(),
-              const SizedBox(height: 22),
-
-              // Field 1: Report Template Type
-              _buildReportTemplateField(),
               const SizedBox(height: 16),
 
-              // Field 2: Frequency & Day & Time (IST)
-              _buildFrequencyAndTimeField(),
-              const SizedBox(height: 16),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Field 1: Report Template Type
+                      _buildReportTemplateField(),
+                      const SizedBox(height: 14),
 
-              // Field 3: Include AI Studio Commentary (Switch Banner Card)
-              _buildAiCommentaryField(),
-              const SizedBox(height: 16),
+                      // Field 2: Frequency & Day & Time (IST)
+                      _buildFrequencyAndTimeField(),
+                      const SizedBox(height: 14),
 
-              // Field 4: Email Recipients
-              _buildEmailRecipientsField(),
-              const SizedBox(height: 16),
+                      // Field 3: Include AI Studio Commentary (Switch Banner Card)
+                      _buildAiCommentaryField(),
+                      const SizedBox(height: 14),
 
-              // Field 5: Locations Included
-              _buildLocationsField(),
-              const SizedBox(height: 24),
+                      // Field 4: Email Recipients
+                      _buildEmailRecipientsField(),
+                      const SizedBox(height: 14),
+
+                      // Field 5: Locations Included
+                      _buildLocationsField(),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
 
               // Footer Bar
               _buildFooter(),
@@ -194,7 +382,7 @@ class _ScheduleAutomatedReportDialogState
             children: [
               Text(
                 'Schedule Automated Report',
-                style: GoogleFonts.cormorantGaramond(
+                style: GoogleFonts.inter(
                   fontSize: 24,
                   fontWeight: FontWeight.w600,
                   color: const Color(0xFF181513),
@@ -269,13 +457,21 @@ class _ScheduleAutomatedReportDialogState
                   borderRadius: BorderRadius.circular(8),
                   side: const BorderSide(color: Color(0xFFDFD5C6)),
                 ),
-                onSelected: (val) => setState(() => _selectedTemplate = val),
+                onSelected: (val) {
+                  if (_isInvalidated || !mounted) return;
+                  setState(() => _selectedTemplate = val);
+                },
                 itemBuilder: (ctx) => templates
                     .map(
                       (t) => PopupMenuItem(
                         value: t,
                         height: 38,
-                        child: Text(t, style: GoogleFonts.inter(fontSize: 13)),
+                        child: Builder(
+                          builder: (itemCtx) {
+                            _registerChildRoute(itemCtx);
+                            return Text(t, style: GoogleFonts.inter(fontSize: 13));
+                          },
+                        ),
                       ),
                     )
                     .toList(),
@@ -401,7 +597,10 @@ class _ScheduleAutomatedReportDialogState
                         borderRadius: BorderRadius.circular(8),
                         side: const BorderSide(color: Color(0xFFDFD5C6)),
                       ),
-                      onSelected: (val) => setState(() => _dayAndTime = val),
+                      onSelected: (val) {
+                        if (_isInvalidated || !mounted) return;
+                        setState(() => _dayAndTime = val);
+                      },
                       itemBuilder: (ctx) =>
                           [
                                 'Monday at 8:00 AM',
@@ -413,9 +612,14 @@ class _ScheduleAutomatedReportDialogState
                                 (t) => PopupMenuItem(
                                   value: t,
                                   height: 38,
-                                  child: Text(
-                                    t,
-                                    style: GoogleFonts.inter(fontSize: 13),
+                                  child: Builder(
+                                    builder: (itemCtx) {
+                                      _registerChildRoute(itemCtx);
+                                      return Text(
+                                        t,
+                                        style: GoogleFonts.inter(fontSize: 13),
+                                      );
+                                    },
                                   ),
                                 ),
                               )
@@ -434,12 +638,16 @@ class _ScheduleAutomatedReportDialogState
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              _dayAndTime,
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF181513),
+                            Expanded(
+                              child: Text(
+                                _dayAndTime,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: const Color(0xFF181513),
+                                ),
                               ),
                             ),
                             const Icon(
@@ -550,7 +758,10 @@ class _ScheduleAutomatedReportDialogState
           // Custom Luxury Espresso Toggle Switch
           _buildPillToggle(
             value: _includeAiCommentary,
-            onChanged: (val) => setState(() => _includeAiCommentary = val),
+            onChanged: (val) {
+              if (_isInvalidated || !mounted) return;
+              setState(() => _includeAiCommentary = val);
+            },
           ),
         ],
       ),
@@ -638,6 +849,18 @@ class _ScheduleAutomatedReportDialogState
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (_recipients.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        child: Text(
+                          'No recipients added (start typing to add)',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            fontStyle: FontStyle.italic,
+                            color: const Color(0xFF8C8377),
+                          ),
+                        ),
+                      ),
                     ..._recipients.map((email) {
                       return Container(
                         padding: const EdgeInsets.symmetric(
@@ -663,9 +886,7 @@ class _ScheduleAutomatedReportDialogState
                             const SizedBox(width: 6),
                             InkWell(
                               onTap: () {
-                                if (_recipients.length > 1) {
-                                  setState(() => _recipients.remove(email));
-                                }
+                                setState(() => _recipients.remove(email));
                               },
                               child: const Icon(
                                 Icons.close_rounded,
@@ -708,12 +929,11 @@ class _ScheduleAutomatedReportDialogState
   // FIELD 5: LOCATIONS INCLUDED
   // ==========================================
   Widget _buildLocationsField() {
-    final locations = [
-      'Primary Flagship, Distribution Hub A',
-      'Distribution Hub A (Zone 1)',
-      'Primary Flagship Store',
-      'Mumbai Boutique (All Locations)',
-    ];
+    final hasLocations = _locations.isNotEmpty;
+    final selectedLoc = _locations.where((l) => l.id == _selectedLocationId).firstOrNull;
+    final displayText = hasLocations
+        ? (selectedLoc != null ? selectedLoc.name : _locations.first.name)
+        : 'Locations unavailable / not configured';
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -733,25 +953,70 @@ class _ScheduleAutomatedReportDialogState
                 ),
               ),
               const SizedBox(height: 6),
-              PopupMenuButton<String>(
-                tooltip: 'Select Locations',
-                initialValue: _selectedLocation,
-                color: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: const BorderSide(color: Color(0xFFDFD5C6)),
-                ),
-                onSelected: (val) => setState(() => _selectedLocation = val),
-                itemBuilder: (ctx) => locations
-                    .map(
-                      (l) => PopupMenuItem(
-                        value: l,
-                        height: 38,
-                        child: Text(l, style: GoogleFonts.inter(fontSize: 13)),
+              if (hasLocations)
+                PopupMenuButton<String>(
+                  tooltip: 'Select Locations',
+                  initialValue: _selectedLocationId,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: const BorderSide(color: Color(0xFFDFD5C6)),
+                  ),
+                  onSelected: (val) {
+                    if (_isInvalidated || !mounted) return;
+                    setState(() => _selectedLocationId = val);
+                  },
+                  itemBuilder: (ctx) => _locations
+                      .map(
+                        (l) => PopupMenuItem(
+                          value: l.id,
+                          height: 38,
+                          child: Builder(
+                            builder: (itemCtx) {
+                              _registerChildRoute(itemCtx);
+                              return Text(l.name, style: GoogleFonts.inter(fontSize: 13));
+                            },
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  child: Container(
+                    height: 42,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFAF8F5),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: const Color(0xFFDFD5C6),
+                        width: 1.0,
                       ),
-                    )
-                    .toList(),
-                child: Container(
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            displayText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: const Color(0xFF181513),
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: Color(0xFF6B6357),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Container(
                   height: 42,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
@@ -763,29 +1028,28 @@ class _ScheduleAutomatedReportDialogState
                     ),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: Color(0xFFBA8A55),
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          _selectedLocation,
+                          displayText,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
                             fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: const Color(0xFF181513),
+                            fontStyle: FontStyle.italic,
+                            color: const Color(0xFF8C8377),
                           ),
                         ),
-                      ),
-                      const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 18,
-                        color: Color(0xFF6B6357),
                       ),
                     ],
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -797,33 +1061,42 @@ class _ScheduleAutomatedReportDialogState
   // FOOTER
   // ==========================================
   Widget _buildFooter() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Left info notice
+        // Informational notice row spanning full dialog width
         Row(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(
-              Icons.info_outline_rounded,
-              size: 16,
-              color: Color(0xFF7E766B),
+            const Padding(
+              padding: EdgeInsets.only(top: 1.5),
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: Color(0xFF7E766B),
+              ),
             ),
             const SizedBox(width: 8),
-            Text(
-              'This pipeline can be modified or paused anytime.',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-                color: const Color(0xFF7E766B),
+            Expanded(
+              child: Text(
+                'Automated report delivery is currently unavailable in this release.',
+                softWrap: true,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                  color: const Color(0xFF7E766B),
+                  height: 1.35,
+                ),
               ),
             ),
           ],
         ),
+        const SizedBox(height: 14),
 
-        // Right action buttons
+        // Action buttons aligned right
         Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
             // Cancel Button
             InkWell(
@@ -856,21 +1129,20 @@ class _ScheduleAutomatedReportDialogState
             // Schedule Pipeline Button
             InkWell(
               onTap: () {
-                Navigator.of(context).pop();
-                widget.onScheduled?.call();
+                if (_isInvalidated || !mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Row(
                       children: [
                         const Icon(
-                          Icons.check_circle_rounded,
+                          Icons.info_outline_rounded,
                           color: Color(0xFFBA8A55),
                           size: 18,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Pipeline scheduled! $_selectedTemplate will deliver $_selectedFrequency on $_dayAndTime.',
+                            'Automated report scheduling pipeline is not yet configured or supported in this release.',
                             style: GoogleFonts.inter(
                               fontSize: 13,
                               color: Colors.white,

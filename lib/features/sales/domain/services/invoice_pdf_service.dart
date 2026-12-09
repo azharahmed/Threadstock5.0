@@ -2,6 +2,7 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -14,14 +15,76 @@ class InvoicePdfService {
   InvoicePdfService._();
   static final InvoicePdfService instance = InvoicePdfService._();
 
+  static pw.Font? _cachedRegularFont;
+  static pw.Font? _cachedBoldFont;
+
+  @visibleForTesting
+  static void setFontsForTesting({pw.Font? regular, pw.Font? bold}) {
+    _cachedRegularFont = regular;
+    _cachedBoldFont = bold;
+  }
+
+  /// Ensures Unicode TrueType fonts (Noto Sans Regular & Bold) supporting U+20B9 (₹) are loaded.
+  static Future<void> ensureFontsLoaded() async {
+    if (_cachedRegularFont != null && _cachedBoldFont != null) return;
+
+    // 1. Try loading from Flutter asset rootBundle
+    try {
+      final regData = await rootBundle.load(
+        'Assets/fonts/NotoSans-Regular.ttf',
+      );
+      final boldData = await rootBundle.load('Assets/fonts/NotoSans-Bold.ttf');
+      _cachedRegularFont = pw.Font.ttf(regData);
+      _cachedBoldFont = pw.Font.ttf(boldData);
+      return;
+    } catch (_) {
+      // Fall through to filesystem or network
+    }
+
+    // 2. Try loading from local filesystem (unit tests, CLI runners)
+    try {
+      final regFile = File('Assets/fonts/NotoSans-Regular.ttf');
+      final boldFile = File('Assets/fonts/NotoSans-Bold.ttf');
+      if (await regFile.exists() && await boldFile.exists()) {
+        final regBytes = await regFile.readAsBytes();
+        final boldBytes = await boldFile.readAsBytes();
+        _cachedRegularFont = pw.Font.ttf(regBytes.buffer.asByteData());
+        _cachedBoldFont = pw.Font.ttf(boldBytes.buffer.asByteData());
+        return;
+      }
+    } catch (_) {
+      // Fall through to network
+    }
+
+    // 3. Fallback to Google Fonts via printing package
+    try {
+      _cachedRegularFont = await PdfGoogleFonts.notoSansRegular();
+      _cachedBoldFont = await PdfGoogleFonts.notoSansBold();
+    } catch (e) {
+      debugPrint(
+        '[InvoicePdfService] Warning: Could not load Unicode fonts: $e',
+      );
+    }
+  }
+
   /// Generates standard PDF document bytes for the authoritative invoice.
   Future<Uint8List> generateInvoicePdf(
     InvoiceData invoice, {
     InvoiceFormat format = InvoiceFormat.a4,
   }) async {
+    await ensureFontsLoaded();
+
+    final theme = (_cachedRegularFont != null && _cachedBoldFont != null)
+        ? pw.ThemeData.withFont(
+            base: _cachedRegularFont!,
+            bold: _cachedBoldFont!,
+          )
+        : null;
+
     final pdf = pw.Document(
       title: 'Invoice_${invoice.saleNumber}',
       author: invoice.business.effectiveName,
+      theme: theme,
     );
 
     if (format == InvoiceFormat.thermal80mm) {
@@ -75,39 +138,58 @@ class InvoicePdfService {
                     ),
                   ),
                   if (invoice.business.legalName.isNotEmpty &&
-                      invoice.business.legalName != invoice.business.effectiveName) ...[
+                      invoice.business.legalName !=
+                          invoice.business.effectiveName) ...[
                     pw.SizedBox(height: 2),
                     pw.Text(
                       invoice.business.legalName,
-                      style: const pw.TextStyle(fontSize: 10, color: secondaryColor),
+                      style: const pw.TextStyle(
+                        fontSize: 10,
+                        color: secondaryColor,
+                      ),
                     ),
                   ],
                   if (invoice.business.addressLine.isNotEmpty) ...[
                     pw.SizedBox(height: 4),
                     pw.Text(
                       invoice.business.addressLine,
-                      style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
+                      style: const pw.TextStyle(
+                        fontSize: 9,
+                        color: secondaryColor,
+                      ),
                     ),
                   ],
-                  if (invoice.business.phone != null && invoice.business.phone!.isNotEmpty) ...[
+                  if (invoice.business.phone != null &&
+                      invoice.business.phone!.isNotEmpty) ...[
                     pw.SizedBox(height: 2),
                     pw.Text(
                       'Tel: ${invoice.business.phone}',
-                      style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
+                      style: const pw.TextStyle(
+                        fontSize: 9,
+                        color: secondaryColor,
+                      ),
                     ),
                   ],
-                  if (invoice.business.email != null && invoice.business.email!.isNotEmpty) ...[
+                  if (invoice.business.email != null &&
+                      invoice.business.email!.isNotEmpty) ...[
                     pw.SizedBox(height: 2),
                     pw.Text(
                       'Email: ${invoice.business.email}',
-                      style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
+                      style: const pw.TextStyle(
+                        fontSize: 9,
+                        color: secondaryColor,
+                      ),
                     ),
                   ],
-                  if (invoice.business.website != null && invoice.business.website!.isNotEmpty) ...[
+                  if (invoice.business.website != null &&
+                      invoice.business.website!.isNotEmpty) ...[
                     pw.SizedBox(height: 2),
                     pw.Text(
                       'Web: ${invoice.business.website}',
-                      style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
+                      style: const pw.TextStyle(
+                        fontSize: 9,
+                        color: secondaryColor,
+                      ),
                     ),
                   ],
                   if (invoice.business.isGstRegistered &&
@@ -156,17 +238,26 @@ class InvoicePdfService {
                   pw.SizedBox(height: 4),
                   pw.Text(
                     'Date: ${invoice.formattedShortDate}',
-                    style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
+                    style: const pw.TextStyle(
+                      fontSize: 9,
+                      color: secondaryColor,
+                    ),
                   ),
                   pw.SizedBox(height: 2),
                   pw.Text(
                     'Location: ${invoice.location.name}',
-                    style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
+                    style: const pw.TextStyle(
+                      fontSize: 9,
+                      color: secondaryColor,
+                    ),
                   ),
                   pw.SizedBox(height: 2),
                   pw.Text(
                     'Cashier: ${invoice.cashierName}',
-                    style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
+                    style: const pw.TextStyle(
+                      fontSize: 9,
+                      color: secondaryColor,
+                    ),
                   ),
                 ],
               ),
@@ -189,20 +280,30 @@ class InvoicePdfService {
             children: [
               pw.Text(
                 'Customer: ',
-                style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: secondaryColor),
+                style: pw.TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: secondaryColor,
+                ),
               ),
               pw.Text(
                 invoice.customer.name,
-                style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: primaryColor),
+                style: pw.TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: primaryColor,
+                ),
               ),
-              if (invoice.customer.phone != null && invoice.customer.phone!.isNotEmpty) ...[
+              if (invoice.customer.phone != null &&
+                  invoice.customer.phone!.isNotEmpty) ...[
                 pw.SizedBox(width: 16),
                 pw.Text(
                   'Phone: ${invoice.customer.phone}',
                   style: const pw.TextStyle(fontSize: 9, color: secondaryColor),
                 ),
               ],
-              if (invoice.customer.email != null && invoice.customer.email!.isNotEmpty) ...[
+              if (invoice.customer.email != null &&
+                  invoice.customer.email!.isNotEmpty) ...[
                 pw.SizedBox(width: 16),
                 pw.Text(
                   'Email: ${invoice.customer.email}',
@@ -226,11 +327,31 @@ class InvoicePdfService {
                 _buildTableCell('Item', isHeader: true, flex: 3),
                 _buildTableCell('Variant', isHeader: true, flex: 2),
                 _buildTableCell('SKU', isHeader: true, flex: 2),
-                _buildTableCell('Qty', isHeader: true, align: pw.TextAlign.center),
-                _buildTableCell('Unit Price', isHeader: true, align: pw.TextAlign.right),
-                _buildTableCell('Discount', isHeader: true, align: pw.TextAlign.right),
-                _buildTableCell('Tax', isHeader: true, align: pw.TextAlign.right),
-                _buildTableCell('Amount', isHeader: true, align: pw.TextAlign.right),
+                _buildTableCell(
+                  'Qty',
+                  isHeader: true,
+                  align: pw.TextAlign.center,
+                ),
+                _buildTableCell(
+                  'Unit Price',
+                  isHeader: true,
+                  align: pw.TextAlign.right,
+                ),
+                _buildTableCell(
+                  'Discount',
+                  isHeader: true,
+                  align: pw.TextAlign.right,
+                ),
+                _buildTableCell(
+                  'Tax',
+                  isHeader: true,
+                  align: pw.TextAlign.right,
+                ),
+                _buildTableCell(
+                  'Amount',
+                  isHeader: true,
+                  align: pw.TextAlign.right,
+                ),
               ],
             ),
             // Item rows
@@ -239,14 +360,28 @@ class InvoicePdfService {
                 children: [
                   _buildTableCell(item.productNameSnapshot, flex: 3),
                   _buildTableCell(item.variantTitleSnapshot ?? '-', flex: 2),
-                  _buildTableCell(item.skuSnapshot.isNotEmpty ? item.skuSnapshot : '-', flex: 2),
-                  _buildTableCell(item.quantity.toString(), align: pw.TextAlign.center),
-                  _buildTableCell(invoice.formatCurrencyMinor(item.unitPriceMinor), align: pw.TextAlign.right),
                   _buildTableCell(
-                    item.discountMinor > 0 ? invoice.formatCurrencyMinor(item.discountMinor) : '-',
+                    item.skuSnapshot.isNotEmpty ? item.skuSnapshot : '-',
+                    flex: 2,
+                  ),
+                  _buildTableCell(
+                    item.quantity.toString(),
+                    align: pw.TextAlign.center,
+                  ),
+                  _buildTableCell(
+                    invoice.formatCurrencyMinor(item.unitPriceMinor),
                     align: pw.TextAlign.right,
                   ),
-                  _buildTableCell(invoice.formatCurrencyMinor(item.taxMinor), align: pw.TextAlign.right),
+                  _buildTableCell(
+                    item.discountMinor > 0
+                        ? invoice.formatCurrencyMinor(item.discountMinor)
+                        : '-',
+                    align: pw.TextAlign.right,
+                  ),
+                  _buildTableCell(
+                    invoice.formatCurrencyMinor(item.taxMinor),
+                    align: pw.TextAlign.right,
+                  ),
                   _buildTableCell(
                     invoice.formatCurrencyMinor(item.lineTotalMinor),
                     isBold: true,
@@ -270,7 +405,9 @@ class InvoicePdfService {
                 padding: const pw.EdgeInsets.all(10),
                 decoration: pw.BoxDecoration(
                   border: pw.Border.all(color: borderColor),
-                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+                  borderRadius: const pw.BorderRadius.all(
+                    pw.Radius.circular(6),
+                  ),
                 ),
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -285,7 +422,10 @@ class InvoicePdfService {
                     ),
                     pw.SizedBox(height: 6),
                     if (invoice.payments.isEmpty)
-                      _buildPaymentLine('Paid', invoice.formatCurrencyMinor(invoice.totalMinor))
+                      _buildPaymentLine(
+                        'Paid',
+                        invoice.formatCurrencyMinor(invoice.totalMinor),
+                      )
                     else
                       for (final p in invoice.payments)
                         _buildPaymentLine(
@@ -308,7 +448,10 @@ class InvoicePdfService {
               flex: 5,
               child: pw.Column(
                 children: [
-                  _buildSummaryLine('Subtotal', invoice.formatCurrencyMinor(invoice.subtotalMinor)),
+                  _buildSummaryLine(
+                    'Subtotal',
+                    invoice.formatCurrencyMinor(invoice.subtotalMinor),
+                  ),
                   if (invoice.hasDiscount) ...[
                     pw.SizedBox(height: 4),
                     _buildSummaryLine(
@@ -318,7 +461,10 @@ class InvoicePdfService {
                     ),
                   ],
                   pw.SizedBox(height: 4),
-                  _buildSummaryLine('Tax', invoice.formatCurrencyMinor(invoice.taxMinor)),
+                  _buildSummaryLine(
+                    'Tax',
+                    invoice.formatCurrencyMinor(invoice.taxMinor),
+                  ),
                   pw.SizedBox(height: 6),
                   pw.Divider(color: primaryColor, thickness: 1),
                   pw.SizedBox(height: 4),
@@ -334,7 +480,8 @@ class InvoicePdfService {
           ],
         ),
 
-        if (invoice.sale.note != null && invoice.sale.note!.trim().isNotEmpty) ...[
+        if (invoice.sale.note != null &&
+            invoice.sale.note!.trim().isNotEmpty) ...[
           pw.SizedBox(height: 14),
           pw.Text(
             'Note: ${invoice.sale.note!.trim()}',
@@ -350,10 +497,7 @@ class InvoicePdfService {
         pw.Center(
           child: pw.Text(
             'Thank you for shopping with ${invoice.business.effectiveName}.',
-            style: const pw.TextStyle(
-              fontSize: 10,
-              color: secondaryColor,
-            ),
+            style: const pw.TextStyle(fontSize: 10, color: secondaryColor),
           ),
         ),
       ],
@@ -369,7 +513,11 @@ class InvoicePdfService {
         pw.Text(
           invoice.business.effectiveName,
           textAlign: pw.TextAlign.center,
-          style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: primaryColor),
+          style: pw.TextStyle(
+            fontSize: 12,
+            fontWeight: pw.FontWeight.bold,
+            color: primaryColor,
+          ),
         ),
         if (invoice.business.addressLine.isNotEmpty) ...[
           pw.SizedBox(height: 2),
@@ -379,30 +527,49 @@ class InvoicePdfService {
             style: const pw.TextStyle(fontSize: 7.5),
           ),
         ],
-        if (invoice.business.phone != null && invoice.business.phone!.isNotEmpty) ...[
+        if (invoice.business.phone != null &&
+            invoice.business.phone!.isNotEmpty) ...[
           pw.SizedBox(height: 1),
-          pw.Text('Tel: ${invoice.business.phone}', style: const pw.TextStyle(fontSize: 7.5)),
+          pw.Text(
+            'Tel: ${invoice.business.phone}',
+            style: const pw.TextStyle(fontSize: 7.5),
+          ),
         ],
         if (invoice.business.isGstRegistered &&
             invoice.business.gstin != null &&
             invoice.business.gstin!.isNotEmpty) ...[
           pw.SizedBox(height: 2),
-          pw.Text('GSTIN: ${invoice.business.gstin}', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+          pw.Text(
+            'GSTIN: ${invoice.business.gstin}',
+            style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+          ),
         ],
         pw.SizedBox(height: 4),
         pw.Divider(thickness: 0.5),
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Text('Receipt: ${invoice.saleNumber}', style: const pw.TextStyle(fontSize: 7.5)),
-            pw.Text(invoice.formattedShortDate, style: const pw.TextStyle(fontSize: 7.5)),
+            pw.Text(
+              'Receipt: ${invoice.saleNumber}',
+              style: const pw.TextStyle(fontSize: 7.5),
+            ),
+            pw.Text(
+              invoice.formattedShortDate,
+              style: const pw.TextStyle(fontSize: 7.5),
+            ),
           ],
         ),
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Text('Loc: ${invoice.location.name}', style: const pw.TextStyle(fontSize: 7.5)),
-            pw.Text('Cust: ${invoice.customer.name}', style: const pw.TextStyle(fontSize: 7.5)),
+            pw.Text(
+              'Loc: ${invoice.location.name}',
+              style: const pw.TextStyle(fontSize: 7.5),
+            ),
+            pw.Text(
+              'Cust: ${invoice.customer.name}',
+              style: const pw.TextStyle(fontSize: 7.5),
+            ),
           ],
         ),
         pw.Divider(thickness: 0.5),
@@ -422,7 +589,8 @@ class InvoicePdfService {
               ),
             ],
           ),
-          if (item.variantTitleSnapshot != null && item.variantTitleSnapshot!.isNotEmpty)
+          if (item.variantTitleSnapshot != null &&
+              item.variantTitleSnapshot!.isNotEmpty)
             pw.Align(
               alignment: pw.Alignment.centerLeft,
               child: pw.Text(
@@ -432,12 +600,23 @@ class InvoicePdfService {
             ),
         ],
         pw.Divider(thickness: 0.5),
-        _buildThermalLine('Subtotal', invoice.formatCurrencyMinor(invoice.subtotalMinor)),
+        _buildThermalLine(
+          'Subtotal',
+          invoice.formatCurrencyMinor(invoice.subtotalMinor),
+        ),
         if (invoice.hasDiscount)
-          _buildThermalLine('Discount', '-${invoice.formatCurrencyMinor(invoice.discountMinor)}'),
+          _buildThermalLine(
+            'Discount',
+            '-${invoice.formatCurrencyMinor(invoice.discountMinor)}',
+          ),
         _buildThermalLine('Tax', invoice.formatCurrencyMinor(invoice.taxMinor)),
         pw.Divider(thickness: 0.8),
-        _buildThermalLine('Total', invoice.formatCurrencyMinor(invoice.totalMinor), isBold: true, fontSize: 10),
+        _buildThermalLine(
+          'Total',
+          invoice.formatCurrencyMinor(invoice.totalMinor),
+          isBold: true,
+          fontSize: 10,
+        ),
         pw.SizedBox(height: 4),
         for (final p in invoice.payments)
           _buildThermalLine(
@@ -469,7 +648,9 @@ class InvoicePdfService {
         textAlign: align,
         style: pw.TextStyle(
           fontSize: isHeader ? 8.5 : 8,
-          fontWeight: (isHeader || isBold) ? pw.FontWeight.bold : pw.FontWeight.normal,
+          fontWeight: (isHeader || isBold)
+              ? pw.FontWeight.bold
+              : pw.FontWeight.normal,
         ),
       ),
     );
@@ -505,7 +686,11 @@ class InvoicePdfService {
     );
   }
 
-  pw.Widget _buildPaymentLine(String method, String amount, {bool isBold = false}) {
+  pw.Widget _buildPaymentLine(
+    String method,
+    String amount, {
+    bool isBold = false,
+  }) {
     return pw.Row(
       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: [
@@ -595,7 +780,8 @@ class InvoicePdfService {
       final pdfBytes = await generateInvoicePdf(invoice, format: format);
       final filename = invoice.suggestedPdfFileName;
 
-      if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+      if (!kIsWeb &&
+          (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
         final outputPath = await FilePicker.platform.saveFile(
           dialogTitle: 'Save Invoice PDF',
           fileName: filename,
@@ -663,7 +849,9 @@ class InvoicePdfService {
     try {
       final clean = InvoiceData.normalizePhone(targetPhone);
       final msg = invoice.generateWhatsAppMessage();
-      final uri = Uri.parse('https://wa.me/$clean?text=${Uri.encodeComponent(msg)}');
+      final uri = Uri.parse(
+        'https://wa.me/$clean?text=${Uri.encodeComponent(msg)}',
+      );
       return await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e) {
       debugPrint('[InvoicePdfService] WhatsApp error: $e');

@@ -59,8 +59,12 @@ class InventoryLedgerEntry {
     }
 
     String? locationName;
-    if (json['stock_locations'] is Map) {
-      locationName = (json['stock_locations'] as Map<String, dynamic>)['name'] as String?;
+    if (json['locations'] is Map) {
+      locationName =
+          (json['locations'] as Map<String, dynamic>)['name'] as String?;
+    } else if (json['stock_locations'] is Map) {
+      locationName =
+          (json['stock_locations'] as Map<String, dynamic>)['name'] as String?;
     }
 
     String? productName;
@@ -69,7 +73,28 @@ class InventoryLedgerEntry {
       final v = json['product_variants'] as Map<String, dynamic>;
       variantSku = v['sku'] as String?;
       if (v['products'] is Map) {
-        productName = (v['products'] as Map<String, dynamic>)['name'] as String?;
+        productName =
+            (v['products'] as Map<String, dynamic>)['name'] as String?;
+      }
+    }
+
+    final meta = json['metadata'] is Map
+        ? json['metadata'] as Map<String, dynamic>
+        : null;
+    String? derivedNotes;
+    if (json['notes'] is String &&
+        (json['notes'] as String).trim().isNotEmpty) {
+      derivedNotes = (json['notes'] as String).trim();
+    } else if (meta != null) {
+      if (meta['notes'] is String &&
+          (meta['notes'] as String).trim().isNotEmpty) {
+        derivedNotes = (meta['notes'] as String).trim();
+      } else if (meta['reason'] is String &&
+          (meta['reason'] as String).trim().isNotEmpty) {
+        derivedNotes = (meta['reason'] as String).trim();
+      } else if (meta['description'] is String &&
+          (meta['description'] as String).trim().isNotEmpty) {
+        derivedNotes = (meta['description'] as String).trim();
       }
     }
 
@@ -86,14 +111,14 @@ class InventoryLedgerEntry {
       balanceAfter: (json['balance_after'] as num?)?.toInt(),
       referenceType: json['reference_type'] as String?,
       referenceId: json['reference_id'] as String?,
-      notes: json['notes'] as String?,
+      notes: derivedNotes,
       actorId: json['actor_id'] as String?,
       actorName: actorName,
       actorEmail: actorEmail,
       locationName: locationName,
       productName: productName,
       variantSku: variantSku,
-      metadata: json['metadata'] as Map<String, dynamic>?,
+      metadata: meta,
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
           : DateTime.now(),

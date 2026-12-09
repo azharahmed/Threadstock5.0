@@ -1,0 +1,9 @@
+{
+  "SUPABASE_URL": "https://YOUR-TEST-PROJECT.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_xxxxxxxxxxxxxxxx",
+  "allow_live_project": false,
+  "email_domain": "mailinator.com",
+  "max_buttons_per_screen": 45,
+  "max_fields_per_screen": 25,
+  "crawl_depth": 1
+}

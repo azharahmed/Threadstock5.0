@@ -64,9 +64,7 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
         (oldWidget.latitude != widget.latitude ||
             oldWidget.longitude != widget.longitude)) {
       _mapController?.animateCamera(
-        CameraUpdate.newLatLng(
-          LatLng(widget.latitude!, widget.longitude!),
-        ),
+        CameraUpdate.newLatLng(LatLng(widget.latitude!, widget.longitude!)),
       );
     }
   }
@@ -89,8 +87,10 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
   Widget build(BuildContext context) {
     // If location is manual and has no coordinates, show "Address entered manually"
     if (!_hasCoordinates) {
-      final hasManualDetails = (widget.placeName != null && widget.placeName!.trim().isNotEmpty) ||
-          (widget.streetAddress != null && widget.streetAddress!.trim().isNotEmpty) ||
+      final hasManualDetails =
+          (widget.placeName != null && widget.placeName!.trim().isNotEmpty) ||
+          (widget.streetAddress != null &&
+              widget.streetAddress!.trim().isNotEmpty) ||
           (widget.city != null && widget.city!.trim().isNotEmpty);
       if (hasManualDetails) {
         return Container(
@@ -141,7 +141,9 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
           // 1. REAL GOOGLE MAP AREA (Only shown when real coordinates exist)
           if (_hasCoordinates)
             ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(9)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(9),
+              ),
               child: SizedBox(
                 height: 190,
                 width: double.infinity,
@@ -157,7 +159,10 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
                         markers: {
                           Marker(
                             markerId: const MarkerId('location_pin'),
-                            position: LatLng(widget.latitude!, widget.longitude!),
+                            position: LatLng(
+                              widget.latitude!,
+                              widget.longitude!,
+                            ),
                             draggable: widget.interactive,
                             onDragEnd: (pos) =>
                                 widget.onCoordinatesChanged?.call(pos),
@@ -190,7 +195,9 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1E1C1A).withValues(alpha: 0.85),
+                          color: const Color(
+                            0xFF1E1C1A,
+                          ).withValues(alpha: 0.85),
                           borderRadius: BorderRadius.circular(6),
                           boxShadow: [
                             BoxShadow(
@@ -376,7 +383,8 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
                             widget.country?.isNotEmpty == true)
                           Text(
                             [
-                              if (widget.state?.isNotEmpty == true) widget.state,
+                              if (widget.state?.isNotEmpty == true)
+                                widget.state,
                               if (widget.country?.isNotEmpty == true)
                                 widget.country,
                             ].join(', '),
@@ -446,7 +454,10 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
               ),
               const SizedBox(height: 6),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.95),
                   borderRadius: BorderRadius.circular(12),

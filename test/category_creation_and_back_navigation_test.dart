@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:threadstock/core/auth/authorization_service.dart';
 import 'package:threadstock/features/inventory/data/category_repository.dart';
 import 'package:threadstock/features/inventory/presentation/pages/inventory_page.dart';
 import 'package:threadstock/features/inventory/presentation/widgets/create_new_product_view.dart';
@@ -8,6 +9,11 @@ import 'package:threadstock/features/onboarding/presentation/pages/onboarding_pa
 void main() {
   setUp(() {
     CategoryRepository.clearLocalState();
+    AuthorizationService.instance.setPermissionsForTesting(isOwner: true);
+  });
+
+  tearDown(() {
+    AuthorizationService.instance.resetForTesting();
   });
 
   Future<void> pumpDesktop(WidgetTester tester, Widget home) async {
@@ -307,6 +313,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Initialize Catalog Setup'),
         200,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.tap(find.text('Initialize Catalog Setup'));
       await tester.pumpAndSettle();

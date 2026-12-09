@@ -59,16 +59,12 @@ void main() {
   }
 
   testWidgets(
-    '0 real locations displays "No locations available" and "+ Add location"',
+    '0 real locations displays "No location configured" and "Create Location"',
     (tester) async {
       final locationRepo = LocationRepository();
       await pumpView(tester, locationRepo: locationRepo);
 
-      // Toggle Track Stock Levels switch to ON
-      final switchFinder = find.byType(Switch);
-      expect(switchFinder, findsOneWidget);
-      await tester.tap(switchFinder, warnIfMissed: false);
-      await tester.pumpAndSettle();
+      // Stock tracking is ON by default — no need to tap the switch.
 
       // Verify hardcoded Milan Hub is NOT present
       expect(find.text('Main Distribution Center (Milan Hub)'), findsNothing);
@@ -76,8 +72,8 @@ void main() {
       expect(find.text('Northern Logistics Hub'), findsNothing);
 
       // Verify 0 locations behavior
-      expect(find.text('No locations available'), findsWidgets);
-      expect(find.text('+ Add location'), findsWidgets);
+      expect(find.text('No location configured'), findsWidgets);
+      expect(find.text('Create Location'), findsWidgets);
     },
   );
 
@@ -90,14 +86,12 @@ void main() {
 
     await pumpView(tester, locationRepo: locationRepo);
 
-    // Toggle Track Stock Levels switch to ON
-    await tester.tap(find.byType(Switch), warnIfMissed: false);
-    await tester.pumpAndSettle();
+    // Stock tracking is ON by default — no need to tap the switch.
 
     // Exactly 1 real location should be auto-selected
     expect(find.text(created.name), findsOneWidget);
-    expect(find.text('No locations available'), findsNothing);
-    expect(find.text('Select stock location'), findsNothing);
+    expect(find.text('No location configured'), findsNothing);
+    expect(find.text('Select opening stock location'), findsNothing);
   });
 
   testWidgets(
@@ -115,12 +109,10 @@ void main() {
 
       await pumpView(tester, locationRepo: locationRepo);
 
-      // Toggle Track Stock Levels switch to ON
-      await tester.tap(find.byType(Switch), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      // Stock tracking is ON by default — no need to tap the switch.
 
-      // 2+ locations should display placeholder "Select stock location"
-      expect(find.text('Select stock location'), findsOneWidget);
+      // 2+ locations should display placeholder "Select opening stock location"
+      expect(find.text('Select opening stock location'), findsOneWidget);
       expect(
         find.text('Alpha Warehouse'),
         findsNothing,
@@ -128,7 +120,10 @@ void main() {
       expect(find.text('Beta Fulfillment Center'), findsNothing);
 
       // Open dropdown to choose one
-      await tester.tap(find.text('Select stock location'), warnIfMissed: false);
+      await tester.tap(
+        find.text('Select opening stock location'),
+        warnIfMissed: false,
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Alpha Warehouse'), findsOneWidget);
@@ -148,14 +143,12 @@ void main() {
     final locationRepo = LocationRepository();
     await pumpView(tester, locationRepo: locationRepo);
 
-    // Toggle Track Stock Levels switch to ON
-    await tester.tap(find.byType(Switch), warnIfMissed: false);
-    await tester.pumpAndSettle();
+    // Stock tracking is ON by default — no need to tap the switch.
 
-    expect(find.text('No locations available'), findsWidgets);
+    expect(find.text('No location configured'), findsWidgets);
 
-    // Click "+ Add location"
-    await tester.tap(find.text('+ Add location').first, warnIfMissed: false);
+    // Click "Create Location"
+    await tester.tap(find.text('Create Location').first, warnIfMissed: false);
     await tester.pumpAndSettle();
 
     // Modal appears
@@ -226,9 +219,7 @@ void main() {
         businessId: 'test_biz_1',
       );
 
-      // Toggle Track Stock Levels switch to ON
-      await tester.tap(find.byType(Switch), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      // Stock tracking is ON by default — no need to tap the switch.
 
       // Single location is auto-selected
       expect(find.text(loc.name), findsOneWidget);
@@ -359,9 +350,7 @@ void main() {
         businessId: 'test_biz_1',
       );
 
-      // Toggle Track Stock Levels switch to ON
-      await tester.tap(find.byType(Switch), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      // Stock tracking is ON by default — no need to tap the switch.
 
       // Fill required product fields
       final nameField = find.widgetWithText(TextField, 'Enter product title');
@@ -412,7 +401,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Enter explicit opening stock and reorder point
-      final openingStockField = find.widgetWithText(TextField, '0');
+      final openingStockField = find.byKey(
+        const ValueKey('opening_stock_field'),
+      );
       await tester.enterText(openingStockField, '25');
 
       final reorderField = find.widgetWithText(TextField, 'e.g. 5');
@@ -475,9 +466,7 @@ void main() {
         businessId: 'test_biz_1',
       );
 
-      // Toggle Track Stock Levels switch to ON
-      await tester.tap(find.byType(Switch), warnIfMissed: false);
-      await tester.pumpAndSettle();
+      // Stock tracking is ON by default — no need to tap the switch
 
       // Fill required product fields
       final nameField = find.widgetWithText(TextField, 'Enter product title');
@@ -534,7 +523,7 @@ void main() {
       await tester.tap(publishButton, warnIfMissed: false);
       await tester.pumpAndSettle();
 
-      expect(find.text('Select a stock location.'), findsOneWidget);
+      expect(find.text('Create a location before adding stock.'), findsWidgets);
     },
   );
 }

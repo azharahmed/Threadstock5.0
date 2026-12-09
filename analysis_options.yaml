@@ -10,6 +10,18 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  exclude:
+    - build/**
+    - build_backups/**
+    - build_evidence/**
+    - build_preservation/**
+    - build_runtime/**
+    - execution_evidence/**
+    - isolated_patch_verification/**
+    - review_packages/**
+    - scratch/**
+    - '**/*.g.dart'
+    - '**/*.freezed.dart'
   errors:
     curly_braces_in_flow_control_structures: ignore
     prefer_final_fields: ignore

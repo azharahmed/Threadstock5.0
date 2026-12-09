@@ -46,38 +46,10 @@ class _SettingsSearchResultsViewState extends State<SettingsSearchResultsView> {
     SettingsSearchResultItem(
       id: 'taxes_currency',
       title: 'Taxes & Currency Settings',
-      breadcrumb: 'Settings > Business Settings > Finance',
-      description:
-          'Configure standard global GST/VAT setups, regional business compliance codes, and base display currency multipliers.',
+      breadcrumb: 'Settings > Taxes & Currency',
+      description: 'View your saved tax and currency settings.',
       icon: Icons.description_outlined,
       targetSection: 'taxes_currency',
-    ),
-    SettingsSearchResultItem(
-      id: 'location_tax',
-      title: 'Default Location Tax assignment',
-      breadcrumb: 'Settings > Locations > Zone A Warehouse',
-      description:
-          'Auto tax application rules for incoming purchase orders arriving from international suppliers.',
-      icon: Icons.location_on_outlined,
-      targetSection: 'locations',
-    ),
-    SettingsSearchResultItem(
-      id: 'tax_rules',
-      title: 'Automatic Tax Assignment Rules',
-      breadcrumb: 'Settings > Roles & Permissions > Purchasing',
-      description:
-          'Establish rule parameters for automatic regional tax code calculations on PO generation workflows.',
-      icon: Icons.settings_outlined,
-      targetSection: 'roles_permissions',
-    ),
-    SettingsSearchResultItem(
-      id: 'pricing_toggles',
-      title: 'Tax-inclusive Pricing toggles',
-      breadcrumb: 'Settings > Sales Channels > POS Terminals',
-      description:
-          'Enable/disable tax-inclusive calculations at billing checkout endpoints on local physical counters.',
-      icon: Icons.local_offer_outlined,
-      targetSection: 'sales_channels',
     ),
   ];
 
@@ -215,14 +187,14 @@ class _SettingsSearchResultsViewState extends State<SettingsSearchResultsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Header: Search Results for “tax” (4 matches found) + Clear Search
+        // Results header and Clear Search.
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Text(
-              'Search Results for “${widget.searchQuery}” (${_results.length} matches found)',
-              style: GoogleFonts.cormorantGaramond(
+              'Search Results for “${widget.searchQuery}” (${_results.length} match found)',
+              style: GoogleFonts.inter(
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
                 color: const Color(0xFF181513),
@@ -427,7 +399,7 @@ class _SettingsSearchResultsViewState extends State<SettingsSearchResultsView> {
                 const SizedBox(height: 3),
                 Text(
                   'Try different keywords or browse all settings.',
-                  style: GoogleFonts.cormorantGaramond(
+                  style: GoogleFonts.inter(
                     fontSize: 19,
                     fontWeight: FontWeight.w700,
                     color: const Color(0xFF34281E),
@@ -508,7 +480,7 @@ class _SettingsSearchResultsViewState extends State<SettingsSearchResultsView> {
             children: [
               Text(
                 '“Simple settings. Powerful operations.”',
-                style: GoogleFonts.cormorantGaramond(
+                style: GoogleFonts.inter(
                   fontSize: 15.5,
                   fontStyle: FontStyle.italic,
                   fontWeight: FontWeight.w600,

@@ -1,0 +1,73 @@
+{
+  "run_id": "eded8c18",
+  "created_at": "2026-10-17T07:18:04Z",
+  "stage": "fixtures_staged",
+  "baseline_checks": {
+    "pre_execution": {
+      "transfers": 19,
+      "ledger": 47,
+      "purchase_orders": 22,
+      "suppliers": 1,
+      "sales": 1,
+      "customers": 1,
+      "sale_returns": 1,
+      "silk_trench_balance": "95:15"
+    }
+  },
+  "planned_users": {
+    "owner_a": "trf2_own_a_eded8c18@test.local",
+    "cashier_a": "trf2_csh_a_eded8c18@test.local",
+    "owner_b": "trf2_own_b_eded8c18@test.local"
+  },
+  "users": {
+    "owner_a": {
+      "id": "14a6109c-3e44-47d3-b3cd-02fa55650c27",
+      "email": "trf2_own_a_eded8c18@test.local"
+    },
+    "cashier_a": {
+      "id": "0a78a8da-ffd5-40af-bb15-80585b252a11",
+      "email": "trf2_csh_a_eded8c18@test.local"
+    },
+    "owner_b": {
+      "id": "5e776523-3f89-43ff-b11c-8ee94b6fc40d",
+      "email": "trf2_own_b_eded8c18@test.local"
+    }
+  },
+  "businesses": {
+    "tenant_a": "3530be9e-9d5c-486b-8ced-fddf80c28f01",
+    "tenant_b": "b7af51c2-3841-4b42-b859-62f4c134bb0e"
+  },
+  "locations": {
+    "src": "b13d9794-cda1-499b-b488-0263e0e1b003",
+    "dst": "b5360684-c104-4d95-b6ae-f66b2c1dfbf3",
+    "b_loc": "917d0b91-6bb3-480b-90de-9e802e93d633"
+  },
+  "roles": {
+    "cashier_view_only": "a321a423-2af2-48f9-82aa-8f6d00419a4f"
+  },
+  "memberships": {},
+  "team_members": {},
+  "products": {
+    "a1": "659d2c72-b4ca-4979-9b66-576b9e6faf27",
+    "a2": "6871edbe-626c-4851-b085-d4ebfdbd4ecf",
+    "b": "df4e346f-d247-4311-80ad-df65395eb8e1"
+  },
+  "variants": {
+    "a1": "00b22797-5b69-4883-bf31-b172360ad640",
+    "a2": "fd4523e9-f2cc-41b7-9de8-608da0623fb0",
+    "b": "037da1e8-7431-4f5e-a2f2-407281638315"
+  },
+  "transfers": {
+    "auth_test_draft": "9aec67db-1cf9-4e66-8806-d46d86843067",
+    "multiline_test": "48e06bac-dc26-43e4-a52f-686ff12e1fe3",
+    "concurrent_c1": "ba329f61-7c3e-415a-b21f-cde3c96a5fa3",
+    "concurrent_c2": "d6f794ef-085a-4afe-a216-ca191665899a",
+    "duplicate_ship": "012bd47a-9218-4aba-847a-2107996c74b1"
+  },
+  "transfer_lines": {},
+  "recoveries": {},
+  "evidence": {},
+  "status": "FAILED",
+  "failure_error": "Duplicate receipt worker 1 failed with unexpected status 404 (HTTP 400 violates contract): {\"code\":\"42883\",\"details\":null,\"hint\":\"No function matches the given name and argument types. You might need to add explicit type casts.\",\"message\":\"function public.has_location_access(uuid, uuid) does not exist\"}",
+  "failure_time": "2026-10-17T07:18:07Z"
+}

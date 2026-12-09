@@ -77,7 +77,8 @@ class _LiveDateTimeTextState extends State<LiveDateTimeText> {
   }
 
   String _computeCurrentFormattedText() {
-    final now = widget.customNow ??
+    final now =
+        widget.customNow ??
         DateTimeGreetingHelper.nowInTimezone(
           locationOffset: widget.locationOffset,
           locationTimezone: widget.locationTimezone,
@@ -93,7 +94,8 @@ class _LiveDateTimeTextState extends State<LiveDateTimeText> {
 
   @override
   Widget build(BuildContext context) {
-    final textStyle = widget.style ??
+    final textStyle =
+        widget.style ??
         GoogleFonts.inter(
           fontSize: 12.5,
           fontWeight: FontWeight.w500,
@@ -101,13 +103,11 @@ class _LiveDateTimeTextState extends State<LiveDateTimeText> {
           letterSpacing: 0.1,
         );
 
-    final iconColor = widget.iconColor ?? const Color(0xFFC5A880); // Subtle soft gold
+    final iconColor =
+        widget.iconColor ?? const Color(0xFFC5A880); // Subtle soft gold
 
     if (!widget.showIcon) {
-      return Text(
-        _formattedText,
-        style: textStyle,
-      );
+      return Text(_formattedText, style: textStyle);
     }
 
     return Row(
@@ -120,10 +120,7 @@ class _LiveDateTimeTextState extends State<LiveDateTimeText> {
           color: iconColor,
         ),
         const SizedBox(width: 5.5),
-        Text(
-          _formattedText,
-          style: textStyle,
-        ),
+        Text(_formattedText, style: textStyle),
       ],
     );
   }

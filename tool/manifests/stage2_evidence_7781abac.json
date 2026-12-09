@@ -1,0 +1,153 @@
+{
+  "run_id": "7781abac",
+  "created_at": "2026-10-17T07:42:33Z",
+  "stage": "completed",
+  "baseline_checks": {
+    "pre_execution": {
+      "transfers": 19,
+      "ledger": 47,
+      "purchase_orders": 22,
+      "suppliers": 1,
+      "sales": 1,
+      "customers": 1,
+      "sale_returns": 1,
+      "silk_trench_balance": "95:15"
+    },
+    "post_execution": {
+      "transfers": 19,
+      "ledger": 47,
+      "purchase_orders": 22,
+      "suppliers": 1,
+      "sales": 1,
+      "customers": 1,
+      "sale_returns": 1,
+      "silk_trench_balance": "95:15"
+    }
+  },
+  "planned_users": {
+    "owner_a": "trf2_own_a_7781abac@test.local",
+    "cashier_a": "trf2_csh_a_7781abac@test.local",
+    "owner_b": "trf2_own_b_7781abac@test.local"
+  },
+  "users": {
+    "owner_a": {
+      "id": "bfe2154a-893f-40f8-8336-07dda8dcdd54",
+      "email": "trf2_own_a_7781abac@test.local"
+    },
+    "cashier_a": {
+      "id": "579ee975-3b6d-4a79-9563-7e2f1d0067dc",
+      "email": "trf2_csh_a_7781abac@test.local"
+    },
+    "owner_b": {
+      "id": "07363175-e233-4d89-bcd6-96128a832f9f",
+      "email": "trf2_own_b_7781abac@test.local"
+    }
+  },
+  "businesses": {
+    "tenant_a": "e7a7ab63-98cd-440e-a2b5-69ce027f035d",
+    "tenant_b": "cfd86280-c1e8-4d10-8064-07233724c59e"
+  },
+  "locations": {
+    "src": "5bbb9663-800a-414c-870c-d7029c6ced39",
+    "dst": "dd1881fc-f2ad-420a-bebc-7a54d8a03986",
+    "b_loc": "20137361-1e70-4add-baa2-93119638b908"
+  },
+  "roles": {
+    "cashier_view_only": "82873fb0-bac2-450f-ab7b-6c764463e689"
+  },
+  "memberships": {},
+  "team_members": {},
+  "products": {
+    "a1": "55bd8463-2be7-44c1-94a2-ea8470dd3009",
+    "a2": "13987a24-83e9-4337-b53f-4a5ecfe90951",
+    "b": "320fcc39-7332-489d-af5f-38bd2c1a82a2"
+  },
+  "variants": {
+    "a1": "4b29a9ea-5278-41da-8649-336a9af679e8",
+    "a2": "604f24e2-ffe2-4909-bd6a-3ad063bfef2d",
+    "b": "ea945bf9-8868-4de8-bd8e-43e85f7bc36e"
+  },
+  "transfers": {
+    "auth_test_draft": "793f2056-f1c0-45cf-8cdd-aba8bc73f46f",
+    "multiline_test": "e5803d1d-64c0-4e8f-812e-17985a2f535c",
+    "concurrent_c1": "d42f82fd-80fb-4ccc-840a-363ea3b2be5b",
+    "concurrent_c2": "3bcb48c9-249c-4f40-8c47-09b2fc8e38cf",
+    "duplicate_ship": "70503cee-0620-4c28-9929-432d848ee2a6",
+    "race_rcv_cancel": "d72e907c-5dc7-4cb8-8cbe-0a582fabc815",
+    "line_qty_shortage": "7b553927-a343-429f-869d-7a75afe1b0c1"
+  },
+  "transfer_lines": {
+    "qty_test_line": "5ecd2206-f240-44b8-afa8-4f77544833aa"
+  },
+  "recoveries": {
+    "req_uuid": "c13af8e2-63b8-4f0a-9675-c17cc4181ce6"
+  },
+  "evidence": {},
+  "retained_counts": {
+    "businesses": 2,
+    "locations": 3,
+    "products": 3,
+    "product_variants": 3,
+    "stock_transfers": 7,
+    "inventory_balances": 3,
+    "inventory_ledger": 9,
+    "auth_users": 3,
+    "profiles": 3,
+    "stock_transfer_recoveries": 1
+  },
+  "retained_fixture_ids": {
+    "businesses": [
+      "e7a7ab63-98cd-440e-a2b5-69ce027f035d",
+      "cfd86280-c1e8-4d10-8064-07233724c59e"
+    ],
+    "locations": [
+      "5bbb9663-800a-414c-870c-d7029c6ced39",
+      "dd1881fc-f2ad-420a-bebc-7a54d8a03986",
+      "20137361-1e70-4add-baa2-93119638b908"
+    ],
+    "products": [
+      "55bd8463-2be7-44c1-94a2-ea8470dd3009",
+      "13987a24-83e9-4337-b53f-4a5ecfe90951",
+      "320fcc39-7332-489d-af5f-38bd2c1a82a2"
+    ],
+    "variants": [
+      "4b29a9ea-5278-41da-8649-336a9af679e8",
+      "604f24e2-ffe2-4909-bd6a-3ad063bfef2d",
+      "ea945bf9-8868-4de8-bd8e-43e85f7bc36e"
+    ],
+    "transfers": [
+      "793f2056-f1c0-45cf-8cdd-aba8bc73f46f",
+      "e5803d1d-64c0-4e8f-812e-17985a2f535c",
+      "d42f82fd-80fb-4ccc-840a-363ea3b2be5b",
+      "3bcb48c9-249c-4f40-8c47-09b2fc8e38cf",
+      "70503cee-0620-4c28-9929-432d848ee2a6",
+      "d72e907c-5dc7-4cb8-8cbe-0a582fabc815",
+      "7b553927-a343-429f-869d-7a75afe1b0c1"
+    ],
+    "users": [
+      "bfe2154a-893f-40f8-8336-07dda8dcdd54",
+      "579ee975-3b6d-4a79-9563-7e2f1d0067dc",
+      "07363175-e233-4d89-bcd6-96128a832f9f"
+    ],
+    "roles": [
+      "82873fb0-bac2-450f-ab7b-6c764463e689"
+    ],
+    "recoveries": [
+      "c13af8e2-63b8-4f0a-9675-c17cc4181ce6"
+    ]
+  },
+  "outcomes": {
+    "auth_denial_cashier": "PASS_SQLSTATE_42501",
+    "cross_tenant_denial": "PASS_SQLSTATE_42501",
+    "multiline_rollback": "PASS_ATOMIC_ROLLBACK",
+    "concurrent_competing_ship": "PASS_EXACTLY_ONE_WINNER",
+    "concurrent_duplicate_ship": "PASS_EXACTLY_ONE_DISPATCH",
+    "concurrent_duplicate_receive": "PASS_EXACTLY_ONE_RECEIPT",
+    "race_receive_vs_cancel": "PASS_FAIL_CLOSED_IN_TRANSIT",
+    "line_quantity_shortage": "PASS_SHORTAGE_RECORDED",
+    "discrepancy_resolution": "PASS_STATUS_RECEIVED",
+    "audited_recovery": "PASS_MANDATORY_KEY_IDEMPOTENT_REPLAY"
+  },
+  "final_disposition": "RETAINED_FOR_QA",
+  "status": "SUCCESS"
+}

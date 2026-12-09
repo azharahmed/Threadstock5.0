@@ -4,7 +4,8 @@ class StockCount {
   final String locationId;
   final String countNumber;
   final String countType; // 'full', 'cycle', 'zone'
-  final String status; // 'draft', 'in_progress', 'submitted', 'in_reconciliation', 'completed', 'cancelled'
+  final String
+  status; // 'draft', 'in_progress', 'submitted', 'in_reconciliation', 'completed', 'cancelled'
   final String? notes;
   final String? startedBy;
   final DateTime? startedAt;
@@ -42,7 +43,8 @@ class StockCount {
   factory StockCount.fromJson(Map<String, dynamic> json) {
     String? locName;
     if (json['stock_locations'] is Map) {
-      locName = (json['stock_locations'] as Map<String, dynamic>)['name'] as String?;
+      locName =
+          (json['stock_locations'] as Map<String, dynamic>)['name'] as String?;
     }
 
     return StockCount(

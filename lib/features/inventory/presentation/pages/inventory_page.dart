@@ -3,6 +3,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/widgets/threadstock_page_header.dart';
+import '../../../../core/responsive/responsive_values.dart';
+import '../../../../core/auth/auth_service.dart';
 
 import '../../../../core/responsive/desktop_layout.dart';
 import '../../data/brand_repository.dart';
@@ -11,6 +14,7 @@ import '../../data/inventory_repository.dart';
 import '../../data/location_repository.dart';
 import '../../data/product_media_repository.dart';
 import '../../data/product_repository.dart';
+import '../../data/stock_count_repository.dart';
 import '../../data/supplier_repository.dart';
 import '../../domain/models/inventory_import_draft.dart';
 import '../../domain/models/product_inventory_summary.dart';
@@ -34,6 +38,7 @@ import '../widgets/stock_history_view.dart';
 import '../widgets/upload_file_view.dart';
 import '../widgets/validate_rows_view.dart';
 import '../widgets/variant_matrix_configurator_view.dart';
+import '../../../../core/business/current_business_service.dart';
 
 enum InventoryPageMode {
   analytics,
@@ -76,13 +81,14 @@ class StockProductItem {
   });
 }
 
-enum StockStatusType { healthy, lowStock, stockout }
+enum StockStatusType { healthy, lowStock, stockout, draft }
 
 class InventoryPage extends StatefulWidget {
   final InventoryPageMode initialMode;
   final ValueChanged<String>? onTitleChanged;
   final VoidCallback? onBackFromUpload;
   final String? businessId;
+  final String? locationId;
   final FutureOr<void> Function()? onCatalogSetupCompleted;
   final BrandRepository? brandRepository;
   final BrandProvider? brandProvider;
@@ -91,13 +97,38 @@ class InventoryPage extends StatefulWidget {
   final ProductRepository? productRepository;
   final SupplierRepository? supplierRepository;
   final LocationRepository? locationRepository;
+  final StockCountRepository? stockCountRepository;
+  final void Function({
+    required String productId,
+    required String productName,
+    String? sku,
+    String? variantId,
+    String? variantName,
+    String? supplierId,
+    String? supplierName,
+    String? locationId,
+    int? costPrice,
+    int? available,
+  })?
+  onReplenishProduct;
+  final void Function({
+    required String productId,
+    required String productName,
+    String? sourceLocationName,
+    String? destinationLocationName,
+    String? sourceLocationId,
+    String? destinationLocationId,
+    String? variantId,
+  })?
+  onTransferProduct;
 
   const InventoryPage({
     super.key,
-    this.initialMode = InventoryPageMode.ageingReport,
+    this.initialMode = InventoryPageMode.stockList,
     this.onTitleChanged,
     this.onBackFromUpload,
     this.businessId,
+    this.locationId,
     this.onCatalogSetupCompleted,
     this.brandRepository,
     this.brandProvider,
@@ -106,6 +137,9 @@ class InventoryPage extends StatefulWidget {
     this.productRepository,
     this.supplierRepository,
     this.locationRepository,
+    this.stockCountRepository,
+    this.onReplenishProduct,
+    this.onTransferProduct,
   });
 
   @override
@@ -120,12 +154,17 @@ class _InventoryPageState extends State<InventoryPage> {
   InventoryImportDraft? _importDraft;
   Map<String, InventoryImportTargetField> _columnMappings = {};
   int _inventoryRefreshKey = 0;
+  int _createProductSessionId = 0;
+  int _productLoadToken = 0;
+  String? _activeBusinessId;
+  InventorySortColumn _currentSortColumn = InventorySortColumn.dateAdded;
+  bool _currentSortAscending = false;
 
   void _notifyTitle() {
     if (_mode == InventoryPageMode.ageingReport) {
       widget.onTitleChanged?.call('Stock Ageing Report');
     } else if (_mode == InventoryPageMode.analytics) {
-      widget.onTitleChanged?.call('Inventory Analytics');
+      widget.onTitleChanged?.call('Inventory Analytics (Preview)');
     } else if (_mode == InventoryPageMode.uploadFile) {
       widget.onTitleChanged?.call('Import Inventory');
     } else if (_mode == InventoryPageMode.mapValidate) {
@@ -151,7 +190,9 @@ class _InventoryPageState extends State<InventoryPage> {
     } else if (_mode == InventoryPageMode.damagedStock) {
       widget.onTitleChanged?.call('Damaged Stock & Quarantine');
     } else if (_mode == InventoryPageMode.createProduct) {
-      widget.onTitleChanged?.call('Add Product');
+      widget.onTitleChanged?.call(
+        _selectedProductId != null ? 'Edit Product' : 'Add Product',
+      );
     } else if (_mode == InventoryPageMode.variantMatrix) {
       widget.onTitleChanged?.call('Variant Matrix Configurator');
     } else if (_mode == InventoryPageMode.stockList) {
@@ -159,7 +200,7 @@ class _InventoryPageState extends State<InventoryPage> {
     } else if (_mode == InventoryPageMode.productDetails) {
       widget.onTitleChanged?.call('Product details');
     } else {
-      widget.onTitleChanged?.call('Stock Registry');
+      widget.onTitleChanged?.call('Inventory');
     }
   }
 
@@ -167,6 +208,9 @@ class _InventoryPageState extends State<InventoryPage> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _activeBusinessId = _effectiveBusinessId;
+    CurrentBusinessService.instance.addListener(_handleBusinessContextChanged);
+    AuthService.instance.addListener(_handleBusinessContextChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _notifyTitle();
     });
@@ -177,7 +221,25 @@ class _InventoryPageState extends State<InventoryPage> {
   @override
   void didUpdateWidget(covariant InventoryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialMode != oldWidget.initialMode && widget.initialMode != _mode) {
+    if (widget.businessId != oldWidget.businessId ||
+        widget.locationId != oldWidget.locationId) {
+      _productLoadToken++;
+      final businessChanged = widget.businessId != oldWidget.businessId;
+      _activeBusinessId = _effectiveBusinessId;
+      setState(() {
+        _products = [];
+        if (businessChanged) {
+          _selectedProductId = null;
+          if (_mode == InventoryPageMode.productDetails ||
+              _mode == InventoryPageMode.createProduct) {
+            _mode = InventoryPageMode.stockList;
+          }
+        }
+      });
+      _loadProducts();
+    }
+    if (widget.initialMode != oldWidget.initialMode &&
+        widget.initialMode != _mode) {
       setState(() {
         _mode = widget.initialMode;
         if (_mode == InventoryPageMode.stockList) {
@@ -187,20 +249,65 @@ class _InventoryPageState extends State<InventoryPage> {
     }
   }
 
+  String? get _effectiveBusinessId =>
+      widget.businessId ?? CurrentBusinessService.instance.currentBusinessId;
+
+  void _handleBusinessContextChanged() {
+    if (!mounted) return;
+    final nextBusinessId = _effectiveBusinessId;
+    final businessChanged = nextBusinessId != _activeBusinessId;
+    _activeBusinessId = nextBusinessId;
+    _productLoadToken++;
+    setState(() {
+      _products = [];
+      if (businessChanged) {
+        _selectedProductId = null;
+        if (_mode == InventoryPageMode.productDetails ||
+            _mode == InventoryPageMode.createProduct) {
+          _mode = InventoryPageMode.stockList;
+        }
+      }
+    });
+    _loadProducts();
+  }
+
   Future<void> _loadProducts() async {
+    final loadToken = ++_productLoadToken;
+    final businessGeneration =
+        CurrentBusinessService.instance.locationGeneration;
+    final authGeneration = AuthService.authGeneration;
+    final userId = AuthService.instance.currentUser?.id;
+    final targetBusinessId = _effectiveBusinessId;
+    final inventoryLocation =
+        widget.locationId ??
+        CurrentBusinessService.instance.currentInventoryLocationId;
+    final targetLocationId =
+        inventoryLocation == 'all' ||
+            inventoryLocation == 'All Locations' ||
+            inventoryLocation == 'none'
+        ? null
+        : inventoryLocation;
     try {
       final repo = widget.productRepository ?? ProductRepository();
-      final prods = await repo.getProducts(businessId: widget.businessId);
-      final summaries =
-          await InventoryRepository().getProductInventorySummaries(
-        businessId: widget.businessId,
-        preloadedProducts: prods,
-      );
-      if (mounted) {
+      final prods = await repo.getProducts(businessId: targetBusinessId);
+      final summaries = await InventoryRepository()
+          .getProductInventorySummaries(
+            businessId: targetBusinessId,
+            locationId: targetLocationId,
+            preloadedProducts: prods,
+          );
+      if (mounted &&
+          loadToken == _productLoadToken &&
+          businessGeneration ==
+              CurrentBusinessService.instance.locationGeneration &&
+          authGeneration == AuthService.authGeneration &&
+          userId == AuthService.instance.currentUser?.id &&
+          targetBusinessId == _effectiveBusinessId) {
         setState(() {
           _products = prods.map((p) {
             final summary = summaries[p.id];
             final onHand = summary?.availableQty ?? 0;
+            final isDraft = p.isDraft;
             String priceStr = '—';
             if (summary != null && summary.variants.isNotEmpty) {
               final cents = summary.variants.first.retailPriceCents;
@@ -210,30 +317,51 @@ class _InventoryPageState extends State<InventoryPage> {
             return StockProductItem(
               id: p.id,
               name: p.name,
-              sku: summary != null &&
+              sku:
+                  summary != null &&
                       summary.variants.isNotEmpty &&
                       summary.variants.first.sku.isNotEmpty
                   ? summary.variants.first.sku
                   : (p.id.length >= 8
-                      ? p.id.substring(0, 8).toUpperCase()
-                      : p.id.toUpperCase()),
+                        ? p.id.substring(0, 8).toUpperCase()
+                        : p.id.toUpperCase()),
               price: priceStr,
               onHand: onHand,
-              status: summary?.stockStatusLabel ??
-                  (p.isActive ? 'Healthy' : 'Draft'),
-              statusType: summary?.stockStatus == StockStatus.healthy ||
-                      summary?.stockStatus == StockStatus.inStock
-                  ? StockStatusType.healthy
-                  : (summary?.stockStatus == StockStatus.lowStock
-                      ? StockStatusType.lowStock
-                      : StockStatusType.stockout),
+              status: isDraft
+                  ? 'Draft'
+                  : (summary?.stockStatusLabel ??
+                        (p.isActive ? 'In Stock' : 'Draft')),
+              statusType: isDraft
+                  ? StockStatusType.draft
+                  : (summary?.stockStatus == StockStatus.healthy ||
+                            summary?.stockStatus == StockStatus.inStock
+                        ? StockStatusType.healthy
+                        : (summary?.stockStatus == StockStatus.lowStock
+                              ? StockStatusType.lowStock
+                              : StockStatusType.stockout)),
             );
           }).toList();
         });
       }
     } catch (e) {
-      debugPrint('Error loading stock registry: $e');
+      if (mounted &&
+          loadToken == _productLoadToken &&
+          businessGeneration ==
+              CurrentBusinessService.instance.locationGeneration &&
+          authGeneration == AuthService.authGeneration &&
+          userId == AuthService.instance.currentUser?.id) {
+        debugPrint('Error loading stock registry: $e');
+      }
     }
+  }
+
+  @override
+  void dispose() {
+    CurrentBusinessService.instance.removeListener(
+      _handleBusinessContextChanged,
+    );
+    AuthService.instance.removeListener(_handleBusinessContextChanged);
+    super.dispose();
   }
 
   void _showFeedback(String message, {bool isDestructive = false}) {
@@ -403,10 +531,19 @@ class _InventoryPageState extends State<InventoryPage> {
       );
     }
 
+    final effectiveLocation =
+        widget.locationId ??
+        CurrentBusinessService.instance.currentInventoryLocationId;
+
     if (_mode == InventoryPageMode.activeStockCount) {
       return DesktopContentConstraint(
         maxWidth: 1360,
         child: ActiveStockCountView(
+          businessId: _effectiveBusinessId,
+          locationId: effectiveLocation,
+          repository: widget.stockCountRepository,
+          locationRepository: widget.locationRepository,
+          productRepository: widget.productRepository,
           onGoToReconciliation: () {
             setState(() {
               _mode = InventoryPageMode.reconciliation;
@@ -421,6 +558,9 @@ class _InventoryPageState extends State<InventoryPage> {
       return DesktopContentConstraint(
         maxWidth: 1360,
         child: StockCountReconciliationView(
+          businessId: _effectiveBusinessId,
+          locationId: effectiveLocation,
+          repository: widget.stockCountRepository,
           onBack: () {
             setState(() {
               _mode = InventoryPageMode.activeStockCount;
@@ -455,6 +595,10 @@ class _InventoryPageState extends State<InventoryPage> {
       return DesktopContentConstraint(
         maxWidth: 1360,
         child: DamagedStockView(
+          businessId: widget.businessId,
+          initialLocationId: widget.locationId,
+          productRepository: widget.productRepository,
+          locationRepository: widget.locationRepository,
           onBack: () {
             setState(() {
               _mode = InventoryPageMode.stockList;
@@ -469,6 +613,7 @@ class _InventoryPageState extends State<InventoryPage> {
       return DesktopContentConstraint(
         maxWidth: 1360,
         child: CreateNewProductView(
+          key: ValueKey('create_product_session_$_createProductSessionId'),
           businessId: widget.businessId,
           initialProductId: _selectedProductId,
           brandRepository: widget.brandRepository,
@@ -478,6 +623,13 @@ class _InventoryPageState extends State<InventoryPage> {
           productRepository: widget.productRepository,
           supplierRepository: widget.supplierRepository,
           locationRepository: widget.locationRepository,
+          onDraftSaved: (savedProduct) {
+            _selectedProductId = savedProduct.id;
+            _notifyTitle();
+          },
+          onSaveDraft: () {
+            _notifyTitle();
+          },
           onPublishSuccess: (_) {},
           onPublishProduct: () async {
             if (widget.onCatalogSetupCompleted != null) {
@@ -526,6 +678,7 @@ class _InventoryPageState extends State<InventoryPage> {
         child: ProductDetailsView(
           productId: _selectedProductId,
           businessId: widget.businessId,
+          locationId: widget.locationId,
           productRepository: widget.productRepository,
           locationRepository: widget.locationRepository,
           onBackToInventory: () {
@@ -536,6 +689,7 @@ class _InventoryPageState extends State<InventoryPage> {
           },
           onEditProduct: () {
             setState(() {
+              _createProductSessionId++;
               _mode = InventoryPageMode.createProduct;
               _notifyTitle();
             });
@@ -557,6 +711,13 @@ class _InventoryPageState extends State<InventoryPage> {
         child: InventoryProductsView(
           key: ValueKey('inv_products_$_inventoryRefreshKey'),
           businessId: widget.businessId,
+          locationId: widget.locationId,
+          initialSortColumn: _currentSortColumn,
+          initialSortAscending: _currentSortAscending,
+          onSortChanged: (column, ascending) {
+            _currentSortColumn = column;
+            _currentSortAscending = ascending;
+          },
           productRepository: widget.productRepository,
           categoryRepository: widget.categoryRepository,
           supplierRepository: widget.supplierRepository,
@@ -564,6 +725,7 @@ class _InventoryPageState extends State<InventoryPage> {
           onAddProduct: () {
             setState(() {
               _selectedProductId = null;
+              _createProductSessionId++;
               _mode = InventoryPageMode.createProduct;
               _notifyTitle();
             });
@@ -592,6 +754,12 @@ class _InventoryPageState extends State<InventoryPage> {
               _notifyTitle();
             });
           },
+          onAgeingReport: () {
+            setState(() {
+              _mode = InventoryPageMode.ageingReport;
+              _notifyTitle();
+            });
+          },
           onAdjustStock: () {
             setState(() {
               _mode = InventoryPageMode.stockAdjustment;
@@ -608,6 +776,7 @@ class _InventoryPageState extends State<InventoryPage> {
           onEditProduct: (productId) {
             setState(() {
               _selectedProductId = productId;
+              _createProductSessionId++;
               _mode = InventoryPageMode.createProduct;
               _notifyTitle();
             });
@@ -626,6 +795,8 @@ class _InventoryPageState extends State<InventoryPage> {
               _notifyTitle();
             });
           },
+          onReplenish: widget.onReplenishProduct,
+          onTransfer: widget.onTransferProduct,
         ),
       );
     }
@@ -634,6 +805,38 @@ class _InventoryPageState extends State<InventoryPage> {
       return const DesktopContentConstraint(
         maxWidth: 1360,
         child: BarcodeLabelsView(),
+      );
+    }
+
+    if (_mode == InventoryPageMode.activeStockCount) {
+      return DesktopContentConstraint(
+        maxWidth: 1360,
+        child: ActiveStockCountView(
+          businessId: widget.businessId,
+          locationId: widget.locationId,
+          repository: widget.stockCountRepository,
+          locationRepository: widget.locationRepository,
+          onGoToReconciliation: () {
+            setState(() {
+              _mode = InventoryPageMode.reconciliation;
+              _notifyTitle();
+            });
+          },
+        ),
+      );
+    }
+
+    if (_mode == InventoryPageMode.reconciliation) {
+      return DesktopContentConstraint(
+        maxWidth: 1360,
+        child: StockCountReconciliationView(
+          businessId: widget.businessId,
+          locationId: widget.locationId,
+          repository: widget.stockCountRepository,
+          onReconciliationCompleted: () {
+            _loadProducts();
+          },
+        ),
       );
     }
 
@@ -678,11 +881,23 @@ class _InventoryPageState extends State<InventoryPage> {
     }
 
     if (_mode == InventoryPageMode.stockAdjustment) {
+      final initialLocId =
+          (widget.locationId != null &&
+              widget.locationId!.isNotEmpty &&
+              widget.locationId != 'all' &&
+              widget.locationId != 'All Locations' &&
+              widget.locationId != 'none')
+          ? widget.locationId
+          : CurrentBusinessService.instance.currentLocationId;
+
       return DesktopContentConstraint(
         maxWidth: 1320,
         child: StockAdjustmentView(
           initialProductId: _selectedProductId,
           initialAdjustmentType: _selectedAdjustmentType,
+          initialLocationId: initialLocId,
+          productRepository: widget.productRepository,
+          locationRepository: widget.locationRepository,
           onViewHistory: () {
             setState(() {
               _mode = InventoryPageMode.stockHistory;
@@ -695,6 +910,7 @@ class _InventoryPageState extends State<InventoryPage> {
               _inventoryRefreshKey++;
               _notifyTitle();
             });
+            _loadProducts();
           },
         ),
       );
@@ -753,65 +969,44 @@ class _InventoryPageState extends State<InventoryPage> {
   // PAGE HEADER
   // ---------------------------------------------------------------------------
   Widget _buildHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Stock Registry',
-                style: GoogleFonts.cormorantGaramond(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF181513),
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Manage and track products across active supply lines.',
-                style: GoogleFonts.inter(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w400,
-                  color: const Color(0xFF6B6357),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 16),
-        OutlinedButton.icon(
-          onPressed: () {
-            setState(() {
-              _mode = InventoryPageMode.analytics;
-              _notifyTitle();
-            });
-          },
-          icon: const Icon(
-            Icons.analytics_outlined,
-            size: 16,
-            color: Color(0xFF8C5E33),
-          ),
-          label: Text(
-            'Analytics View',
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF8C5E33),
+    return ThreadStockPageHeader(
+      title: 'Inventory',
+      subtitle: 'Manage and track products across active supply lines.',
+      actions: [
+        Tooltip(
+          message:
+              'Preview sample seasonal demand analytics and rebalancing layout',
+          child: OutlinedButton.icon(
+            onPressed: () {
+              setState(() {
+                _mode = InventoryPageMode.analytics;
+                _notifyTitle();
+              });
+            },
+            icon: const Icon(
+              Icons.analytics_outlined,
+              size: 16,
+              color: Color(0xFF8C5E33),
             ),
-          ),
-          style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: Color(0xFFDECDB9)),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+            label: Text(
+              'Analytics (Preview)',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF8C5E33),
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: Color(0xFFDECDB9)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  ThreadStockLayout.controlRadius,
+                ),
+              ),
             ),
           ),
         ),
-        const SizedBox(width: 10),
         ElevatedButton.icon(
           onPressed: () {
             _showFeedback('Add Product modal dialog opening...');
@@ -828,9 +1023,11 @@ class _InventoryPageState extends State<InventoryPage> {
           style: ElevatedButton.styleFrom(
             backgroundColor: const Color(0xFF1E1B18),
             elevation: 0,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(
+                ThreadStockLayout.controlRadius,
+              ),
             ),
           ),
         ),
@@ -1030,6 +1227,23 @@ class _InventoryPageState extends State<InventoryPage> {
     Color text;
 
     switch (type) {
+      case StockStatusType.draft:
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF3EFEA),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2DDD5)),
+          ),
+          child: Text(
+            'Draft',
+            style: GoogleFonts.inter(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF574E45),
+            ),
+          ),
+        );
       case StockStatusType.healthy:
         bg = const Color(0xFFDCFCE7);
         text = const Color(0xFF15803D);

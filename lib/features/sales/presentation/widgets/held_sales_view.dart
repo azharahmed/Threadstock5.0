@@ -42,6 +42,8 @@ class _HeldSalesViewState extends State<HeldSalesView> {
   List<Sale> _sales = const [];
   bool _isLoading = true;
   String? _error;
+  bool _isNetworkError = false;
+  bool _isStale = false;
   String _dateFilter = 'All';
   String _locationFilter = 'All';
   String _cashierFilter = 'All';
@@ -60,10 +62,11 @@ class _HeldSalesViewState extends State<HeldSalesView> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool isRetry = false}) async {
     setState(() {
       _isLoading = true;
       _error = null;
+      _isNetworkError = false;
     });
     try {
       final businessId = await _businessId();
@@ -76,11 +79,28 @@ class _HeldSalesViewState extends State<HeldSalesView> {
         });
         return;
       }
-      final sales = await SalesRepository.instance.listHeldSales(businessId: businessId);
+      final sales = await SalesRepository.instance.listHeldSales(
+        businessId: businessId,
+      );
       if (!mounted) return;
       setState(() {
         _sales = sales;
         _isLoading = false;
+        _isStale = false;
+        _error = null;
+      });
+    } on HeldSalesFetchException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _isNetworkError = e.isNetworkError;
+        _error = e.isNetworkError
+            ? 'Unable to connect to server. Check your network connection.'
+            : e.message;
+        if (e.staleSales != null && e.staleSales!.isNotEmpty) {
+          _sales = e.staleSales!;
+          _isStale = true;
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -112,10 +132,12 @@ class _HeldSalesViewState extends State<HeldSalesView> {
       } else if (_dateFilter == 'This Week') {
         if (held.isBefore(weekStart)) return false;
       }
-      if (_locationFilter != 'All' && (sale.locationName ?? 'Location') != _locationFilter) {
+      if (_locationFilter != 'All' &&
+          (sale.locationName ?? 'Location') != _locationFilter) {
         return false;
       }
-      if (_cashierFilter != 'All' && (sale.heldByName ?? 'Staff') != _cashierFilter) {
+      if (_cashierFilter != 'All' &&
+          (sale.heldByName ?? 'Staff') != _cashierFilter) {
         return false;
       }
       if (query.isEmpty) return true;
@@ -141,7 +163,8 @@ class _HeldSalesViewState extends State<HeldSalesView> {
         context: context,
         builder: (context) => const _CartConflictDialog(),
       );
-      if (!mounted || choice == null || choice == _CartConflictChoice.keep) return;
+      if (!mounted || choice == null || choice == _CartConflictChoice.keep)
+        return;
       if (choice == _CartConflictChoice.holdCurrent) {
         final held = await _holdCurrentSession();
         if (!held || !mounted) return;
@@ -172,7 +195,9 @@ class _HeldSalesViewState extends State<HeldSalesView> {
       discountRate: session.discountInput,
       tax: 0,
       total: session.total,
-      currencyCode: CurrentBusinessService.instance.currentBusiness?.currencyCode ?? 'INR',
+      currencyCode:
+          CurrentBusinessService.instance.currentBusiness?.currencyCode ??
+          'INR',
       note: session.note,
       items: session.itemPayload(),
     );
@@ -218,12 +243,19 @@ class _HeldSalesViewState extends State<HeldSalesView> {
         ),
         content: Text(
           'This removes the saved cart and cannot be undone.',
-          style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF64748B), height: 1.4),
+          style: GoogleFonts.inter(
+            fontSize: 13.5,
+            color: const Color(0xFF64748B),
+            height: 1.4,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text('Cancel', style: GoogleFonts.inter(color: const Color(0xFF64748B))),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(color: const Color(0xFF64748B)),
+            ),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
@@ -289,9 +321,59 @@ class _HeldSalesViewState extends State<HeldSalesView> {
           const SizedBox(height: 4),
           Text(
             'Saved carts waiting to be resumed. Holding a sale does not change stock.',
-            style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF64748B)),
+            style: GoogleFonts.inter(
+              fontSize: 13.5,
+              color: const Color(0xFF64748B),
+            ),
           ),
           const SizedBox(height: 16),
+          if (_isStale && _sales.isNotEmpty) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.cloud_off_rounded,
+                    size: 18,
+                    color: Color(0xFF92400E),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Connection issue: Showing saved held sales (stale).',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _load(isRetry: true),
+                    icon: const Icon(
+                      Icons.refresh_rounded,
+                      size: 16,
+                      color: Color(0xFF92400E),
+                    ),
+                    label: Text(
+                      'Retry',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           TextField(
             controller: _searchController,
             decoration: InputDecoration(
@@ -337,17 +419,22 @@ class _HeldSalesViewState extends State<HeldSalesView> {
               padding: EdgeInsets.symmetric(vertical: 48),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_error != null)
-            _EmptyState(message: _error!)
+          else if (_error != null && _sales.isEmpty)
+            _NetworkErrorState(
+              message: _error!,
+              isNetworkError: _isNetworkError,
+              onRetry: () => _load(isRetry: true),
+            )
           else if (visible.isEmpty)
             const _EmptyState(message: 'No held sales')
           else
-            for (final sale in visible) _HeldSaleCard(
-              sale: sale,
-              isBusy: _busySaleId == sale.id,
-              onResume: () => _resume(sale),
-              onDiscard: () => _discard(sale),
-            ),
+            for (final sale in visible)
+              _HeldSaleCard(
+                sale: sale,
+                isBusy: _busySaleId == sale.id,
+                onResume: () => _resume(sale),
+                onDiscard: () => _discard(sale),
+              ),
         ],
       ),
     );
@@ -370,11 +457,15 @@ class _HeldSaleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final heldAt = sale.heldAt ?? sale.createdAt ?? DateTime.now();
-    final customer = (sale.customerName == null || sale.customerName!.trim().isEmpty)
+    final customer =
+        (sale.customerName == null || sale.customerName!.trim().isEmpty)
         ? 'Walk-in'
         : sale.customerName!;
     final phone = sale.customerPhone;
-    final itemCount = sale.items.fold<int>(0, (sum, item) => sum + item.quantity);
+    final itemCount = sale.items.fold<int>(
+      0,
+      (sum, item) => sum + item.quantity,
+    );
     final currency = sale.currencyCode == 'INR' ? '₹' : '${sale.currencyCode} ';
 
     return Container(
@@ -392,22 +483,36 @@ class _HeldSaleCard extends StatelessWidget {
             children: [
               Text(
                 sale.saleNumber,
-                style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700),
+                style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
-                phone == null || phone.isEmpty ? customer : '$customer · $phone',
-                style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF44403C)),
+                phone == null || phone.isEmpty
+                    ? customer
+                    : '$customer · $phone',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF44403C),
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 '$itemCount ${itemCount == 1 ? 'item' : 'items'} · $currency${sale.total.toStringAsFixed(2)}',
-                style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600),
+                style: GoogleFonts.inter(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 '${sale.locationName ?? 'Location'} · ${sale.heldByName ?? 'Staff'} · ${formatHeldSaleAge(heldAt)}',
-                style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF78716C)),
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: const Color(0xFF78716C),
+                ),
               ),
             ],
           );
@@ -428,7 +533,10 @@ class _HeldSaleCard extends StatelessWidget {
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Text('Resume'),
               ),
@@ -437,11 +545,7 @@ class _HeldSaleCard extends StatelessWidget {
           if (constraints.maxWidth < 720) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                details,
-                const SizedBox(height: 12),
-                actions,
-              ],
+              children: [details, const SizedBox(height: 12), actions],
             );
           }
           return Row(
@@ -468,7 +572,89 @@ class _EmptyState extends StatelessWidget {
       child: Center(
         child: Text(
           message,
-          style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF78716C)),
+          style: GoogleFonts.inter(
+            fontSize: 14,
+            color: const Color(0xFF78716C),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NetworkErrorState extends StatelessWidget {
+  const _NetworkErrorState({
+    required this.message,
+    required this.isNetworkError,
+    required this.onRetry,
+  });
+
+  final String message;
+  final bool isNetworkError;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFEF2F2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                isNetworkError
+                    ? Icons.wifi_off_rounded
+                    : Icons.error_outline_rounded,
+                size: 28,
+                color: const Color(0xFFDC2626),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              isNetworkError
+                  ? 'Network Connection Timeout'
+                  : 'Could Not Load Held Sales',
+              style: GoogleFonts.inter(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF181513),
+              ),
+            ),
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: const Color(0xFF78716C),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Retry'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF382718),
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -522,7 +708,10 @@ class _CartConflictDialog extends StatelessWidget {
       ),
       content: Text(
         'What would you like to do?',
-        style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF64748B)),
+        style: GoogleFonts.inter(
+          fontSize: 13.5,
+          color: const Color(0xFF64748B),
+        ),
       ),
       actions: [
         TextButton(
@@ -530,12 +719,16 @@ class _CartConflictDialog extends StatelessWidget {
           child: const Text('Keep Current Sale'),
         ),
         TextButton(
-          onPressed: () => Navigator.pop(context, _CartConflictChoice.holdCurrent),
+          onPressed: () =>
+              Navigator.pop(context, _CartConflictChoice.holdCurrent),
           child: const Text('Hold Current & Resume'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, _CartConflictChoice.discardCurrent),
-          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF382718)),
+          onPressed: () =>
+              Navigator.pop(context, _CartConflictChoice.discardCurrent),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF382718),
+          ),
           child: const Text('Discard Current & Resume'),
         ),
       ],

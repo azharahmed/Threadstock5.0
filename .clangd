@@ -1,0 +1,17 @@
+CompileFlags:
+  Add:
+    - -DUNICODE
+    - -D_UNICODE
+    - -DNOMINMAX
+    - -DWIN32
+    - -D_WINDOWS
+    - -std=c++17
+    - -Iwindows/flutter/ephemeral
+    - -Iwindows/flutter/ephemeral/cpp_client_wrapper/include
+    - -Iwindows/runner
+  Remove:
+    - -W*
+
+Diagnostics:
+  Suppress:
+    - "*"

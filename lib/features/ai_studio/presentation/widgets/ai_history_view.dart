@@ -19,12 +19,13 @@ class HistoryEventItem {
     this.isSelected = false,
     this.userRequest,
     this.aiResponseSummary,
-    this.triggeredBy = 'Store Admin',
-    this.assignedLocation = 'Zone A Warehouse',
-    this.executionStatus = 'Completed',
-    this.relatedItems = '3 SKUs',
-    this.executionTime = '2m 14s',
-    this.created = 'Jan 24, 2027, 10:16 AM',
+    this.fullResponse,
+    this.triggeredBy = 'Unavailable',
+    this.assignedLocation = 'Unavailable',
+    this.executionStatus = 'Unavailable',
+    this.relatedItems = 'Unavailable',
+    this.executionTime = 'Unavailable',
+    this.created = 'Unavailable',
     required this.category, // 'recommendations', 'user_queries', 'reports', 'automations'
   });
 
@@ -43,6 +44,7 @@ class HistoryEventItem {
   final bool isSelected;
   final String? userRequest;
   final String? aiResponseSummary;
+  final String? fullResponse;
   final String triggeredBy;
   final String assignedLocation;
   final String executionStatus;
@@ -58,11 +60,13 @@ class AiHistoryView extends StatefulWidget {
     this.onExportHistory,
     this.onViewRelatedActions,
     this.onReRunDiagnostic,
+    this.initialEvents,
   });
 
   final VoidCallback? onExportHistory;
   final VoidCallback? onViewRelatedActions;
   final VoidCallback? onReRunDiagnostic;
+  final List<HistoryEventItem>? initialEvents;
 
   @override
   State<AiHistoryView> createState() => _AiHistoryViewState();
@@ -77,14 +81,17 @@ class _AiHistoryViewState extends State<AiHistoryView> {
 
   late String _selectedItemId;
 
-  final List<HistoryEventItem> _todayEvents = const [];
+  late final List<HistoryEventItem> _todayEvents;
 
   final List<HistoryEventItem> _yesterdayEvents = const [];
 
   @override
   void initState() {
     super.initState();
-    _selectedItemId = '';
+    _todayEvents = widget.initialEvents != null
+        ? widget.initialEvents!
+        : const [];
+    _selectedItemId = _todayEvents.isNotEmpty ? _todayEvents.first.id : '';
   }
 
   HistoryEventItem? get _selectedItem {
@@ -743,8 +750,7 @@ class _AiHistoryViewState extends State<AiHistoryView> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  item.userRequest ??
-                      '“Which stores are currently at the highest stockout risk prior to the holiday weekend?”',
+                  item.userRequest ?? 'Unavailable',
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -759,7 +765,15 @@ class _AiHistoryViewState extends State<AiHistoryView> {
                       radius: 14,
                       backgroundColor: const Color(0xFFB37B42),
                       child: Text(
-                        'AM',
+                        item.triggeredBy != 'Unavailable' &&
+                                item.triggeredBy.trim().isNotEmpty
+                            ? (item.triggeredBy.trim().length >= 2
+                                ? item.triggeredBy
+                                    .trim()
+                                    .substring(0, 2)
+                                    .toUpperCase()
+                                : item.triggeredBy.trim().toUpperCase())
+                            : '?',
                         style: GoogleFonts.inter(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
@@ -828,8 +842,7 @@ class _AiHistoryViewState extends State<AiHistoryView> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  item.aiResponseSummary ??
-                      'Lucknow Regent reported 3 core style sell-outs. Intercepted with 42 transfer recommendation. Safety coverage threshold secured.',
+                  item.aiResponseSummary ?? 'Unavailable',
                   style: GoogleFonts.inter(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w400,
@@ -840,16 +853,70 @@ class _AiHistoryViewState extends State<AiHistoryView> {
                 const SizedBox(height: 12),
                 InkWell(
                   onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Full response audit trail loaded for ${item.id}.',
-                          style: GoogleFonts.inter(fontSize: 13),
+                    if (item.fullResponse != null &&
+                        item.fullResponse!.trim().isNotEmpty) {
+                      showDialog<void>(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: Text(
+                            'Full Response Audit Trail',
+                            style: GoogleFonts.inter(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          content: SingleChildScrollView(
+                            child: Text(
+                              item.fullResponse!,
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                color: const Color(0xFF181513),
+                              ),
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(dialogContext).pop(),
+                              child: Text(
+                                'Close',
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        backgroundColor: const Color(0xFF1E1C1A),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Row(
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: Color(0xFFDC2626),
+                                size: 18,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Full response audit trail is unavailable: Detailed response payload is not configured.',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          backgroundColor: const Color(0xFF1E1C1A),
+                          behavior: SnackBarBehavior.floating,
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    }
                   },
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
@@ -906,7 +973,9 @@ class _AiHistoryViewState extends State<AiHistoryView> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
+                  color: item.executionStatus == 'Completed'
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -914,7 +983,9 @@ class _AiHistoryViewState extends State<AiHistoryView> {
                   style: GoogleFonts.inter(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFF059669),
+                    color: item.executionStatus == 'Completed'
+                        ? const Color(0xFF059669)
+                        : const Color(0xFF64748B),
                   ),
                 ),
               ),

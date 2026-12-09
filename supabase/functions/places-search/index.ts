@@ -1,9 +1,14 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.8';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+// Overall request deadline strictly inside Flutter GooglePlacesService's 8_000 ms
+// client timeout (1_500 ms headroom for RTT, auth check, and JSON serialization)
+// and shared across Places API (New) + Legacy fallback combined (AC7).
+export const DEFAULT_REQUEST_DEADLINE_MS = 6_500;
+const BASE_CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  Vary: 'Origin',
 };
 
 // In-memory rate limiting per user (max 60 requests per minute)
@@ -14,17 +19,123 @@ interface RateLimitEntry {
 const rateLimits = new Map<string, RateLimitEntry>();
 const MAX_REQUESTS_PER_MINUTE = 60;
 
-// Periodic cleanup of expired rate limit entries
-setInterval(() => {
-  const now = Date.now();
-  for (const [userId, entry] of rateLimits.entries()) {
-    if (now > entry.resetAt) {
-      rateLimits.delete(userId);
-    }
-  }
-}, 60_000);
+export function resetRateLimitsForTesting(): void {
+  rateLimits.clear();
+}
 
-serve(async (req) => {
+export interface PlacesSearchDeps {
+  getEnv?: (key: string) => string | undefined;
+  fetchImpl?: typeof fetch;
+  createSupabaseClient?: typeof createClient;
+  timeoutMs?: number;
+  now?: () => number;
+}
+
+function buildCorsResult(
+  req: Request,
+  getEnv: (k: string) => string | undefined,
+): { allowed: boolean; headers: Record<string, string> } {
+  const origin = req.headers.get('origin')?.trim();
+  const configured = (getEnv('PLACES_ALLOWED_ORIGINS') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
+  // Desktop native clients do not send an Origin header
+  if (!origin) {
+    return { allowed: true, headers: { ...BASE_CORS_HEADERS } };
+  }
+
+  // Browser origins require explicit allowlisting (no unconditional wildcard '*')
+  if (configured.includes(origin)) {
+    return {
+      allowed: true,
+      headers: { ...BASE_CORS_HEADERS, 'Access-Control-Allow-Origin': origin },
+    };
+  }
+
+  return { allowed: false, headers: { ...BASE_CORS_HEADERS } };
+}
+
+function getRemainingDeadlineMs(deadlineAt: number, nowFn: () => number): number {
+  return Math.max(0, deadlineAt - nowFn());
+}
+
+/**
+ * Keeps the AbortController timeout active across BOTH the initial HTTP fetch
+ * AND full response-body JSON consumption so a stalled response body cannot
+ * hang the isolate after headers arrive promptly. If the shared overall request
+ * deadline has already expired (timeoutMs <= 0), aborts immediately without
+ * starting another upstream call.
+ */
+async function fetchJsonWithTimeout<T = any>(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number,
+): Promise<{ res: Response; data: T }> {
+  if (timeoutMs <= 0) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  let onAbortReject: (() => void) | null = null;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    onAbortReject = () =>
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+  });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+    onAbortReject?.();
+  }, timeoutMs);
+
+  let res: Response | undefined;
+  try {
+    res = await Promise.race([
+      fetchImpl(url, { ...(init ?? {}), signal: controller.signal }),
+      abortPromise,
+    ]);
+    const data = await Promise.race([res.json() as Promise<T>, abortPromise]);
+    return { res, data };
+  } catch (err) {
+    if (timedOut) {
+      try {
+        await res?.body?.cancel();
+      } catch {
+        // ignore stream cancellation errors during timeout cleanup
+      }
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function handlePlacesSearchRequest(
+  req: Request,
+  deps: PlacesSearchDeps = {},
+): Promise<Response> {
+  const getEnv = deps.getEnv ?? ((k: string) => Deno.env.get(k));
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const createSupabaseClient = deps.createSupabaseClient ?? createClient;
+  const nowFn = deps.now ?? (() => Date.now());
+  const requestDeadlineMs = deps.timeoutMs ?? DEFAULT_REQUEST_DEADLINE_MS;
+  const requestDeadlineAt = nowFn() + requestDeadlineMs;
+
+  const cors = buildCorsResult(req, getEnv);
+  if (!cors.allowed) {
+    return new Response(
+      JSON.stringify({ ok: false, error: 'Origin not allowed.' }),
+      {
+        headers: { ...cors.headers, 'Content-Type': 'application/json' },
+        status: 403,
+      },
+    );
+  }
+  const corsHeaders = cors.headers;
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -42,9 +153,9 @@ serve(async (req) => {
       );
     }
 
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
-    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    const supabaseUrl = getEnv('SUPABASE_URL') || '';
+    const supabaseAnonKey = getEnv('SUPABASE_ANON_KEY') || '';
+    const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } },
     });
 
@@ -86,8 +197,8 @@ serve(async (req) => {
 
     // 3. Verify Server-side Google API Key Secret
     const apiKey =
-      Deno.env.get('GOOGLE_MAPS_API_KEY') ||
-      Deno.env.get('GOOGLE_PLACES_API_KEY');
+      getEnv('GOOGLE_MAPS_API_KEY') ||
+      getEnv('GOOGLE_PLACES_API_KEY');
 
     const googleKeyConfigured = Boolean(apiKey && apiKey.trim().length > 0);
 
@@ -98,7 +209,7 @@ serve(async (req) => {
           ok: false,
           googleKeyConfigured: false,
           status: 'MISSING_SECRET',
-          error: 'GOOGLE_MAPS_API_KEY missing from Supabase Edge Function secrets',
+          error: 'Location search is not configured.',
           predictions: [],
           message: 'Location search is temporarily unavailable. You can enter the address manually.',
         }),
@@ -115,12 +226,11 @@ serve(async (req) => {
 
     if (action === 'autocomplete') {
       const rawInput = body.query || body.input || '';
-      const input = rawInput.trim();
+      const input = String(rawInput).trim();
       const countryCode = body.countryCode;
       const sessionToken = body.sessionToken;
-      const types = body.types; // e.g. 'address'
+      const types = body.types;
 
-      // Minimum 2 characters required
       if (input.length < 2) {
         return new Response(
           JSON.stringify({
@@ -136,7 +246,6 @@ serve(async (req) => {
         );
       }
 
-      // Maximum 100 characters to prevent payload spam
       if (input.length > 100) {
         return new Response(
           JSON.stringify({
@@ -150,32 +259,32 @@ serve(async (req) => {
         );
       }
 
-      // 4A. Preferred: Places API (New) Autocomplete
-      // POST https://places.googleapis.com/v1/places:autocomplete
+      // 4A. Preferred: Places API (New) Autocomplete (timeout covers headers + body)
       try {
-        const newApiBody: Record<string, any> = {
-          input: input,
-        };
-        if (countryCode && countryCode.trim().length > 0) {
-          newApiBody.includedRegionCodes = [countryCode.trim().toLowerCase()];
+        const newApiBody: Record<string, unknown> = { input };
+        if (countryCode && String(countryCode).trim().length > 0) {
+          newApiBody.includedRegionCodes = [String(countryCode).trim().toLowerCase()];
         }
-        if (sessionToken && sessionToken.trim().length > 0) {
-          newApiBody.sessionToken = sessionToken.trim();
+        if (sessionToken && String(sessionToken).trim().length > 0) {
+          newApiBody.sessionToken = String(sessionToken).trim();
         }
         if (types === 'address') {
           newApiBody.includedPrimaryTypes = ['street_address', 'premise', 'route', 'subpremise'];
         }
 
-        const newRes = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': cleanApiKey,
+        const { res: newRes, data: newJson } = await fetchJsonWithTimeout(
+          fetchImpl,
+          'https://places.googleapis.com/v1/places:autocomplete',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': cleanApiKey,
+            },
+            body: JSON.stringify(newApiBody),
           },
-          body: JSON.stringify(newApiBody),
-        });
-
-        const newJson = await newRes.json();
+          getRemainingDeadlineMs(requestDeadlineAt, nowFn),
+        );
 
         if (newRes.ok) {
           const suggestions: any[] = newJson.suggestions || [];
@@ -186,14 +295,14 @@ serve(async (req) => {
             const secondaryText = p.structuredFormat?.secondaryText?.text || '';
             const description = p.text?.text || mainText;
             return {
-              placeId: placeId,
+              placeId,
               place_id: placeId,
               primaryText: mainText,
-              mainText: mainText,
+              mainText,
               main_text: mainText,
-              secondaryText: secondaryText,
+              secondaryText,
               secondary_text: secondaryText,
-              description: description,
+              description,
             };
           });
 
@@ -201,7 +310,7 @@ serve(async (req) => {
             JSON.stringify({
               ok: true,
               status: predictions.length > 0 ? 'OK' : 'ZERO_RESULTS',
-              predictions: predictions,
+              predictions,
               googleKeyConfigured: true,
               apiType: 'places_new',
             }),
@@ -212,28 +321,28 @@ serve(async (req) => {
           );
         }
 
-        // If Places API (New) fails, log diagnostic and attempt Legacy Places API fallback
         const newErrorStatus = newJson.error?.status || `HTTP_${newRes.status}`;
-        const newErrorMessage = newJson.error?.message || 'Places API (New) returned non-200';
-        console.warn(
-          `[PlacesSearch] Places API (New) failed (status=${newErrorStatus}, error=${newErrorMessage}). Attempting Legacy Places fallback...`,
-        );
+        console.warn(`[PlacesSearch] Places API (New) failed (status=${newErrorStatus}). Attempting Legacy fallback.`);
 
         let legacyUrl = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(
           input,
         )}&key=${cleanApiKey}`;
         if (countryCode) {
-          legacyUrl += `&components=country:${encodeURIComponent(countryCode.toLowerCase())}`;
+          legacyUrl += `&components=country:${encodeURIComponent(String(countryCode).toLowerCase())}`;
         }
         if (sessionToken) {
-          legacyUrl += `&sessiontoken=${encodeURIComponent(sessionToken)}`;
+          legacyUrl += `&sessiontoken=${encodeURIComponent(String(sessionToken))}`;
         }
         if (types) {
-          legacyUrl += `&types=${encodeURIComponent(types)}`;
+          legacyUrl += `&types=${encodeURIComponent(String(types))}`;
         }
 
-        const legacyRes = await fetch(legacyUrl);
-        const legacyData = await legacyRes.json();
+        const { data: legacyData } = await fetchJsonWithTimeout(
+          fetchImpl,
+          legacyUrl,
+          undefined,
+          getRemainingDeadlineMs(requestDeadlineAt, nowFn),
+        );
 
         if (legacyData.status === 'OK' || legacyData.status === 'ZERO_RESULTS') {
           const limitedPredictions = (legacyData.predictions || []).slice(0, 5);
@@ -261,18 +370,14 @@ serve(async (req) => {
           );
         }
 
-        // Both New and Legacy failed: Expose exact Google error
         const finalGoogleStatus = legacyData.status || newErrorStatus;
-        const finalGoogleError = legacyData.error_message || newErrorMessage;
-        console.error(
-          `[PlacesSearch] action=autocomplete googleStatus=${finalGoogleStatus} googleError=${finalGoogleError}`,
-        );
+        console.error(`[PlacesSearch] action=autocomplete googleStatus=${finalGoogleStatus}`);
 
         return new Response(
           JSON.stringify({
             ok: false,
             status: finalGoogleStatus,
-            error: finalGoogleError,
+            error: 'Location search provider returned an error.',
             predictions: [],
             googleKeyConfigured: true,
           }),
@@ -281,13 +386,16 @@ serve(async (req) => {
             status: 200,
           },
         );
-      } catch (err: any) {
-        console.error(`[PlacesSearch] action=autocomplete exception: ${err.message}`);
+      } catch (err: unknown) {
+        const isTimeout = err instanceof DOMException && err.name === 'AbortError';
+        console.error(`[PlacesSearch] action=autocomplete ${isTimeout ? 'timeout' : 'exception'}`);
         return new Response(
           JSON.stringify({
             ok: false,
-            status: 'NETWORK_ERROR',
-            error: err.message || 'Error communicating with Google Places API',
+            status: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+            error: isTimeout
+              ? 'Location search request timed out.'
+              : 'Error communicating with Google Places API.',
             predictions: [],
             googleKeyConfigured: true,
           }),
@@ -312,26 +420,26 @@ serve(async (req) => {
         );
       }
 
-      // 4B. Preferred: Places API (New) Place Details
-      // GET https://places.googleapis.com/v1/places/{placeId}
       try {
         let newDetailsUrl = `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`;
         if (sessionToken && String(sessionToken).trim().length > 0) {
           newDetailsUrl += `?sessionToken=${encodeURIComponent(String(sessionToken).trim())}`;
         }
 
-        const newRes = await fetch(newDetailsUrl, {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': cleanApiKey,
-            // Request strictly required fields to avoid expensive SKUs
-            'X-Goog-FieldMask':
-              'id,displayName,formattedAddress,addressComponents,location,utcOffsetMinutes',
+        const { res: newRes, data: newJson } = await fetchJsonWithTimeout(
+          fetchImpl,
+          newDetailsUrl,
+          {
+            method: 'GET',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': cleanApiKey,
+              'X-Goog-FieldMask':
+                'id,displayName,formattedAddress,addressComponents,location,utcOffsetMinutes',
+            },
           },
-        });
-
-        const newJson = await newRes.json();
+          getRemainingDeadlineMs(requestDeadlineAt, nowFn),
+        );
 
         if (newRes.ok && newJson.id) {
           const components: any[] = newJson.addressComponents || [];
@@ -372,19 +480,19 @@ serve(async (req) => {
               name: newJson.displayName?.text || newJson.formattedAddress || '',
               formattedAddress: newJson.formattedAddress || '',
               formatted_address: newJson.formattedAddress || '',
-              streetAddress: streetAddress,
+              streetAddress,
               street_address: streetAddress,
-              city: city,
-              state: state,
-              postalCode: postalCode,
+              city,
+              state,
+              postalCode,
               postal_code: postalCode,
-              countryCode: countryCode,
+              countryCode,
               country_code: countryCode,
-              countryName: countryName,
+              countryName,
               country_name: countryName,
               latitude: lat,
               longitude: lng,
-              timezone: timezone,
+              timezone,
               apiType: 'places_new',
             }),
             {
@@ -394,22 +502,22 @@ serve(async (req) => {
           );
         }
 
-        // Fallback to Legacy Place Details
         const newErrorStatus = newJson.error?.status || `HTTP_${newRes.status}`;
-        const newErrorMessage = newJson.error?.message || 'Places API (New) details non-200';
-        console.warn(
-          `[PlacesSearch] Places API (New) details failed (status=${newErrorStatus}, error=${newErrorMessage}). Attempting Legacy Place Details fallback...`,
-        );
+        console.warn(`[PlacesSearch] Places API (New) details failed (status=${newErrorStatus}). Attempting Legacy fallback.`);
 
         let legacyUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${encodeURIComponent(
           placeId,
         )}&fields=place_id,name,formatted_address,address_components,geometry/location,utc_offset_minutes&key=${cleanApiKey}`;
         if (sessionToken) {
-          legacyUrl += `&sessiontoken=${encodeURIComponent(sessionToken)}`;
+          legacyUrl += `&sessiontoken=${encodeURIComponent(String(sessionToken))}`;
         }
 
-        const legacyRes = await fetch(legacyUrl);
-        const legacyData = await legacyRes.json();
+        const { data: legacyData } = await fetchJsonWithTimeout(
+          fetchImpl,
+          legacyUrl,
+          undefined,
+          getRemainingDeadlineMs(requestDeadlineAt, nowFn),
+        );
 
         if (legacyData.status === 'OK' && legacyData.result) {
           const res = legacyData.result;
@@ -451,19 +559,19 @@ serve(async (req) => {
               name: res.name || '',
               formattedAddress: res.formatted_address || '',
               formatted_address: res.formatted_address || '',
-              streetAddress: streetAddress,
+              streetAddress,
               street_address: streetAddress,
-              city: city,
-              state: state,
-              postalCode: postalCode,
+              city,
+              state,
+              postalCode,
               postal_code: postalCode,
-              countryCode: countryCode,
+              countryCode,
               country_code: countryCode,
-              countryName: countryName,
+              countryName,
               country_name: countryName,
               latitude: lat,
               longitude: lng,
-              timezone: timezone,
+              timezone,
               apiType: 'places_legacy',
             }),
             {
@@ -474,16 +582,13 @@ serve(async (req) => {
         }
 
         const finalStatus = legacyData.status || newErrorStatus;
-        const finalError = legacyData.error_message || newErrorMessage;
-        console.error(
-          `[PlacesSearch] action=details googleStatus=${finalStatus} googleError=${finalError}`,
-        );
+        console.error(`[PlacesSearch] action=details googleStatus=${finalStatus}`);
 
         return new Response(
           JSON.stringify({
             ok: false,
             status: finalStatus,
-            error: finalError,
+            error: 'Location details provider returned an error.',
             googleKeyConfigured: true,
           }),
           {
@@ -491,13 +596,16 @@ serve(async (req) => {
             status: 200,
           },
         );
-      } catch (err: any) {
-        console.error(`[PlacesSearch] action=details exception: ${err.message}`);
+      } catch (err: unknown) {
+        const isTimeout = err instanceof DOMException && err.name === 'AbortError';
+        console.error(`[PlacesSearch] action=details ${isTimeout ? 'timeout' : 'exception'}`);
         return new Response(
           JSON.stringify({
             ok: false,
-            status: 'NETWORK_ERROR',
-            error: err.message || 'Error communicating with Google Place Details API',
+            status: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+            error: isTimeout
+              ? 'Location details request timed out.'
+              : 'Error communicating with Google Place Details API.',
             googleKeyConfigured: true,
           }),
           {
@@ -508,20 +616,33 @@ serve(async (req) => {
       }
     } else {
       return new Response(
-        JSON.stringify({ ok: false, error: `Unsupported action: ${action}` }),
+        JSON.stringify({ ok: false, error: 'Unsupported action.' }),
         {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           status: 400,
         },
       );
     }
-  } catch (err: any) {
+  } catch (_err: unknown) {
+    console.error('[PlacesSearch] Unhandled server error');
     return new Response(
-      JSON.stringify({ ok: false, error: err.message || 'Server error' }),
+      JSON.stringify({ ok: false, error: 'Location search request failed.' }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 500,
       },
     );
   }
-});
+}
+
+if (import.meta.main) {
+  setInterval(() => {
+    const now = Date.now();
+    for (const [userId, entry] of rateLimits.entries()) {
+      if (now > entry.resetAt) {
+        rateLimits.delete(userId);
+      }
+    }
+  }, 60_000);
+  serve((req) => handlePlacesSearchRequest(req));
+}

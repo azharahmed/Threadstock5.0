@@ -28,6 +28,7 @@ class Sale {
   final String? customerName;
   final String? customerPhone;
   final String? locationName;
+  final String? cashierName;
 
   const Sale({
     required this.id,
@@ -56,6 +57,7 @@ class Sale {
     this.customerName,
     this.customerPhone,
     this.locationName,
+    this.cashierName,
   });
 
   double get subtotal => subtotalMinor / 100.0;
@@ -64,7 +66,8 @@ class Sale {
   double get total => totalMinor / 100.0;
 
   factory Sale.fromJson(Map<String, dynamic> json) {
-    final itemsList = (json['sale_items'] as List<dynamic>?)
+    final itemsList =
+        (json['sale_items'] as List<dynamic>?)
             ?.map((e) => SaleItem.fromJson(e as Map<String, dynamic>))
             .toList() ??
         (json['items'] as List<dynamic>?)
@@ -72,7 +75,8 @@ class Sale {
             .toList() ??
         const [];
 
-    final paymentsList = (json['sale_payments'] as List<dynamic>?)
+    final paymentsList =
+        (json['sale_payments'] as List<dynamic>?)
             ?.map((e) => SalePayment.fromJson(e as Map<String, dynamic>))
             .toList() ??
         (json['payments'] as List<dynamic>?)
@@ -82,11 +86,14 @@ class Sale {
 
     final customerEmbed = json['customers'];
     final locationEmbed = json['locations'];
-    final customerName = json['customer_name'] as String? ??
+    final customerName =
+        json['customer_name'] as String? ??
         (customerEmbed is Map ? customerEmbed['name'] as String? : null);
-    final customerPhone = json['customer_phone'] as String? ??
+    final customerPhone =
+        json['customer_phone'] as String? ??
         (customerEmbed is Map ? customerEmbed['phone'] as String? : null);
-    final locationName = json['location_name'] as String? ??
+    final locationName =
+        json['location_name'] as String? ??
         (locationEmbed is Map ? locationEmbed['name'] as String? : null);
 
     return Sale(
@@ -124,6 +131,13 @@ class Sale {
       customerName: customerName,
       customerPhone: customerPhone,
       locationName: locationName,
+      cashierName:
+          json['cashier_name'] as String? ??
+          (json['created_by_profile'] is Map
+              ? ((json['created_by_profile']['full_name'] ??
+                        json['created_by_profile']['email'])
+                    as String?)
+              : null),
     );
   }
 
@@ -155,6 +169,7 @@ class Sale {
       'customer_name': customerName,
       'customer_phone': customerPhone,
       'location_name': locationName,
+      'cashier_name': cashierName,
     };
   }
 }

@@ -60,7 +60,10 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+          _errorMessage = e.toString().replaceFirst(
+            RegExp(r'^Exception:\s*'),
+            '',
+          );
         });
       }
     } finally {
@@ -75,11 +78,19 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final backgroundColor = isDark ? const Color(0xFF141312) : ThreadStockTheme.ivory;
+    final backgroundColor = isDark
+        ? const Color(0xFF141312)
+        : ThreadStockTheme.ivory;
     final cardColor = isDark ? const Color(0xFF1E1C1A) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF332F2A) : const Color(0xFFE7DFC7);
-    final primaryTextColor = isDark ? const Color(0xFFF6F1EA) : ThreadStockTheme.graphite;
-    final secondaryTextColor = isDark ? const Color(0xFFA69F94) : const Color(0xFF6B655B);
+    final borderColor = isDark
+        ? const Color(0xFF332F2A)
+        : const Color(0xFFE7DFC7);
+    final primaryTextColor = isDark
+        ? const Color(0xFFF6F1EA)
+        : ThreadStockTheme.graphite;
+    final secondaryTextColor = isDark
+        ? const Color(0xFFA69F94)
+        : const Color(0xFF6B655B);
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -113,10 +124,14 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         width: 52,
                         height: 52,
                         decoration: BoxDecoration(
-                          color: ThreadStockTheme.champagne.withValues(alpha: 0.15),
+                          color: ThreadStockTheme.champagne.withValues(
+                            alpha: 0.15,
+                          ),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: ThreadStockTheme.champagne.withValues(alpha: 0.4),
+                            color: ThreadStockTheme.champagne.withValues(
+                              alpha: 0.4,
+                            ),
                             width: 1,
                           ),
                         ),
@@ -248,7 +263,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         if (val == null || val.trim().isEmpty) {
                           return 'Enter your email address.';
                         }
-                        if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(val.trim())) {
+                        if (!RegExp(
+                          r'^[^@]+@[^@]+\.[^@]+',
+                        ).hasMatch(val.trim())) {
                           return 'Enter a valid email address.';
                         }
                         return null;
@@ -264,8 +281,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: ThreadStockTheme.champagne,
                           foregroundColor: Colors.white,
-                          disabledBackgroundColor:
-                              ThreadStockTheme.champagne.withValues(alpha: 0.6),
+                          disabledBackgroundColor: ThreadStockTheme.champagne
+                              .withValues(alpha: 0.6),
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
