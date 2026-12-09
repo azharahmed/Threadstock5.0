@@ -103,7 +103,7 @@ void main() {
     multiInstanceTempDir =
         Directory.systemTemp.createTempSync('stage6_sales_multi_instance_safety_');
     multiInstanceStoragePath =
-        '${multiInstanceTempDir.path}\\pending_sale_operations.json';
+        '${multiInstanceTempDir.path}${Platform.pathSeparator}pending_sale_operations.json';
     PendingSaleOperationStore.customStorageFilePathForTesting =
         multiInstanceStoragePath;
   });

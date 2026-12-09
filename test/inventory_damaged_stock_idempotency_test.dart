@@ -60,7 +60,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     tempStorageDir = Directory.systemTemp.createTempSync('threadstock_stage5_test_');
     PendingStockOperationStore.customStorageFilePathForTesting =
-        '${tempStorageDir.path}\\pending_stock_operations.json';
+        '${tempStorageDir.path}${Platform.pathSeparator}pending_stock_operations.json';
 
     await AppEnvironment.initializeSupabase();
 

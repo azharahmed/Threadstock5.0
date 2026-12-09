@@ -184,7 +184,7 @@ void main() {
     runVariantId = existingVariantId;
 
     stage4TempDir = Directory.systemTemp.createTempSync('stage4_real_persistence_');
-    stage4StoragePath = '${stage4TempDir.path}\\pending_po_receipts.json';
+    stage4StoragePath = '${stage4TempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
     PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = stage4StoragePath;
   });
 
@@ -212,7 +212,7 @@ void main() {
 
     setUp(() {
       testTempDir = Directory.systemTemp.createTempSync('po_receipt_store_test_');
-      testStoragePath = '${testTempDir.path}\\pending_po_receipts.json';
+      testStoragePath = '${testTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
       PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting =
           testStoragePath;
       PendingPurchaseOrderReceiptStore.clearForTesting();

@@ -222,7 +222,7 @@ void main() {
     runVariantId = 'dddd9999-eeee-ffff-0000-179198600006';
 
     closeoutTempDir = Directory.systemTemp.createTempSync('safety_closeout_suite_');
-    closeoutStoragePath = '${closeoutTempDir.path}\\pending_po_receipts.json';
+    closeoutStoragePath = '${closeoutTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
     PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = closeoutStoragePath;
   });
 
@@ -253,7 +253,7 @@ void main() {
 
     setUp(() {
       testTempDir = Directory.systemTemp.createTempSync('safety_check1_');
-      testStoragePath = '${testTempDir.path}\\pending_po_receipts.json';
+      testStoragePath = '${testTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
       PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = testStoragePath;
       PendingPurchaseOrderReceiptStore.clearForTesting();
     });
@@ -489,7 +489,7 @@ void main() {
 
     setUp(() {
       testTempDir = Directory.systemTemp.createTempSync('safety_check2_');
-      testStoragePath = '${testTempDir.path}\\pending_po_receipts.json';
+      testStoragePath = '${testTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
       PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = testStoragePath;
       PendingPurchaseOrderReceiptStore.clearForTesting();
     });
@@ -700,7 +700,7 @@ void main() {
 
     setUp(() {
       testTempDir = Directory.systemTemp.createTempSync('safety_check3_');
-      testStoragePath = '${testTempDir.path}\\pending_po_receipts.json';
+      testStoragePath = '${testTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
       PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = testStoragePath;
       PendingPurchaseOrderReceiptStore.clearForTesting();
     });
@@ -800,7 +800,7 @@ void main() {
 
     setUp(() {
       testTempDir = Directory.systemTemp.createTempSync('safety_check4_');
-      testStoragePath = '${testTempDir.path}\\pending_po_receipts.json';
+      testStoragePath = '${testTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
       PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = testStoragePath;
       PendingPurchaseOrderReceiptStore.clearForTesting();
     });
@@ -950,7 +950,7 @@ void main() {
 
     setUp(() {
       testTempDir = Directory.systemTemp.createTempSync('safety_check5_');
-      testStoragePath = '${testTempDir.path}\\pending_po_receipts.json';
+      testStoragePath = '${testTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
       PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = testStoragePath;
       PendingPurchaseOrderReceiptStore.clearForTesting();
     });

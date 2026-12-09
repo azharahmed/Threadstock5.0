@@ -12,7 +12,7 @@ void main() {
 
     setUp(() {
       tempDir = Directory.systemTemp.createTempSync('threadstock_prefs_test_');
-      customPrefsPath = '${tempDir.path}\\user_preferences.json';
+      customPrefsPath = '${tempDir.path}${Platform.pathSeparator}user_preferences.json';
       AppPreferencesService.customPrefsFilePathForTesting = customPrefsPath;
       AppPreferencesService.reloadForTesting();
     });

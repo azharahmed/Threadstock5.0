@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/auth/auth_service.dart';
 import '../domain/models/user_session.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
+import 'package:threadstock/core/logging/rpc_telemetry.dart';
 
 /// Service responsible for querying authenticated active sessions and executing
 /// supported session revocation via Supabase Auth.
@@ -73,7 +74,10 @@ class UserSessionService {
     final sb = _resolvedClient;
     if (sb != null) {
       try {
-        final dynamic result = await sb.rpc('get_user_sessions');
+        final dynamic result = await RpcTelemetry.instance.track(
+          'get_user_sessions',
+          () => sb.rpc('get_user_sessions'),
+        );
         if (result is List && result.isNotEmpty) {
           final sessions = result
               .map((item) => UserSession.fromMap(
@@ -144,7 +148,10 @@ class UserSessionService {
     final sb = _resolvedClient;
     if (sb != null) {
       try {
-        await sb.rpc('revoke_user_session', params: {'session_id': sessionId});
+        await RpcTelemetry.instance.track(
+          'revoke_user_session',
+          () => sb.rpc('revoke_user_session', params: {'session_id': sessionId}),
+        );
         return;
       } on PostgrestException catch (e) {
         if (e.code == 'PGRST202' || e.code == '42883') {

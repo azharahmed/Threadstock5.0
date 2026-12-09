@@ -141,7 +141,7 @@ void main() {
     multiInstanceTempDir =
         Directory.systemTemp.createTempSync('stage6_multi_instance_safety_');
     multiInstanceStoragePath =
-        '${multiInstanceTempDir.path}\\pending_po_receipts.json';
+        '${multiInstanceTempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
     PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting =
         multiInstanceStoragePath;
   });
@@ -168,8 +168,13 @@ void main() {
         () async {
       final store = PendingPurchaseOrderReceiptStore.instance;
 
-      // Set storage to an unwritable directory path to simulate OS lock / permission denial
-      final unwritablePath = 'Z:\\NonExistentDrive\\forbidden_path.json';
+      // Create a regular file and use it as a parent directory path — guaranteed
+      // to throw FileSystemException across Windows, Linux, and macOS.
+      final blocker = File(
+        '${multiInstanceTempDir.path}${Platform.pathSeparator}not_a_dir_blocker',
+      )..writeAsStringSync('blocker');
+      final unwritablePath =
+          '${blocker.path}${Platform.pathSeparator}forbidden_path.json';
       PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = unwritablePath;
       PendingPurchaseOrderReceiptStore.resetInMemoryCacheForTesting();
 

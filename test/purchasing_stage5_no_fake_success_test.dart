@@ -193,7 +193,7 @@ void main() {
     runVariantId = 'dddd9999-eeee-ffff-0000-179198600006';
 
     stage5TempDir = Directory.systemTemp.createTempSync('stage5_suite_');
-    stage5StoragePath = '${stage5TempDir.path}\\pending_po_receipts.json';
+    stage5StoragePath = '${stage5TempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
     PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting = stage5StoragePath;
   });
 

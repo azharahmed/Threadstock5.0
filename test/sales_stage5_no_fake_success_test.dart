@@ -37,7 +37,7 @@ void main() {
   setUpAll(() {
     stage5TempDir = Directory.systemTemp.createTempSync('stage5_sales_ops_');
     PendingSaleOperationStore.customStorageFilePathForTesting =
-        '${stage5TempDir.path}\\pending_sale_operations.json';
+        '${stage5TempDir.path}${Platform.pathSeparator}pending_sale_operations.json';
   });
 
   tearDownAll(() {

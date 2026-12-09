@@ -26,7 +26,7 @@ void main() {
   setUpAll(() {
     stage3TempDir = Directory.systemTemp.createTempSync('stage3_po_receipts_');
     PendingPurchaseOrderReceiptStore.customStorageFilePathForTesting =
-        '${stage3TempDir.path}\\pending_po_receipts.json';
+        '${stage3TempDir.path}${Platform.pathSeparator}pending_po_receipts.json';
   });
 
   tearDownAll(() {

@@ -232,8 +232,13 @@ void main() {
     });
 
     test('Case I: Disk write is denied (Fail-closed pre-dispatch)', () async {
-      // Set unwritable path that fails on Windows
-      const unwritablePath = 'Z:\\threadstock_forbidden_path\\pending.json';
+      // Create a regular file and use it as a parent directory path — guaranteed
+      // to throw FileSystemException across Windows, Linux, and macOS.
+      final blocker = File(
+        '${tempDir.path}${Platform.pathSeparator}not_a_directory_blocker',
+      )..writeAsStringSync('blocker');
+      final unwritablePath =
+          '${blocker.path}${Platform.pathSeparator}pending.json';
       PendingStockOperationStore.customStorageFilePathForTesting = unwritablePath;
       PendingStockOperationStore.instance.simulateProcessRestart();
 
