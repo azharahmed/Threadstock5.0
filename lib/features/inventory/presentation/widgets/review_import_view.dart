@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/business/current_business_service.dart';
 import '../../domain/inventory_change_notifier.dart';
 import '../../domain/models/inventory_import_draft.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Review & Import — Step 4 (final) of the inventory import wizard.
 class ReviewImportView extends StatefulWidget {
@@ -1054,7 +1055,7 @@ class _ReviewImportViewState extends State<ReviewImportView> {
 
       widget.onConfirm?.call();
     } catch (error, stackTrace) {
-      debugPrint('Inventory import job failed: $error\n$stackTrace');
+      AppLogger.warn('ReviewImportView', 'Inventory import job failed: $error\n$stackTrace');
       if (!mounted) {
         return;
       }

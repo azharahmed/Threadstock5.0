@@ -835,10 +835,10 @@ extension _AppShellTopBar on AppShellState {
                         } else if (val == 'shortcuts') {
                           KeyboardShortcutsDialog.show(context);
                         } else if (val == 'sign_out') {
-                          debugPrint('[Logout] tapped');
-                          debugPrint('[Logout] calling Supabase signOut');
+                          AppLogger.debug('Logout', 'tapped');
+                          AppLogger.debug('Logout', 'calling Supabase signOut');
                           await AuthService.instance.signOut();
-                          debugPrint('[Logout] Supabase signOut returned');
+                          AppLogger.debug('Logout', 'Supabase signOut returned');
                         }
                       },
                       itemBuilder: (context) => [

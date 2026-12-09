@@ -47,7 +47,7 @@ extension SalesRepositoryReturns on SalesRepository {
           return Map<String, dynamic>.from(response);
         }
       } catch (e) {
-        debugPrint('[SalesRepository] Remote process_sale_return failed: $e');
+        AppLogger.warn('SalesRepository', 'Remote process_sale_return failed: $e');
         rethrow;
       }
     }
@@ -201,7 +201,7 @@ extension SalesRepositoryReturns on SalesRepository {
           Map<String, dynamic>.from(response as Map),
         );
       } catch (e) {
-        debugPrint('[SalesRepository] Remote quote_sale_return failed: $e');
+        AppLogger.warn('SalesRepository', 'Remote quote_sale_return failed: $e');
         rethrow;
       }
     }
@@ -339,12 +339,10 @@ extension SalesRepositoryReturns on SalesRepository {
         }
       } catch (e) {
         if (SalesRepository._isAuthorizationError(e)) {
-          debugPrint(
-            '[SalesRepository] list_sale_returns authorization rejected: $e',
-          );
+          AppLogger.warn('SalesRepository', 'list_sale_returns authorization rejected: $e');
           rethrow;
         }
-        debugPrint('[SalesRepository] list_sale_returns RPC fallback: $e');
+        AppLogger.warn('SalesRepository', 'list_sale_returns RPC fallback: $e');
       }
 
       // 2. Try authorized canonical reporting RPC get_sales_transactions (transaction_type='return')
@@ -389,14 +387,10 @@ extension SalesRepositoryReturns on SalesRepository {
         return list;
       } catch (e) {
         if (SalesRepository._isAuthorizationError(e)) {
-          debugPrint(
-            '[SalesRepository] get_sales_transactions return authorization rejected: $e',
-          );
+          AppLogger.warn('SalesRepository', 'get_sales_transactions return authorization rejected: $e');
           rethrow;
         }
-        debugPrint(
-          '[SalesRepository] get_sales_transactions return fallback: $e',
-        );
+        AppLogger.warn('SalesRepository', 'get_sales_transactions return fallback: $e');
       }
 
       // 3. Direct table query fallback for sale_returns (when RPCs have schema drift / missing columns)
@@ -456,9 +450,7 @@ extension SalesRepositoryReturns on SalesRepository {
         if (SalesRepository._isAuthorizationError(e)) {
           rethrow;
         }
-        debugPrint(
-          '[SalesRepository] direct sale_returns table fallback error: $e',
-        );
+        AppLogger.warn('SalesRepository', 'direct sale_returns table fallback error: $e');
         if (SalesRepository._localSaleReturns.isEmpty) rethrow;
       }
     }

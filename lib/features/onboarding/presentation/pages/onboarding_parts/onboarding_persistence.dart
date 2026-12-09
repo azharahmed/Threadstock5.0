@@ -120,9 +120,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
         }
       }
     } catch (e) {
-      debugPrint(
-        '[OnboardingPage] Error checking server onboarding status: $e',
-      );
+      AppLogger.warn('OnboardingPage', 'Error checking server onboarding status: $e');
     }
 
     if (mounted) {
@@ -520,7 +518,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
         });
       }
     } catch (e) {
-      debugPrint('[OnboardingPage] Error saving location: $e');
+      AppLogger.warn('OnboardingPage', 'Error saving location: $e');
       if (mounted) {
         _updateState(() {
           _isSavingLocationStep = false;
@@ -569,7 +567,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
         });
       }
     } catch (e) {
-      debugPrint('[OnboardingPage] Error saving commerce profile: $e');
+      AppLogger.warn('OnboardingPage', 'Error saving commerce profile: $e');
       if (mounted) {
         _updateState(() {
           _isSavingCommerce = false;
@@ -661,7 +659,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
         }
       }
     } catch (error, stackTrace) {
-      debugPrint('Initialize Catalog Setup failed: $error\n$stackTrace');
+      AppLogger.warn('OnboardingPersistence', 'Initialize Catalog Setup failed: $error\n$stackTrace');
       if (!mounted) {
         return;
       }
@@ -735,7 +733,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
             businessId: bizId,
           );
         } catch (e) {
-          debugPrint('[OnboardingPage] Notice refreshing authorization: $e');
+          AppLogger.warn('OnboardingPage', 'Notice refreshing authorization: $e');
         }
       }
 
@@ -752,7 +750,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
         source: 'OnboardingPage._skipAndGoToDashboard',
       );
     } catch (e, st) {
-      debugPrint('[OnboardingPage] Skip & Go to Dashboard failed: $e\n$st');
+      AppLogger.warn('OnboardingPage', 'Skip & Go to Dashboard failed: $e\n$st');
       if (mounted) {
         final isLocationMissing =
             e is StateError && e.message.contains('location');
@@ -860,8 +858,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
         errorMsg = e.message;
       }
 
-      debugPrint(
-        '==========================================================\n'
+      AppLogger.warn('OnboardingPersistence', '==========================================================\n'
         'Business update failed\n'
         'operation: update_business\n'
         'business_id: ${targetBizId ?? "unknown"}\n'
@@ -869,8 +866,7 @@ extension _OnboardingPersistence on _OnboardingPageState {
         'message: $errorMsg\n'
         'details: ${errorDetails ?? "none"}\n'
         'hint: ${errorHint ?? "none"}\n'
-        '==========================================================',
-      );
+        '==========================================================');
 
       String userFacingError =
           "We couldn't save your business setup.\nPlease try again.";

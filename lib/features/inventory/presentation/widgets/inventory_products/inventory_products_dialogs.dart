@@ -554,7 +554,7 @@ extension _InventoryProductsDialogs on _InventoryProductsViewState {
         subject: 'ThreadStock Inventory Report',
       );
     } catch (e) {
-      debugPrint('Share CSV failed: $e');
+      AppLogger.warn('InventoryProductsDialogs', 'Share CSV failed: $e');
     }
 
     if (mounted) {
@@ -858,9 +858,7 @@ extension _InventoryProductsDialogs on _InventoryProductsViewState {
                                         }
                                       } catch (e) {
                                         failedCount++;
-                                        debugPrint(
-                                          'Failed to bulk update product ${prodRow.id}: $e',
-                                        );
+                                        AppLogger.warn('InventoryProductsDialogs', 'Failed to bulk update product ${prodRow.id}: $e');
                                       }
                                     }
 

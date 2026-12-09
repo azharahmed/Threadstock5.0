@@ -160,7 +160,7 @@ extension _NewTransferPersistenceAndBanner on NewStockTransferViewState {
         );
       }
     } catch (e) {
-      debugPrint('[NewStockTransferView] revalidation error: $e');
+      AppLogger.warn('NewStockTransferView', 'revalidation error: $e');
     }
   }
 

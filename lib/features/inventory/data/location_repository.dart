@@ -134,7 +134,7 @@ class LocationRepository {
       file.writeAsStringSync(jsonEncode(data), flush: true);
       _lastSavedPayloadByBusiness[businessId] = serializedLocations;
     } catch (e) {
-      debugPrint('Error saving locations cache: $e');
+      AppLogger.warn('LocationRepository', 'Error saving locations cache: $e');
     }
   }
 
@@ -161,7 +161,7 @@ class LocationRepository {
           )
           .toList();
     } catch (e) {
-      debugPrint('Error loading locations cache: $e');
+      AppLogger.warn('LocationRepository', 'Error loading locations cache: $e');
       return null;
     }
   }
@@ -216,7 +216,7 @@ class LocationRepository {
 
       return business?['id'] as String? ?? 'default_business';
     } catch (e) {
-      debugPrint('Error resolving business_id: $e');
+      AppLogger.warn('LocationRepository', 'Error resolving business_id: $e');
       return 'default_business';
     }
   }
@@ -266,7 +266,7 @@ class LocationRepository {
       _saveToDiskCache(resolvedBusinessId, remoteList);
       return remoteList;
     } catch (e) {
-      debugPrint('Error fetching locations from Supabase: $e');
+      AppLogger.warn('LocationRepository', 'Error fetching locations from Supabase: $e');
       if (requireFresh) rethrow;
       final all =
           _localFallbackLocationsByBusiness[resolvedBusinessId] ?? const [];
@@ -598,9 +598,7 @@ class LocationRepository {
         InventoryChangeNotifier.instance.notifyInventoryChanged();
         return location;
       } on PostgrestException catch (pe) {
-        debugPrint(
-          'PostgrestException insert location: ${pe.code} - ${pe.message}',
-        );
+        AppLogger.debug('LocationRepository', 'PostgrestException insert location: ${pe.code} - ${pe.message}');
         if (pe.code == '23505' ||
             pe.message.toLowerCase().contains('unique') ||
             pe.message.toLowerCase().contains('duplicate')) {
@@ -608,7 +606,7 @@ class LocationRepository {
         }
         throw Exception("We couldn't save this location. Please try again.");
       } catch (e) {
-        debugPrint('Supabase insert location error: $e');
+        AppLogger.warn('LocationRepository', 'Supabase insert location error: $e');
         if (e is StateError || e is ArgumentError) rethrow;
         throw Exception("We couldn't save this location. Please try again.");
       }
@@ -664,7 +662,7 @@ class LocationRepository {
             .eq('id', locationId)
             .eq('business_id', resolvedBusinessId);
       } catch (e) {
-        debugPrint('Supabase update location error: $e');
+        AppLogger.warn('LocationRepository', 'Supabase update location error: $e');
         rethrow;
       }
     }

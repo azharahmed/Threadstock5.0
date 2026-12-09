@@ -4,6 +4,8 @@ import 'package:threadstock/core/money/money_minor.dart';
 import 'package:threadstock/features/insights/domain/models/insights_models.dart';
 import 'package:threadstock/features/inventory/data/stock_ageing_repository.dart';
 import 'package:threadstock/features/inventory/presentation/widgets/damaged_stock_view.dart';
+import 'package:threadstock/features/sales/presentation/active_sale_session.dart';
+import 'package:threadstock/features/sales/presentation/widgets/new_sale_view.dart';
 
 void main() {
   group('MoneyMinor exact integer arithmetic', () {
@@ -167,6 +169,74 @@ void main() {
 
       expect(damaged.effectiveUnitCostMinor, equals(149999));
       expect(damaged.effectiveLossValueMinor, equals(449997));
+    });
+
+    test('ActiveSaleSession and SalesDiscountCalculator use exact minor-unit sums', () {
+      final session = ActiveSaleSession.instance;
+      addTearDown(session.clear);
+
+      session.clear();
+      session.lines = const [
+        ActiveCartLine(
+          productId: 'p1',
+          title: 'Silk Ribbon',
+          sku: 'SR-1',
+          variantSubtitle: 'One Size',
+          unitPriceMinor: 33, // ₹0.33
+          quantity: 3,
+          stockCount: 50,
+        ),
+        ActiveCartLine(
+          productId: 'p2',
+          title: 'Linen Scarf',
+          sku: 'LS-1',
+          variantSubtitle: 'One Size',
+          unitPriceMinor: 1999, // ₹19.99
+          quantity: 7,
+          stockCount: 50,
+        ),
+      ];
+      session.discountType = 'percentage';
+      session.discountInput = 10;
+
+      // Exact: 99 + 13993 = 14092 paise (₹140.92); 10% = 1409 paise; total = 12683 paise
+      expect(session.subtotalMinor, equals(14092));
+      expect(session.discountAmountMinor, equals(1409));
+      expect(session.totalMinor, equals(12683));
+      expect(session.subtotal, equals(140.92));
+      expect(session.discountAmount, equals(14.09));
+      expect(session.total, equals(126.83));
+
+      final payload = session.itemPayload();
+      expect(payload[0]['unit_price_minor'], equals(33));
+      expect(
+        (payload[0]['taxable_amount_minor'] as int) +
+            (payload[0]['discount_minor'] as int),
+        equals(99),
+      );
+      expect(payload[1]['unit_price_minor'], equals(1999));
+      expect(
+        (payload[1]['taxable_amount_minor'] as int) +
+            (payload[1]['discount_minor'] as int),
+        equals(13993),
+      );
+
+      expect(
+        SalesDiscountCalculator.calculateDiscountMinor(
+          subtotalMinor: 14092,
+          type: SalesDiscountType.percentage,
+          inputValue: 10,
+        ),
+        equals(1409),
+      );
+      expect(
+        SalesDiscountCalculator.calculateDiscountMinor(
+          subtotalMinor: 14092,
+          type: SalesDiscountType.flat,
+          inputValue: 200.0,
+        ),
+        equals(14092),
+      );
     });
   });
 }

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../domain/models/invoice_data.dart';
 import '../../domain/services/invoice_pdf_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class SaleCompleteModal extends StatefulWidget {
   const SaleCompleteModal({
@@ -83,7 +84,7 @@ class _SaleCompleteModalState extends State<SaleCompleteModal> {
       );
       if (!success) {
         // Platform print canceled or failed
-        debugPrint('[SaleCompleteModal] Print dialog closed or returned false');
+        AppLogger.debug('SaleCompleteModal', 'Print dialog closed or returned false');
       }
     } catch (e) {
       setState(() {

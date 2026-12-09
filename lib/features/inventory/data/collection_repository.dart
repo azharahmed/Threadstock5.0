@@ -67,7 +67,7 @@ class CollectionRepository {
       data[businessId] = collections.map((c) => c.toJson()).toList();
       file.writeAsStringSync(jsonEncode(data), flush: true);
     } catch (e) {
-      debugPrint('Error saving collections cache: $e');
+      AppLogger.warn('CollectionRepository', 'Error saving collections cache: $e');
     }
   }
 
@@ -95,7 +95,7 @@ class CollectionRepository {
           )
           .toList();
     } catch (e) {
-      debugPrint('Error loading collections cache: $e');
+      AppLogger.warn('CollectionRepository', 'Error loading collections cache: $e');
       return null;
     }
   }
@@ -167,7 +167,7 @@ class CollectionRepository {
       _saveToDiskCache(resolvedBusinessId, remoteList);
       return remoteList;
     } catch (e) {
-      debugPrint('[CollectionRepository.getCollections] Error: $e');
+      AppLogger.warn('CollectionRepository.getCollections', 'Error: $e');
       return List<ProductCollection>.from(
         _localFallbackCollectionsByBusiness[resolvedBusinessId] ?? const [],
       );
@@ -377,7 +377,7 @@ class CollectionRepository {
             .eq('id', id)
             .eq('business_id', resolvedBusinessId);
       } catch (e) {
-        debugPrint('[CollectionRepository.deleteCollection] Error: $e');
+        AppLogger.warn('CollectionRepository.deleteCollection', 'Error: $e');
         rethrow;
       }
     }

@@ -64,9 +64,7 @@ class InvoicePdfService {
       _cachedRegularFont = await PdfGoogleFonts.notoSansRegular();
       _cachedBoldFont = await PdfGoogleFonts.notoSansBold();
     } catch (e) {
-      debugPrint(
-        '[InvoicePdfService] Warning: Could not load Unicode fonts: $e',
-      );
+      AppLogger.warn('InvoicePdfService', 'Warning: Could not load Unicode fonts: $e');
     }
   }
 
@@ -769,7 +767,7 @@ class InvoicePdfService {
         name: invoice.suggestedPdfFileName,
       );
     } catch (e) {
-      debugPrint('[InvoicePdfService] Print error: $e');
+      AppLogger.warn('InvoicePdfService', 'Print error: $e');
       return false;
     }
   }
@@ -803,7 +801,7 @@ class InvoicePdfService {
       await Printing.sharePdf(bytes: pdfBytes, filename: filename);
       return filename;
     } catch (e) {
-      debugPrint('[InvoicePdfService] Download PDF error: $e');
+      AppLogger.warn('InvoicePdfService', 'Download PDF error: $e');
       return null;
     }
   }
@@ -830,7 +828,7 @@ class InvoicePdfService {
       );
       return result.status == ShareResultStatus.success;
     } catch (e) {
-      debugPrint('[InvoicePdfService] Share error: $e');
+      AppLogger.warn('InvoicePdfService', 'Share error: $e');
       // Fallback to Printing.sharePdf
       try {
         final pdfBytes = await generateInvoicePdf(invoice, format: format);
@@ -857,7 +855,7 @@ class InvoicePdfService {
       );
       return await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e) {
-      debugPrint('[InvoicePdfService] WhatsApp error: $e');
+      AppLogger.warn('InvoicePdfService', 'WhatsApp error: $e');
       return false;
     }
   }

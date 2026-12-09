@@ -62,7 +62,7 @@ class BrandRepository {
       data[businessId] = brands.map((b) => b.toJson()).toList();
       file.writeAsStringSync(jsonEncode(data), flush: true);
     } catch (e) {
-      debugPrint('Error saving brands cache: $e');
+      AppLogger.warn('BrandRepository', 'Error saving brands cache: $e');
     }
   }
 
@@ -86,7 +86,7 @@ class BrandRepository {
           .map((row) => Brand.fromJson(Map<String, dynamic>.from(row as Map)))
           .toList();
     } catch (e) {
-      debugPrint('Error loading brands cache: $e');
+      AppLogger.warn('BrandRepository', 'Error loading brands cache: $e');
       return null;
     }
   }
@@ -163,9 +163,7 @@ class BrandRepository {
       _saveToDiskCache(resolvedBusinessId, remoteList);
       return remoteList;
     } catch (e) {
-      debugPrint(
-        '[BrandRepository.getBrands] Error fetching brands from Supabase: $e',
-      );
+      AppLogger.warn('BrandRepository.getBrands', 'Error fetching brands from Supabase: $e');
       return List<Brand>.from(
         _localFallbackBrandsByBusiness[resolvedBusinessId] ?? const [],
       );
@@ -181,9 +179,7 @@ class BrandRepository {
 
     final resolvedBusinessId = businessId ?? await resolveCurrentBusinessId();
     if (resolvedBusinessId == null || resolvedBusinessId.isEmpty) {
-      debugPrint(
-        '[BrandRepository.createBrand] Cannot save brand: No active business context found for current user.',
-      );
+      AppLogger.warn('BrandRepository.createBrand', 'Cannot save brand: No active business context found for current user.');
       throw StateError(
         'No active business found. Please complete business setup first.',
       );
@@ -222,10 +218,8 @@ class BrandRepository {
         final code = pe.code;
         final message = pe.message;
         final details = pe.details?.toString() ?? '';
-        debugPrint(
-          '[BrandRepository.createBrand] PostgrestException [table: brands, op: insert]: '
-          'code=$code, message=$message, details=$details, hint=${pe.hint}',
-        );
+        AppLogger.debug('BrandRepository.createBrand', 'PostgrestException [table: brands, op: insert]: '
+          'code=$code, message=$message, details=$details, hint=${pe.hint}');
 
         if (code == '23505' ||
             message.toLowerCase().contains('unique') ||
@@ -237,18 +231,14 @@ class BrandRepository {
         if (code == '42501' ||
             message.toLowerCase().contains('row-level security') ||
             message.toLowerCase().contains('policy')) {
-          debugPrint(
-            '[BrandRepository.createBrand] RLS policy violation: User ${sb.auth.currentUser?.id} '
-            'is not an owner or active member of business $resolvedBusinessId.',
-          );
+          AppLogger.debug('BrandRepository.createBrand', 'RLS policy violation: User ${sb.auth.currentUser?.id} '
+            'is not an owner or active member of business $resolvedBusinessId.');
         }
 
         // Return concise user-facing error while maintaining sanitized logs
         throw Exception("We couldn't save this brand. Please try again.");
       } catch (e, st) {
-        debugPrint(
-          '[BrandRepository.createBrand] Unexpected error inserting brand: $e\n$st',
-        );
+        AppLogger.warn('BrandRepository.createBrand', 'Unexpected error inserting brand: $e\n$st');
         if (e is StateError || e is ArgumentError) rethrow;
         throw Exception("We couldn't save this brand. Please try again.");
       }

@@ -86,7 +86,7 @@ extension _CreatePoDialogsAndSubmit on _CreatePurchaseOrderViewState {
 
       await _loadCatalogVariants();
     } catch (e) {
-      debugPrint('[CreatePurchaseOrderView] _loadDropdownData error: $e');
+      AppLogger.warn('CreatePurchaseOrderView', '_loadDropdownData error: $e');
       if (mounted) {
         _updateState(() {
           _isLoadingDropdowns = false;
@@ -143,7 +143,7 @@ extension _CreatePoDialogsAndSubmit on _CreatePurchaseOrderViewState {
         });
       }
     } catch (e) {
-      debugPrint('[CreatePurchaseOrderView] load catalog variants error: $e');
+      AppLogger.warn('CreatePurchaseOrderView', 'load catalog variants error: $e');
       if (mounted) {
         _updateState(() {
           _catalogError = e.toString();

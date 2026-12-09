@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'json_response_helper.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class PlacePrediction {
   final String placeId;
@@ -218,7 +219,7 @@ class GooglePlacesService {
 
   void _logUsage() {
     if (kDebugMode) {
-      debugPrint(usageCounters.toString());
+      AppLogger.debug('GooglePlacesService', usageCounters.toString());
     }
   }
 
@@ -359,9 +360,7 @@ class GooglePlacesService {
         if (!isConfigured) {
           _failuresCount++;
           _logUsage();
-          debugPrint(
-            '[GooglePlacesService] Google Places failed: GOOGLE_MAPS_API_KEY missing from Supabase Edge Function secrets',
-          );
+          AppLogger.warn('GooglePlacesService', 'Google Places failed: GOOGLE_MAPS_API_KEY missing from Supabase Edge Function secrets');
           return const PlacesSearchResult(
             status: PlacesSearchStatus.unavailable,
             errorMessage:
@@ -397,7 +396,7 @@ class GooglePlacesService {
                     ? '$statusStr: $errorStr'
                     : statusStr)
               : (errorStr ?? 'API Failure');
-          debugPrint('[GooglePlacesService] Google Places failed: $failureLog');
+          AppLogger.warn('GooglePlacesService', 'Google Places failed: $failureLog');
           return const PlacesSearchResult(
             status: PlacesSearchStatus.unavailable,
             errorMessage:
@@ -449,7 +448,7 @@ class GooglePlacesService {
           predictions: [],
         );
       }
-      debugPrint('[GooglePlacesService] searchPlaces error: $e');
+      AppLogger.warn('GooglePlacesService', 'searchPlaces error: $e');
       _failuresCount++;
       _logUsage();
       return const PlacesSearchResult(
@@ -526,14 +525,12 @@ class GooglePlacesService {
       final detailError =
           (data is Map ? (data['error'] ?? data['status']) : null) ??
           'Unknown error';
-      debugPrint(
-        '[GooglePlacesService] Google Place Details failed: $detailError',
-      );
+      AppLogger.warn('GooglePlacesService', 'Google Place Details failed: $detailError');
       _failuresCount++;
       _logUsage();
       return null;
     } catch (e) {
-      debugPrint('[GooglePlacesService] getPlaceDetails error: $e');
+      AppLogger.warn('GooglePlacesService', 'getPlaceDetails error: $e');
       _failuresCount++;
       _logUsage();
       return null;

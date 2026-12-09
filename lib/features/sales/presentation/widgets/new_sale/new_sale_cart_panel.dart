@@ -180,7 +180,7 @@ extension _NewSaleCartPanel on _NewSaleViewState {
           });
         }
       } catch (e) {
-        debugPrint('[NewSaleView] Error reloading summaries for location: $e');
+        AppLogger.warn('NewSaleView', 'Error reloading summaries for location: $e');
       }
     }
   }
@@ -374,25 +374,24 @@ extension _NewSaleCartPanel on _NewSaleViewState {
     });
   }
 
-  double get _subtotal {
-    double sum = 0.0;
-    for (final item in _cartItems) {
-      sum += item.totalItemPrice;
-    }
-    return sum;
-  }
+  int get _subtotalMinor =>
+      MoneyMinor.sum(_cartItems.map((item) => item.totalItemPriceMinor));
+
+  double get _subtotal => MoneyMinor.toMajorDouble(_subtotalMinor);
 
   bool get _cartHasDecimals {
-    return (_quotedDiscount % 1 != 0) ||
-        (_quotedSubtotal % 1 != 0) ||
-        (_taxAmount % 1 != 0) ||
-        (_totalAmount % 1 != 0);
+    return (_quotedDiscountMinor % MoneyMinor.scale != 0) ||
+        (_quotedSubtotalMinor % MoneyMinor.scale != 0) ||
+        (_taxAmountMinor % MoneyMinor.scale != 0) ||
+        (_totalAmountMinor % MoneyMinor.scale != 0);
   }
 
-  double get _taxableSubtotal {
-    final taxable = _subtotal - _calculatedDiscountAmount;
-    return taxable > 0 ? taxable : 0.0;
+  int get _taxableSubtotalMinor {
+    final taxable = _subtotalMinor - _calculatedDiscountMinor;
+    return taxable > 0 ? taxable : 0;
   }
+
+  double get _taxableSubtotal => MoneyMinor.toMajorDouble(_taxableSubtotalMinor);
 
   bool get _isUnregisteredGst {
     final country =
@@ -440,23 +439,24 @@ extension _NewSaleCartPanel on _NewSaleViewState {
     }
   }
 
+  /// Authoritative server-quoted tax amount in integer minor units.
+  int get _taxAmountMinor => _currentQuote?.taxMinor ?? 0;
+
   /// Authoritative server-quoted tax amount.
-  double get _taxAmount {
-    if (_currentQuote != null) {
-      return _currentQuote!.tax;
+  double get _taxAmount => MoneyMinor.toMajorDouble(_taxAmountMinor);
+
+  /// Authoritative total amount in integer minor units.
+  int get _totalAmountMinor {
+    if (_currentQuote != null &&
+        (_currentQuote!.totalMinor > 0 || _taxableSubtotalMinor == 0)) {
+      return _currentQuote!.totalMinor;
     }
-    return 0.0;
+    final raw = _taxableSubtotalMinor + _taxAmountMinor;
+    return raw > 0 ? raw : 0;
   }
 
   /// Authoritative total amount from server quote if valid, or fallback to taxable subtotal.
-  double get _totalAmount {
-    if (_currentQuote != null &&
-        (_currentQuote!.totalMinor > 0 || _taxableSubtotal == 0)) {
-      return _currentQuote!.total;
-    }
-    final raw = _taxableSubtotal + _taxAmount;
-    return raw > 0 ? raw : 0.0;
-  }
+  double get _totalAmount => MoneyMinor.toMajorDouble(_totalAmountMinor);
 
   void _mutateCart(VoidCallback mutation) {
     if (!mounted) return;

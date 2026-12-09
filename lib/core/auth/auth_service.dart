@@ -11,6 +11,7 @@ import '../../features/profile/data/user_profile_service.dart';
 import '../../features/sales/presentation/active_sale_session.dart';
 import 'auth_network_utils.dart';
 import 'authorization_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum AuthStatus {
   initializing,
@@ -164,7 +165,7 @@ class AuthService extends ChangeNotifier {
           _handleAuthStateChange(data.event, data.session);
         },
         onError: (error, stackTrace) {
-          debugPrint('[AuthService] onAuthStateChange stream error: $error');
+          AppLogger.warn('AuthService', 'onAuthStateChange stream error: $error');
           _handleAuthStreamError(error);
         },
       );
@@ -172,7 +173,7 @@ class AuthService extends ChangeNotifier {
       _initialized = true;
       _lastAuthError = null;
     } catch (e) {
-      debugPrint('[AuthService] Error during auth initialization: $e');
+      AppLogger.warn('AuthService', 'Error during auth initialization: $e');
       if (AuthNetworkUtils.isNetworkError(e)) {
         _status = AuthStatus.networkUnavailable;
       } else {
@@ -187,9 +188,7 @@ class AuthService extends ChangeNotifier {
 
   void _handleAuthStreamError(dynamic error) {
     if (AuthNetworkUtils.isNetworkError(error)) {
-      debugPrint(
-        '[AuthService] Transient network error on auth stream: $error',
-      );
+      AppLogger.warn('AuthService', 'Transient network error on auth stream: $error');
       // Explicitly require a non-null, unexpired session matching the authenticated user
       // before preserving authenticated status.
       // If session is null, expired, missing, or mismatched, authenticated status must NOT be preserved.
@@ -207,12 +206,10 @@ class AuthService extends ChangeNotifier {
       _lastAuthError = error.toString();
       notifyListeners();
     } else if (AuthNetworkUtils.isDefinitiveInvalidSession(error)) {
-      debugPrint(
-        '[AuthService] Definitive invalid session on auth stream: $error',
-      );
+      AppLogger.warn('AuthService', 'Definitive invalid session on auth stream: $error');
       setSessionInvalid(error: error.toString());
     } else {
-      debugPrint('[AuthService] Auth stream error: $error');
+      AppLogger.warn('AuthService', 'Auth stream error: $error');
     }
   }
 
@@ -259,7 +256,7 @@ class AuthService extends ChangeNotifier {
   }
 
   void _handleAuthStateChange(AuthChangeEvent event, Session? session) {
-    debugPrint('[AuthService] onAuthStateChange event: $event');
+    AppLogger.debug('AuthService', 'onAuthStateChange event: $event');
     _currentSession = session;
     _currentUser = session?.user;
 
@@ -287,21 +284,21 @@ class AuthService extends ChangeNotifier {
         _currentSession = null;
         _lastAuthError = null;
 
-        debugPrint('[AuthService] event=signedOut');
-        debugPrint('[AuthService] user=null');
-        debugPrint('[AuthService] session=null');
-        debugPrint('[AuthService] notifying auth listeners');
+        AppLogger.debug('AuthService', 'event=signedOut');
+        AppLogger.debug('AuthService', 'user=null');
+        AppLogger.debug('AuthService', 'session=null');
+        AppLogger.debug('AuthService', 'notifying auth listeners');
 
         notifyListeners();
 
         AppBootstrapService.reset();
-        debugPrint('[Bootstrap] reset after signedOut');
+        AppLogger.debug('Bootstrap', 'reset after signedOut');
         AuthorizationService.instance.reset();
-        debugPrint('[Authorization] cleared');
+        AppLogger.debug('Authorization', 'cleared');
         CurrentBusinessService.instance.reset();
-        debugPrint('[Business] cleared');
+        AppLogger.debug('Business', 'cleared');
         LocationRepository.reset();
-        debugPrint('[Location] cleared');
+        AppLogger.debug('Location', 'cleared');
         OnboardingRepository.instance.clearCache();
         ActiveSaleSession.instance.clear(preserveLocation: false);
         UserProfileService.instance.clear();
@@ -479,7 +476,7 @@ class AuthService extends ChangeNotifier {
     try {
       await sb.rpc('delete_my_account');
     } catch (e) {
-      debugPrint('[AuthService] Error during delete_my_account: $e');
+      AppLogger.warn('AuthService', 'Error during delete_my_account: $e');
       rethrow;
     } finally {
       await signOut();
@@ -495,7 +492,7 @@ class AuthService extends ChangeNotifier {
         await sb.auth.signOut();
       }
     } catch (e) {
-      debugPrint('[AuthService] Error during Supabase signOut: $e');
+      AppLogger.warn('AuthService', 'Error during Supabase signOut: $e');
     } finally {
       final wasAlreadyLoggedOut =
           _status == AuthStatus.unauthenticated &&
@@ -510,21 +507,21 @@ class AuthService extends ChangeNotifier {
       _lastAuthError = null;
 
       if (!wasAlreadyLoggedOut) {
-        debugPrint('[AuthService] event=signedOut');
-        debugPrint('[AuthService] user=null');
-        debugPrint('[AuthService] session=null');
-        debugPrint('[AuthService] notifying auth listeners');
+        AppLogger.debug('AuthService', 'event=signedOut');
+        AppLogger.debug('AuthService', 'user=null');
+        AppLogger.debug('AuthService', 'session=null');
+        AppLogger.debug('AuthService', 'notifying auth listeners');
 
         notifyListeners();
 
         AppBootstrapService.reset();
-        debugPrint('[Bootstrap] reset after signedOut');
+        AppLogger.debug('Bootstrap', 'reset after signedOut');
         AuthorizationService.instance.reset();
-        debugPrint('[Authorization] cleared');
+        AppLogger.debug('Authorization', 'cleared');
         CurrentBusinessService.instance.reset();
-        debugPrint('[Business] cleared');
+        AppLogger.debug('Business', 'cleared');
         LocationRepository.reset();
-        debugPrint('[Location] cleared');
+        AppLogger.debug('Location', 'cleared');
         OnboardingRepository.instance.clearCache();
         ActiveSaleSession.instance.clear(preserveLocation: false);
         UserProfileService.instance.clear();

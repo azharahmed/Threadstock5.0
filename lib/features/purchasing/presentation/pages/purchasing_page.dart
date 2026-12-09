@@ -373,7 +373,7 @@ class _PurchasingPageState extends State<PurchasingPage> {
         });
       }
     } catch (e) {
-      debugPrint('[PurchasingPage] _loadOrders error: $e');
+      AppLogger.warn('PurchasingPage', '_loadOrders error: $e');
       if (mounted && gen == _loadOrdersGeneration) {
         setState(() {
           _orders = [];

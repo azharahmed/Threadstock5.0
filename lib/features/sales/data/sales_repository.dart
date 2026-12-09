@@ -327,7 +327,7 @@ class SalesRepository {
 
       return business?['id'] as String?;
     } catch (e) {
-      debugPrint('[SalesRepository] Error resolving business_id: $e');
+      AppLogger.warn('SalesRepository', 'Error resolving business_id: $e');
       return null;
     }
   }

@@ -11,6 +11,7 @@ import '../../../inventory/domain/models/stock_location.dart';
 import '../../../settings/presentation/widgets/add_location_view.dart';
 import '../../data/transfers_repository.dart';
 import '../../data/pending_transfer_operation_store.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 part 'new_transfer_parts/new_transfer_models.dart';
 part 'new_transfer_parts/new_transfer_item_picker.dart';
@@ -346,7 +347,7 @@ class NewStockTransferViewState extends State<NewStockTransferView> {
         final latestLoc = _locations.where((l) => l.name == _fromLocation).firstOrNull;
         if (latestLoc == null || latestLoc.id != capturedLocId) return;
 
-        debugPrint('[NewStockTransferView] load transfer variants error: $e');
+        AppLogger.warn('NewStockTransferView', 'load transfer variants error: $e');
         if (e is StateError) {
           loadError = e.message;
         } else if (e is ArgumentError) {

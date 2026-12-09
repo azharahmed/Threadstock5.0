@@ -129,9 +129,7 @@ extension _AppShellSidebar on AppShellState {
                       KeyboardShortcutsDialog.show(context);
                     } else if (val == 'switch_business') {
                       if (_accessibleBusinessesError != null) {
-                        debugPrint(
-                          '[AppShell] Opening switch dialog after load error: $_accessibleBusinessesError',
-                        );
+                        AppLogger.warn('AppShell', 'Opening switch dialog after load error: $_accessibleBusinessesError');
                       }
                       if (_selectedIndex == 10 &&
                           (ProfilePage.checkUnsavedChanges?.call() ?? false)) {
@@ -145,10 +143,10 @@ extension _AppShellSidebar on AppShellState {
                         onBusinessSelected: _handleBusinessSwitch,
                       );
                     } else if (val == 'sign_out') {
-                      debugPrint('[Logout] tapped');
-                      debugPrint('[Logout] calling Supabase signOut');
+                      AppLogger.debug('Logout', 'tapped');
+                      AppLogger.debug('Logout', 'calling Supabase signOut');
                       await AuthService.instance.signOut();
-                      debugPrint('[Logout] Supabase signOut returned');
+                      AppLogger.debug('Logout', 'Supabase signOut returned');
                     }
                   },
                   itemBuilder: (context) => [

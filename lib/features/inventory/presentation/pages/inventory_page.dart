@@ -39,6 +39,7 @@ import '../widgets/upload_file_view.dart';
 import '../widgets/validate_rows_view.dart';
 import '../widgets/variant_matrix_configurator_view.dart';
 import '../../../../core/business/current_business_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 enum InventoryPageMode {
   analytics,
@@ -350,7 +351,7 @@ class _InventoryPageState extends State<InventoryPage> {
               CurrentBusinessService.instance.locationGeneration &&
           authGeneration == AuthService.authGeneration &&
           userId == AuthService.instance.currentUser?.id) {
-        debugPrint('Error loading stock registry: $e');
+        AppLogger.warn('InventoryPage', 'Error loading stock registry: $e');
       }
     }
   }

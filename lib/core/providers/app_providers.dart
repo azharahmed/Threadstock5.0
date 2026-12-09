@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/insights/data/insights_repository.dart';
@@ -94,3 +95,18 @@ final stockAgeingRepositoryProvider = Provider<StockAgeingRepository>(
     businessId: ref.watch(currentBusinessIdProvider),
   ),
 );
+
+/// Reads [provider] from the active [ProviderScope] when available (production
+/// app and Riverpod widget tests), falling back to [fallback] when a legacy
+/// widget test mounts a screen directly without a wrapping [ProviderScope].
+T readProviderOrFallback<T>(
+  BuildContext context,
+  ProviderListenable<T> provider,
+  T Function() fallback,
+) {
+  try {
+    return ProviderScope.containerOf(context, listen: false).read(provider);
+  } on StateError {
+    return fallback();
+  }
+}

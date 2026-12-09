@@ -5,6 +5,7 @@ import '../../../core/config/app_environment.dart';
 import '../domain/models/stock_count.dart';
 import '../domain/models/stock_count_line.dart';
 import '../domain/inventory_change_notifier.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class StockCountRepository {
   final SupabaseClient? client;
@@ -69,7 +70,7 @@ class StockCountRepository {
 
       return business?['id'] as String?;
     } catch (e) {
-      debugPrint('[StockCountRepository] Error resolving business ID: $e');
+      AppLogger.warn('StockCountRepository', 'Error resolving business ID: $e');
       return null;
     }
   }
@@ -99,7 +100,7 @@ class StockCountRepository {
       if (notes != null && notes.isNotEmpty) 'notes': notes,
     };
 
-    debugPrint('[StockCountStart] payload → $payload');
+    AppLogger.debug('StockCountStart', 'payload → $payload');
 
     final res = await sb.rpc('start_stock_count', params: {'payload': payload});
     return Map<String, dynamic>.from(res as Map);
@@ -267,7 +268,7 @@ class StockCountRepository {
           .map((row) => StockCount.fromJson(row as Map<String, dynamic>))
           .toList();
     } catch (e) {
-      debugPrint('[StockCountRepository] Error fetching stock counts: $e');
+      AppLogger.warn('StockCountRepository', 'Error fetching stock counts: $e');
       rethrow;
     }
   }
@@ -314,7 +315,7 @@ class StockCountRepository {
       if (response == null || response.isEmpty) return null;
       return StockCount.fromJson(response);
     } catch (e) {
-      debugPrint('[StockCountRepository] Error fetching stock count by ID: $e');
+      AppLogger.warn('StockCountRepository', 'Error fetching stock count by ID: $e');
       rethrow;
     }
   }
@@ -358,7 +359,7 @@ class StockCountRepository {
           .map((row) => StockCountLine.fromJson(row as Map<String, dynamic>))
           .toList();
     } catch (e) {
-      debugPrint('[StockCountRepository] Error fetching count lines: $e');
+      AppLogger.warn('StockCountRepository', 'Error fetching count lines: $e');
       rethrow;
     }
   }

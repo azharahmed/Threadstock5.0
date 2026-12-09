@@ -67,7 +67,7 @@ class ProductAttributeRepository {
       data[businessId] = attributes.map((a) => a.toJson()).toList();
       file.writeAsStringSync(jsonEncode(data), flush: true);
     } catch (e) {
-      debugPrint('Error saving attributes cache: $e');
+      AppLogger.warn('ProductAttributeRepository', 'Error saving attributes cache: $e');
     }
   }
 
@@ -97,7 +97,7 @@ class ProductAttributeRepository {
           )
           .toList();
     } catch (e) {
-      debugPrint('Error loading attributes cache: $e');
+      AppLogger.warn('ProductAttributeRepository', 'Error loading attributes cache: $e');
       return null;
     }
   }
@@ -176,9 +176,7 @@ class ProductAttributeRepository {
       return remoteList;
     } catch (e) {
       // Table may not exist yet if migration has not been deployed to remote database
-      debugPrint(
-        '[ProductAttributeRepository.getAttributes] Table check/fallback: $e',
-      );
+      AppLogger.warn('ProductAttributeRepository.getAttributes', 'Table check/fallback: $e');
       return List<ProductAttributeDefinition>.from(
         _localFallbackAttributesByBusiness[resolvedBusinessId] ?? const [],
       );
@@ -257,9 +255,7 @@ class ProductAttributeRepository {
         _saveToDiskCache(resolvedBusinessId, list);
         return attr;
       } catch (e) {
-        debugPrint(
-          '[ProductAttributeRepository.createAttribute] Remote insert failed, persisting to cache: $e',
-        );
+        AppLogger.warn('ProductAttributeRepository.createAttribute', 'Remote insert failed, persisting to cache: $e');
       }
     }
 

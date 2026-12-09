@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
 import '../domain/models/inventory_ledger_entry.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class InventoryLedgerRepository {
   final SupabaseClient? client;
@@ -51,7 +51,7 @@ class InventoryLedgerRepository {
 
       return business?['id'] as String?;
     } catch (e) {
-      debugPrint('[InventoryLedgerRepository] Error resolving business ID: $e');
+      AppLogger.warn('InventoryLedgerRepository', 'Error resolving business ID: $e');
       return null;
     }
   }
@@ -136,14 +136,10 @@ class InventoryLedgerRepository {
           .toList();
     } catch (e, st) {
       if (e is PostgrestException && e.code == '42703') {
-        debugPrint(
-          '[InventoryLedgerRepository] 42703 undefined_column error: ${e.message}',
-        );
+        AppLogger.warn('InventoryLedgerRepository', '42703 undefined_column error: ${e.message}');
         rethrow;
       }
-      debugPrint(
-        '[InventoryLedgerRepository] Error fetching ledger entries: $e\n$st',
-      );
+      AppLogger.warn('InventoryLedgerRepository', 'Error fetching ledger entries: $e\n$st');
       rethrow;
     }
   }

@@ -42,7 +42,7 @@ extension _StockAdjustmentStep3Summary on StockAdjustmentViewState {
           _errorMessage = 'Unable to load stock for ${newLoc.name}';
         });
       }
-      debugPrint('[StockAdjustmentView] Error switching location: $e');
+      AppLogger.warn('StockAdjustmentView', 'Error switching location: $e');
     }
   }
 
@@ -81,7 +81,7 @@ extension _StockAdjustmentStep3Summary on StockAdjustmentViewState {
           _balanceFetchError = 'Unable to load stock';
         });
       }
-      debugPrint('[StockAdjustmentView] Error refreshing balance: $e');
+      AppLogger.warn('StockAdjustmentView', 'Error refreshing balance: $e');
     }
   }
 

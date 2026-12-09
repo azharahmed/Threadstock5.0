@@ -258,7 +258,7 @@ extension _InventoryProductsHeaderFilters on _InventoryProductsViewState {
           }
         }
       } catch (e) {
-        debugPrint('[InventoryProductsView] media lookup fallback: $e');
+        AppLogger.warn('InventoryProductsView', 'media lookup fallback: $e');
       }
 
       final rows = <InventoryProductRow>[];
@@ -437,9 +437,7 @@ extension _InventoryProductsHeaderFilters on _InventoryProductsViewState {
         _loadedScopeKey = scopeKey;
       }
     } catch (e) {
-      debugPrint(
-        '[InventoryProductsView] Error loading inventory products: $e',
-      );
+      AppLogger.warn('InventoryProductsView', 'Error loading inventory products: $e');
       if (mounted && loadToken == _inventoryLoadToken) {
         if (loadGeneration !=
                 CurrentBusinessService.instance.locationGeneration ||

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/models/user_profile.dart';
@@ -55,7 +54,7 @@ class UserProfileRepository {
         authPhone: authPhone,
       );
     } catch (e) {
-      debugPrint('[UserProfileRepository] getProfile error: $e');
+      AppLogger.warn('UserProfileRepository', 'getProfile error: $e');
       rethrow;
     }
   }
@@ -137,7 +136,7 @@ class UserProfileRepository {
             ),
           );
         } catch (authError) {
-          debugPrint('[UserProfileRepository] Auth user_metadata sync warning: $authError');
+          AppLogger.warn('UserProfileRepository', 'Auth user_metadata sync warning: $authError');
           syncWarning = 'Auth user metadata synchronization encountered a warning: $authError';
         }
       }
@@ -156,7 +155,7 @@ class UserProfileRepository {
               readBack['first_name'] == updateData['first_name'] &&
               readBack['last_name'] == updateData['last_name'] &&
               (!updateData.containsKey('phone') || readBack['phone'] == updateData['phone'])) {
-            debugPrint('[UserProfileRepository] Network response was interrupted, but safe read-back confirmed update was committed.');
+            AppLogger.debug('UserProfileRepository', 'Network response was interrupted, but safe read-back confirmed update was committed.');
             return UserProfile.fromMap(
               Map<String, dynamic>.from(readBack),
               authEmail: authEmail,
@@ -169,7 +168,7 @@ class UserProfileRepository {
           AppLogger.swallowed('UserProfileRepository', 'Handled exception in commit', error, stackTrace);
         }
       }
-      debugPrint('[UserProfileRepository] updateProfile authoritative database error: $e');
+      AppLogger.warn('UserProfileRepository', 'updateProfile authoritative database error: $e');
       rethrow;
     }
   }

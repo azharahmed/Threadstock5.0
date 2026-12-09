@@ -29,10 +29,9 @@ void main() {
         );
       }
 
-      // Explicitly staged P3 Riverpod providers/controllers tested via
+      // Explicitly staged P3 Riverpod controllers tested via
       // test/core_riverpod_providers_test.dart while feature views migrate.
       const stagedRiverpodFoundation = <String>{
-        'lib/core/providers/app_providers.dart',
         'lib/app/shell/providers/app_shell_controller.dart',
         'lib/features/inventory/presentation/providers/inventory_catalog_controller.dart',
         'lib/features/profile/presentation/providers/active_sessions_provider.dart',

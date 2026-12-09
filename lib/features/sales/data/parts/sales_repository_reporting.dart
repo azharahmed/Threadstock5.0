@@ -52,14 +52,10 @@ extension SalesRepositoryReporting on SalesRepository {
         }
       } catch (e) {
         if (SalesRepository._isAuthorizationError(e)) {
-          debugPrint(
-            '[SalesRepository] Remote get_sales_transactions authorization rejected: $e',
-          );
+          AppLogger.warn('SalesRepository', 'Remote get_sales_transactions authorization rejected: $e');
           rethrow;
         }
-        debugPrint(
-          '[SalesRepository] Remote get_sales_transactions RPC fallback: $e',
-        );
+        AppLogger.warn('SalesRepository', 'Remote get_sales_transactions RPC fallback: $e');
         rethrow;
       }
     }
@@ -370,14 +366,10 @@ extension SalesRepositoryReporting on SalesRepository {
         }
       } catch (e) {
         if (SalesRepository._isAuthorizationError(e)) {
-          debugPrint(
-            '[SalesRepository] get_sales_overview_metrics authorization rejected: $e',
-          );
+          AppLogger.warn('SalesRepository', 'get_sales_overview_metrics authorization rejected: $e');
           rethrow;
         }
-        debugPrint(
-          '[SalesRepository] get_sales_overview_metrics RPC fallback: $e',
-        );
+        AppLogger.warn('SalesRepository', 'get_sales_overview_metrics RPC fallback: $e');
       }
 
       // If RPC is not available yet, run bounded paginated Supabase aggregation with authorized returns
@@ -454,9 +446,7 @@ extension SalesRepositoryReporting on SalesRepository {
           diagnosticWarnings: warnings,
         );
       } catch (e) {
-        debugPrint(
-          '[SalesRepository] Direct Supabase sales overview error: $e',
-        );
+        AppLogger.warn('SalesRepository', 'Direct Supabase sales overview error: $e');
         rethrow;
       }
     }

@@ -339,7 +339,7 @@ extension _CreateProductVariants on _CreateNewProductViewState {
         _availableSizes = fetchedSizeNames;
       });
     } catch (e) {
-      debugPrint('[CreateNewProductView] Failed to load variant options: $e');
+      AppLogger.warn('CreateNewProductView', 'Failed to load variant options: $e');
     }
   }
 
@@ -389,9 +389,7 @@ extension _CreateProductVariants on _CreateNewProductViewState {
             });
           }
         } catch (e) {
-          debugPrint(
-            '[CreateNewProductView] Failed to persist custom color "$colorToAdd": $e',
-          );
+          AppLogger.warn('CreateNewProductView', 'Failed to persist custom color "$colorToAdd": $e');
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -449,9 +447,7 @@ extension _CreateProductVariants on _CreateNewProductViewState {
             });
           }
         } catch (e) {
-          debugPrint(
-            '[CreateNewProductView] Failed to persist custom size "$sizeToAdd": $e',
-          );
+          AppLogger.warn('CreateNewProductView', 'Failed to persist custom size "$sizeToAdd": $e');
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(

@@ -11,6 +11,7 @@ import '../../../../core/widgets/safe_image.dart';
 import '../../data/business_profile_repository.dart';
 
 import 'settings_read_scope.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class BusinessProfileView extends StatefulWidget {
   const BusinessProfileView({super.key, this.repository});
@@ -203,7 +204,7 @@ class _BusinessProfileViewState extends State<BusinessProfileView>
         _isLoading = false;
       });
     } catch (e) {
-      debugPrint('[BusinessProfileView] Error loading business profile: $e');
+      AppLogger.warn('BusinessProfileView', 'Error loading business profile: $e');
       if (isCurrentSettingsRead(revision)) {
         setState(() {
           _readStatus = 'unavailable';

@@ -357,7 +357,7 @@ class _TransfersPageState extends State<TransfersPage> {
         _loadSidePanelDetails(_selectedTransferId);
       }
     } catch (e) {
-      debugPrint('[TransfersPage] Failed to load transfers: $e');
+      AppLogger.warn('TransfersPage', 'Failed to load transfers: $e');
       if (!mounted || gen != _loadGeneration) return;
       setState(() {
         _isLoading = false;

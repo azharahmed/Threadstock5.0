@@ -6,6 +6,7 @@ import '../../../../core/business/current_business_service.dart';
 import '../../../../core/config/app_preferences_service.dart';
 import '../data/dashboard_repository.dart';
 import 'dashboard_widget_config.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Service responsible for managing dashboard widget arrangement, draft editing,
 /// persistence, permission gating, and customization mode state.
@@ -121,24 +122,20 @@ class DashboardLayoutService extends ChangeNotifier {
           _currentLayout = parsed;
           _hasUserSavedLayout = true;
           if (kDebugMode) {
-            debugPrint(
-              '[DashboardLayout] loaded valid stored layout: count=${_currentLayout.length}',
-            );
+            AppLogger.debug('DashboardLayout', 'loaded valid stored layout: count=${_currentLayout.length}');
           }
         } else {
           if (kDebugMode) {
-            debugPrint(
-              '[DashboardLayout] invalid stored layout: hasValidVersion=$hasValidVersion count=${parsed.length}',
-            );
-            debugPrint('[DashboardLayout] recovery=default');
+            AppLogger.warn('DashboardLayout', 'invalid stored layout: hasValidVersion=$hasValidVersion count=${parsed.length}');
+            AppLogger.debug('DashboardLayout', 'recovery=default');
           }
           _currentLayout = List.from(DashboardWidgetRegistry.defaultLayout);
           _hasUserSavedLayout = false;
         }
       } catch (e) {
         if (kDebugMode) {
-          debugPrint('[DashboardLayout] invalid stored layout: error=$e');
-          debugPrint('[DashboardLayout] recovery=default');
+          AppLogger.warn('DashboardLayout', 'invalid stored layout: error=$e');
+          AppLogger.debug('DashboardLayout', 'recovery=default');
         }
         _currentLayout = List.from(DashboardWidgetRegistry.defaultLayout);
         _hasUserSavedLayout = false;
@@ -220,9 +217,7 @@ class DashboardLayoutService extends ChangeNotifier {
         '${authorized.length}/${activeList.length}:${authorized.map((w) => w.type.name).join(',')}';
     if (kDebugMode && authSignature != _lastLoggedAuthorizedSignature) {
       _lastLoggedAuthorizedSignature = authSignature;
-      debugPrint(
-        'DashboardLayout: ${authorized.length}/${activeList.length} widgets authorized',
-      );
+      AppLogger.debug('DashboardLayoutService', 'DashboardLayout: ${authorized.length}/${activeList.length} widgets authorized');
     }
 
     _lastAuthCacheKey = cacheKey;
@@ -528,7 +523,7 @@ class DashboardLayoutService extends ChangeNotifier {
       invalidateCache();
       notifyListeners();
       if (kDebugMode) {
-        debugPrint('[DashboardLayout] save layout complete');
+        AppLogger.debug('DashboardLayout', 'save layout complete');
       }
       return true;
     } catch (e) {
@@ -540,7 +535,7 @@ class DashboardLayoutService extends ChangeNotifier {
       invalidateCache();
       notifyListeners();
       if (kDebugMode) {
-        debugPrint('[DashboardLayout] save layout failed: $e');
+        AppLogger.warn('DashboardLayout', 'save layout failed: $e');
       }
       return false;
     }
@@ -571,9 +566,7 @@ class DashboardLayoutService extends ChangeNotifier {
       invalidateCache();
       notifyListeners();
       if (kDebugMode) {
-        debugPrint(
-          '[DashboardLayout] draft reset to default complete (unsaved)',
-        );
+        AppLogger.debug('DashboardLayout', 'draft reset to default complete (unsaved)');
       }
       return true;
     }
@@ -597,7 +590,7 @@ class DashboardLayoutService extends ChangeNotifier {
     try {
       await AppPreferencesService.instance.clearDashboardLayout(bId, userId: uId);
       if (kDebugMode) {
-        debugPrint('[DashboardLayout] reset to default layout complete');
+        AppLogger.debug('DashboardLayout', 'reset to default layout complete');
       }
       return true;
     } catch (e) {
@@ -607,7 +600,7 @@ class DashboardLayoutService extends ChangeNotifier {
       invalidateCache();
       notifyListeners();
       if (kDebugMode) {
-        debugPrint('[DashboardLayout] reset to default layout failed: $e');
+        AppLogger.warn('DashboardLayout', 'reset to default layout failed: $e');
       }
       return false;
     }

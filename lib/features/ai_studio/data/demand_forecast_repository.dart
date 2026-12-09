@@ -116,9 +116,7 @@ class DemandForecastRepository {
       try {
         res = await queryBuilder(offset, offset + pageSize - 1);
       } catch (e) {
-        debugPrint(
-          '[Pagination] Fetch failed on page $pages for $entityName: $e',
-        );
+        AppLogger.warn('Pagination', 'Fetch failed on page $pages for $entityName: $e');
         rethrow;
       }
 
@@ -425,9 +423,7 @@ class DemandForecastRepository {
 
       return summary;
     } catch (e, st) {
-      debugPrint(
-        '[DemandForecastRepository] Error loading real forecast data: $e\n$st',
-      );
+      AppLogger.warn('DemandForecastRepository', 'Error loading real forecast data: $e\n$st');
       final errKind = classifyInsightsError(e);
       if (errKind == InsightsErrorKind.transientError &&
           effectiveBusinessId.isNotEmpty) {

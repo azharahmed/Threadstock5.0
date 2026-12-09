@@ -116,7 +116,7 @@ class _CustomerPurchaseHistoryDialogState
       try {
         returns = await _repo.getSaleReturns(businessId: widget.businessId);
       } catch (e) {
-        debugPrint('[CustomerPurchaseHistory] Error fetching returns: $e');
+        AppLogger.warn('CustomerPurchaseHistory', 'Error fetching returns: $e');
       }
 
       // Collect product IDs across records and returns to pre-resolve images

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../business/current_business_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Authoritative status of a permission evaluation.
 enum PermissionAuthorizationStatus {
@@ -343,9 +344,7 @@ class AuthorizationService extends ChangeNotifier {
 
     // Deduplication check: if refresh for the same user and business is already in flight, await it
     if (_inFlightKey == refreshKey && _inFlightRefresh != null) {
-      debugPrint(
-        '[AuthorizationService] Awaiting already in-flight authorization refresh for $refreshKey',
-      );
+      AppLogger.debug('AuthorizationService', 'Awaiting already in-flight authorization refresh for $refreshKey');
       await _inFlightRefresh;
       return;
     }
@@ -357,9 +356,7 @@ class AuthorizationService extends ChangeNotifier {
         _lastRefreshedTime != null &&
         DateTime.now().difference(_lastRefreshedTime!) <
             const Duration(seconds: 3)) {
-      debugPrint(
-        '[AuthorizationService] Reusing fresh authorization for $refreshKey (idempotent no-op)',
-      );
+      AppLogger.debug('AuthorizationService', 'Reusing fresh authorization for $refreshKey (idempotent no-op)');
       return;
     }
 
@@ -503,7 +500,7 @@ class AuthorizationService extends ChangeNotifier {
       }
     } catch (e) {
       localError = e;
-      debugPrint('[AuthorizationService] Error loading authorization: $e');
+      AppLogger.warn('AuthorizationService', 'Error loading authorization: $e');
     } finally {
       // Guard against stale asynchronous completion across logout, clear(), actor change, tenant change, or newer refresh
       final isStale = currentGen != _refreshGeneration ||
@@ -520,9 +517,7 @@ class AuthorizationService extends ChangeNotifier {
       if (!completer.isCompleted) completer.complete();
 
       if (isStale) {
-        debugPrint(
-          '[AuthorizationService] Suppressed stale authorization refresh for $refreshKey (gen $currentGen != $_refreshGeneration)',
-        );
+        AppLogger.debug('AuthorizationService', 'Suppressed stale authorization refresh for $refreshKey (gen $currentGen != $_refreshGeneration)');
       } else {
         _isLoading = false;
         _lastError = localError;
@@ -557,10 +552,8 @@ class AuthorizationService extends ChangeNotifier {
           _lastRefreshedTime = null;
         }
 
-        debugPrint(
-          '[AuthorizationService] Authorization refreshed: '
-          'businessId=$targetBizId, userId=${user.id}, isOwner=$_isOwner, role=$_roleName, scope=$_locationScope, assignedLocations=${_assignedLocationIds.length}, permissionCount=${_permissions.length}, error=$_lastError',
-        );
+        AppLogger.warn('AuthorizationService', 'Authorization refreshed: '
+          'businessId=$targetBizId, userId=${user.id}, isOwner=$_isOwner, role=$_roleName, scope=$_locationScope, assignedLocations=${_assignedLocationIds.length}, permissionCount=${_permissions.length}, error=$_lastError');
         notifyListeners();
       }
     }

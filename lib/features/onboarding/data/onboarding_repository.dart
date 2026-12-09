@@ -126,10 +126,8 @@ class OnboardingRepository {
           cached.businessId != null &&
           cached.businessId!.isNotEmpty &&
           cached.businessId != targetBizId) {
-        debugPrint(
-          '[OnboardingRepository] Disk cache businessId=${cached.businessId} '
-          'does not match active business=$targetBizId. Discarding stale cache.',
-        );
+        AppLogger.debug('OnboardingRepository', 'Disk cache businessId=${cached.businessId} '
+          'does not match active business=$targetBizId. Discarding stale cache.');
         _progress = const OnboardingProgress();
         return _progress;
       }
@@ -137,7 +135,7 @@ class OnboardingRepository {
       _progress = cached;
       return _progress;
     } catch (e) {
-      debugPrint('Error loading onboarding progress cache: $e');
+      AppLogger.warn('OnboardingRepository', 'Error loading onboarding progress cache: $e');
       _progress = const OnboardingProgress();
       return _progress;
     }
@@ -165,7 +163,7 @@ class OnboardingRepository {
         legacy.deleteSync();
       }
     } catch (e) {
-      debugPrint('[OnboardingRepository] Error clearing onboarding cache: $e');
+      AppLogger.warn('OnboardingRepository', 'Error clearing onboarding cache: $e');
     }
   }
 
@@ -197,9 +195,7 @@ class OnboardingRepository {
         }
       }
     } catch (e) {
-      debugPrint(
-        '[OnboardingRepository] Error clearing cache for business $businessId: $e',
-      );
+      AppLogger.warn('OnboardingRepository', 'Error clearing cache for business $businessId: $e');
     }
   }
 
@@ -228,9 +224,7 @@ class OnboardingRepository {
     }
 
     if (_inFlightLoads.containsKey(businessId)) {
-      debugPrint(
-        '[OnboardingRepository] Reusing in-flight progress load for $businessId',
-      );
+      AppLogger.debug('OnboardingRepository', 'Reusing in-flight progress load for $businessId');
       return _inFlightLoads[businessId]!;
     }
 
@@ -361,9 +355,7 @@ class OnboardingRepository {
       _saveToDiskCache(_progress);
     } catch (e) {
       if (requireFresh) rethrow;
-      debugPrint(
-        '[OnboardingRepository] Error loading progress for business $businessId: $e',
-      );
+      AppLogger.warn('OnboardingRepository', 'Error loading progress for business $businessId: $e');
     }
 
     return _progress;
@@ -391,7 +383,7 @@ class OnboardingRepository {
         return _progress;
       }
     } catch (e) {
-      debugPrint('Error fetching onboarding session from Supabase: $e');
+      AppLogger.warn('OnboardingRepository', 'Error fetching onboarding session from Supabase: $e');
     }
 
     return _progress;
@@ -403,7 +395,7 @@ class OnboardingRepository {
       if (file == null) return;
       file.writeAsStringSync(jsonEncode(progress.toJson()), flush: true);
     } catch (e) {
-      debugPrint('Error saving onboarding progress cache: $e');
+      AppLogger.warn('OnboardingRepository', 'Error saving onboarding progress cache: $e');
     }
   }
 
@@ -481,17 +473,15 @@ class OnboardingRepository {
         }
       }
     } on PostgrestException catch (pe) {
-      debugPrint(
-        'Onboarding session update failed\n'
+      AppLogger.warn('OnboardingRepository', 'Onboarding session update failed\n'
         'operation: update_onboarding_session\n'
         'postgres_code: ${pe.code ?? "UNKNOWN"}\n'
         'message: ${pe.message}\n'
         'details: ${pe.details ?? "none"}\n'
-        'hint: ${pe.hint ?? "none"}',
-      );
+        'hint: ${pe.hint ?? "none"}');
       rethrow;
     } catch (e) {
-      debugPrint('Error syncing onboarding session to Supabase: $e');
+      AppLogger.warn('OnboardingRepository', 'Error syncing onboarding session to Supabase: $e');
       rethrow;
     }
   }
@@ -549,9 +539,7 @@ class OnboardingRepository {
                 );
             createdBizId = business.id;
           } catch (e) {
-            debugPrint(
-              '[OnboardingRepository] Error persisting Step 1 business: $e',
-            );
+            AppLogger.warn('OnboardingRepository', 'Error persisting Step 1 business: $e');
             rethrow;
           }
         }
@@ -568,9 +556,7 @@ class OnboardingRepository {
         break;
       case 2:
         if (!updated.isBusinessCompleted) {
-          debugPrint(
-            '[OnboardingRepository] Cannot mark Step 2 complete: Step 1 is incomplete.',
-          );
+          AppLogger.warn('OnboardingRepository', 'Cannot mark Step 2 complete: Step 1 is incomplete.');
           return _progress;
         }
         final locs = data?['configuredLocations'] as List<dynamic>?;
@@ -583,9 +569,7 @@ class OnboardingRepository {
         break;
       case 3:
         if (!updated.isLocationCompleted) {
-          debugPrint(
-            '[OnboardingRepository] Cannot mark Step 3 complete: Step 2 is incomplete.',
-          );
+          AppLogger.warn('OnboardingRepository', 'Cannot mark Step 3 complete: Step 2 is incomplete.');
           return _progress;
         }
         final channels = data?['selectedSalesChannels'] as Iterable?;
@@ -636,9 +620,7 @@ class OnboardingRepository {
               'tax_system': normalizedTaxSystem,
             }, onConflict: 'business_id');
           } catch (e) {
-            debugPrint(
-              '[OnboardingRepository] Error persisting commerce profile: $e',
-            );
+            AppLogger.warn('OnboardingRepository', 'Error persisting commerce profile: $e');
             rethrow;
           }
         }
@@ -655,9 +637,7 @@ class OnboardingRepository {
         break;
       case 4:
         if (!updated.isCommerceCompleted) {
-          debugPrint(
-            '[OnboardingRepository] Cannot mark Step 4 complete: Step 3 is incomplete.',
-          );
+          AppLogger.warn('OnboardingRepository', 'Cannot mark Step 4 complete: Step 3 is incomplete.');
           return _progress;
         }
         final status = data?['inventorySetupStatus'] as String? ?? 'completed';
@@ -673,9 +653,7 @@ class OnboardingRepository {
         break;
       case 5:
         if (!updated.isInventoryCompleted) {
-          debugPrint(
-            '[OnboardingRepository] Cannot mark Step 5 complete: Step 4 is incomplete.',
-          );
+          AppLogger.warn('OnboardingRepository', 'Cannot mark Step 5 complete: Step 4 is incomplete.');
           return _progress;
         }
         final invites = data?['savedTeamInvites'] as List<dynamic>?;
@@ -723,9 +701,7 @@ class OnboardingRepository {
         final freshProgress = await loadProgressForBusiness(resolvedBizId);
         return freshProgress;
       } catch (e) {
-        debugPrint(
-          '[OnboardingRepository] Error refreshing progress for business $resolvedBizId: $e',
-        );
+        AppLogger.warn('OnboardingRepository', 'Error refreshing progress for business $resolvedBizId: $e');
       }
     }
 
@@ -735,9 +711,7 @@ class OnboardingRepository {
   Future<OnboardingProgress> invalidateFrom(int step) async {
     // If onboarding is already completed, never invalidate or reset!
     if (_progress.isOnboardingCompleted) {
-      debugPrint(
-        '[OnboardingRepository] Refusing to invalidate steps: onboarding is already COMPLETE.',
-      );
+      AppLogger.debug('OnboardingRepository', 'Refusing to invalidate steps: onboarding is already COMPLETE.');
       return _progress;
     }
 

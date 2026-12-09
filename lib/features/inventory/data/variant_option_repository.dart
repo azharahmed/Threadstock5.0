@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/json_response_helper.dart';
 import '../domain/models/variant_option_value.dart';
@@ -83,7 +82,7 @@ class VariantOptionRepository {
 
       file.writeAsStringSync(jsonEncode(data), flush: true);
     } catch (e) {
-      debugPrint('[VariantOptionRepository] Error saving disk cache: $e');
+      AppLogger.warn('VariantOptionRepository', 'Error saving disk cache: $e');
     }
   }
 
@@ -117,7 +116,7 @@ class VariantOptionRepository {
           )
           .toList();
     } catch (e) {
-      debugPrint('[VariantOptionRepository] Error loading disk cache: $e');
+      AppLogger.warn('VariantOptionRepository', 'Error loading disk cache: $e');
       return null;
     }
   }
@@ -198,9 +197,7 @@ class VariantOptionRepository {
             )
             .toList();
       } catch (e) {
-        debugPrint(
-          '[VariantOptionRepository] Remote fetch fallback for $optionType: $e',
-        );
+        AppLogger.warn('VariantOptionRepository', 'Remote fetch fallback for $optionType: $e');
       }
     }
 
@@ -289,7 +286,7 @@ class VariantOptionRepository {
           Map<String, dynamic>.from(response),
         );
       } catch (e) {
-        debugPrint('[VariantOptionRepository] Remote upsert error: $e');
+        AppLogger.warn('VariantOptionRepository', 'Remote upsert error: $e');
         // Fallback to local persistence
         savedOption = VariantOptionValue(
           id: 'local_${DateTime.now().millisecondsSinceEpoch}',
@@ -355,7 +352,7 @@ class VariantOptionRepository {
             .eq('id', id)
             .eq('business_id', businessId);
       } catch (e) {
-        debugPrint('[VariantOptionRepository] Remote archive error: $e');
+        AppLogger.warn('VariantOptionRepository', 'Remote archive error: $e');
       }
     }
 

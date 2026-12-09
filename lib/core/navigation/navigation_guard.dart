@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import '../auth/auth_service.dart';
 import '../../app/router/app_router.dart';
 import '../../features/onboarding/data/onboarding_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Central navigation coordinator and race prevention guard for ThreadStock.
 ///
@@ -43,10 +44,10 @@ class NavigationGuard {
           current != null && AppRoutes.publicRoutes.contains(current);
 
       if (!isAlreadyPublic) {
-        debugPrint('[Router] redirect invoked');
-        debugPrint('[Router] authState=unauthenticated');
-        debugPrint('[Router] currentRoute=${current ?? "/overview"}');
-        debugPrint('[Router] destination=${AppRoutes.login}');
+        AppLogger.debug('Router', 'redirect invoked');
+        AppLogger.debug('Router', 'authState=unauthenticated');
+        AppLogger.debug('Router', 'currentRoute=${current ?? "/overview"}');
+        AppLogger.debug('Router', 'destination=${AppRoutes.login}');
 
         _currentRoute = AppRoutes.login;
         _isNavigating = false;
@@ -102,15 +103,13 @@ class NavigationGuard {
             ? 'complete'
             : 'in_progress');
 
-    debugPrint(
-      '[NavigationTrace]\n'
+    AppLogger.debug('NavigationTrace', '\n'
       '  source: $source\n'
       '  currentRoute: ${currentRoute ?? _currentRoute ?? "unknown"}\n'
       '  targetRoute: $targetRoute\n'
       '  authState: $auth\n'
       '  onboardingStatus: $onboarding\n'
-      '  timestamp: ${DateTime.now().toIso8601String()}',
-    );
+      '  timestamp: ${DateTime.now().toIso8601String()}');
   }
 
   /// Safely performs pushReplacementNamed with idempotency lock and post-frame guarantee.
@@ -124,16 +123,12 @@ class NavigationGuard {
   }) async {
     // Idempotent check: if already on target route, no action required
     if (_currentRoute == routeName) {
-      debugPrint(
-        '[NavigationGuard] Already on $routeName from $source (idempotent no-op)',
-      );
+      AppLogger.debug('NavigationGuard', 'Already on $routeName from $source (idempotent no-op)');
       return null;
     }
 
     if (_isNavigating) {
-      debugPrint(
-        '[NavigationGuard] Blocked duplicate navigation to $routeName from $source (already navigating)',
-      );
+      AppLogger.debug('NavigationGuard', 'Blocked duplicate navigation to $routeName from $source (already navigating)');
       return null;
     }
     _isNavigating = true;
@@ -162,9 +157,7 @@ class NavigationGuard {
               arguments: arguments,
             );
           } catch (e) {
-            debugPrint(
-              '[NavigationGuard] Error during pushReplacementNamed: $e',
-            );
+            AppLogger.warn('NavigationGuard', 'Error during pushReplacementNamed: $e');
           } finally {
             _isNavigating = false;
           }
@@ -179,7 +172,7 @@ class NavigationGuard {
       }
       return null;
     } catch (e) {
-      debugPrint('[NavigationGuard] Exception in safePushReplacementNamed: $e');
+      AppLogger.warn('NavigationGuard', 'Exception in safePushReplacementNamed: $e');
       _isNavigating = false;
       return null;
     }
@@ -195,16 +188,12 @@ class NavigationGuard {
   }) async {
     // Idempotent check: if already on target route, no action required
     if (_currentRoute == newRouteName) {
-      debugPrint(
-        '[NavigationGuard] Already on $newRouteName from $source (idempotent no-op)',
-      );
+      AppLogger.debug('NavigationGuard', 'Already on $newRouteName from $source (idempotent no-op)');
       return null;
     }
 
     if (_isNavigating) {
-      debugPrint(
-        '[NavigationGuard] Blocked duplicate navigation to $newRouteName from $source (already navigating)',
-      );
+      AppLogger.debug('NavigationGuard', 'Blocked duplicate navigation to $newRouteName from $source (already navigating)');
       return null;
     }
     _isNavigating = true;
@@ -233,9 +222,7 @@ class NavigationGuard {
               arguments: arguments,
             );
           } catch (e) {
-            debugPrint(
-              '[NavigationGuard] Error during pushNamedAndRemoveUntil: $e',
-            );
+            AppLogger.warn('NavigationGuard', 'Error during pushNamedAndRemoveUntil: $e');
           } finally {
             _isNavigating = false;
           }
@@ -250,9 +237,7 @@ class NavigationGuard {
       }
       return null;
     } catch (e) {
-      debugPrint(
-        '[NavigationGuard] Exception in safePushNamedAndRemoveUntil: $e',
-      );
+      AppLogger.warn('NavigationGuard', 'Exception in safePushNamedAndRemoveUntil: $e');
       _isNavigating = false;
       return null;
     }
@@ -266,16 +251,12 @@ class NavigationGuard {
     Object? arguments,
   }) async {
     if (_currentRoute == routeName) {
-      debugPrint(
-        '[NavigationGuard] Already on $routeName from $source (idempotent no-op)',
-      );
+      AppLogger.debug('NavigationGuard', 'Already on $routeName from $source (idempotent no-op)');
       return null;
     }
 
     if (_isNavigating) {
-      debugPrint(
-        '[NavigationGuard] Blocked duplicate navigation to $routeName from $source (already navigating)',
-      );
+      AppLogger.debug('NavigationGuard', 'Blocked duplicate navigation to $routeName from $source (already navigating)');
       return null;
     }
     _isNavigating = true;
@@ -300,7 +281,7 @@ class NavigationGuard {
           try {
             Navigator.of(context).pushNamed<T>(routeName, arguments: arguments);
           } catch (e) {
-            debugPrint('[NavigationGuard] Error during pushNamed: $e');
+            AppLogger.warn('NavigationGuard', 'Error during pushNamed: $e');
           } finally {
             _isNavigating = false;
           }
@@ -311,7 +292,7 @@ class NavigationGuard {
       }
       return null;
     } catch (e) {
-      debugPrint('[NavigationGuard] Exception in safePushNamed: $e');
+      AppLogger.warn('NavigationGuard', 'Exception in safePushNamed: $e');
       _isNavigating = false;
       return null;
     }

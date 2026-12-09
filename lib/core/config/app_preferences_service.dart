@@ -120,9 +120,7 @@ class AppPreferencesService {
     if (businessId != null && businessId.isNotEmpty) {
       final trimmed = businessId.trim();
       if (!_isValidUuid(trimmed)) {
-        debugPrint(
-          '[AppPreferencesService] Refusing to persist non-UUID business ID: "$trimmed". Purging.',
-        );
+        AppLogger.debug('AppPreferencesService', 'Refusing to persist non-UUID business ID: "$trimmed". Purging.');
         _currentBusinessId = null;
       } else {
         _currentBusinessId = trimmed;
@@ -183,9 +181,7 @@ class AppPreferencesService {
     }
     final trimmedBizId = businessId.trim();
     if (!_isValidUuid(trimmedBizId)) {
-      debugPrint(
-        '[AppPreferencesService] Ignoring location preference for non-UUID business: "$trimmedBizId"',
-      );
+      AppLogger.debug('AppPreferencesService', 'Ignoring location preference for non-UUID business: "$trimmedBizId"');
       return;
     }
     if (locationId == null || locationId.isEmpty) {
@@ -370,9 +366,7 @@ class AppPreferencesService {
     }
     final trimmedBizId = businessId.trim();
     if (!_isValidUuid(trimmedBizId)) {
-      debugPrint(
-        '[AppPreferencesService] Ignoring inventory location preference for non-UUID business: "$trimmedBizId"',
-      );
+      AppLogger.debug('AppPreferencesService', 'Ignoring inventory location preference for non-UUID business: "$trimmedBizId"');
       return;
     }
     if (locationId == null || locationId.isEmpty || locationId == 'all') {
@@ -403,9 +397,7 @@ class AppPreferencesService {
         if (_isValidUuid(trimmed)) {
           _currentBusinessId = trimmed;
         } else {
-          debugPrint(
-            '[AppPreferencesService] Discarding non-UUID currentBusinessId from disk: "$trimmed"',
-          );
+          AppLogger.debug('AppPreferencesService', 'Discarding non-UUID currentBusinessId from disk: "$trimmed"');
           _currentBusinessId = null;
         }
       }
@@ -473,7 +465,7 @@ class AppPreferencesService {
         }
       }
     } catch (e) {
-      debugPrint('[AppPreferencesService] Error loading preferences: $e');
+      AppLogger.warn('AppPreferencesService', 'Error loading preferences: $e');
     }
   }
 
@@ -503,7 +495,7 @@ class AppPreferencesService {
       };
       file.writeAsStringSync(jsonEncode(data), flush: true);
     } catch (e) {
-      debugPrint('[AppPreferencesService] Error saving preferences: $e');
+      AppLogger.warn('AppPreferencesService', 'Error saving preferences: $e');
       rethrow;
     }
   }

@@ -5,6 +5,7 @@ import '../widgets/auth_glass_panel.dart';
 import '../widgets/auth_marketing_panel.dart';
 import '../widgets/auth_mode_switcher.dart';
 import '../widgets/auth_parallax.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Redesigned ThreadStock Authentication Page featuring:
 /// 1. Cinematic Background image layer with warm walnut/amber tones and mouse parallax.
@@ -48,7 +49,7 @@ class _LoginPageState extends State<LoginPage>
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('[AuthPage] build');
+    AppLogger.debug('AuthPage', 'build');
     final mediaQuery = MediaQuery.maybeOf(context);
     final isReducedMotion = mediaQuery?.disableAnimations ?? false;
     final isAccessibleNav = mediaQuery?.accessibleNavigation ?? false;

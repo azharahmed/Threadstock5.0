@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
 import '../domain/models/product_category.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class CategoryRepository {
   final SupabaseClient? client;
@@ -60,7 +61,7 @@ class CategoryRepository {
 
       return business?['id'] as String? ?? 'default_business';
     } catch (e) {
-      debugPrint('Error resolving business_id: $e');
+      AppLogger.warn('CategoryRepository', 'Error resolving business_id: $e');
       return 'default_business';
     }
   }
@@ -90,7 +91,7 @@ class CategoryRepository {
       _localFallbackCategoriesByBusiness[resolvedBusinessId] = remoteList;
       return remoteList;
     } catch (e) {
-      debugPrint('Error fetching categories from Supabase: $e');
+      AppLogger.warn('CategoryRepository', 'Error fetching categories from Supabase: $e');
       return List<ProductCategory>.from(
         _localFallbackCategoriesByBusiness[resolvedBusinessId] ?? const [],
       );
@@ -149,7 +150,7 @@ class CategoryRepository {
         );
         return cat;
       } catch (e) {
-        debugPrint('Supabase insert category error: $e');
+        AppLogger.warn('CategoryRepository', 'Supabase insert category error: $e');
         rethrow;
       }
     }
@@ -223,7 +224,7 @@ class CategoryRepository {
         );
         return cat;
       } catch (e) {
-        debugPrint('Supabase update category error: $e');
+        AppLogger.warn('CategoryRepository', 'Supabase update category error: $e');
         rethrow;
       }
     }
@@ -265,7 +266,7 @@ class CategoryRepository {
       try {
         await sb.from('categories').delete().eq('id', id);
       } catch (e) {
-        debugPrint('Supabase delete category error: $e');
+        AppLogger.warn('CategoryRepository', 'Supabase delete category error: $e');
         rethrow;
       }
     }

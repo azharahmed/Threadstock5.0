@@ -136,5 +136,39 @@ void main() {
         reason: 'Files creating TextEditingController without dispose: ${offending.join(', ')}',
       );
     });
+
+    test(
+      'guard: zero direct debugPrint() calls in lib/ outside AppLogger',
+      () {
+        final debugPrintPattern = RegExp(r'\bdebugPrint\s*\(');
+        final offending = <String>[];
+        for (final entity in Directory('lib').listSync(recursive: true)) {
+          if (entity is File && entity.path.endsWith('.dart')) {
+            final normalized = entity.path.replaceAll('\\', '/');
+            if (normalized.endsWith('lib/core/logging/app_logger.dart')) {
+              continue;
+            }
+            if (debugPrintPattern.hasMatch(entity.readAsStringSync())) {
+              offending.add(normalized);
+            }
+          }
+        }
+        expect(
+          offending,
+          isEmpty,
+          reason:
+              'Unstructured debugPrint() calls bypass AppLogger redaction/release gating in: ${offending.join(', ')}',
+        );
+      },
+    );
+
+    test(
+      'guard: pubspec.yaml removes misaligned google_maps_flutter and placeholder description',
+      () {
+        final pubspec = File('pubspec.yaml').readAsStringSync();
+        expect(pubspec, isNot(contains('google_maps_flutter')));
+        expect(pubspec, isNot(contains('A new Flutter project.')));
+      },
+    );
   });
 }

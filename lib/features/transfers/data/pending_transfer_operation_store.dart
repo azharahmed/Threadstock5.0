@@ -376,7 +376,7 @@ class PendingTransferOperationStore {
     } catch (e) {
       _hasCorruption = true;
       _hasFatalStorageCorruption = true;
-      debugPrint('[PendingTransferOperationStore] Error during locked initial load: $e');
+      AppLogger.warn('PendingTransferOperationStore', 'Error during locked initial load: $e');
     } finally {
       if (raf != null) {
         try {
@@ -421,8 +421,7 @@ class PendingTransferOperationStore {
         content = file.readAsStringSync();
       } catch (e) {
         primaryHadReadError = true;
-        debugPrint(
-            '[PendingTransferOperationStore] Error reading primary file: $e');
+        AppLogger.warn('PendingTransferOperationStore', 'Error reading primary file: $e');
       }
     }
 
@@ -437,9 +436,7 @@ class PendingTransferOperationStore {
       } catch (e) {
         primaryCorrupt = true;
         _hasCorruption = true;
-        debugPrint(
-          '[PendingTransferOperationStore] Primary file JSON decode corrupted: $e',
-        );
+        AppLogger.warn('PendingTransferOperationStore', 'Primary file JSON decode corrupted: $e');
       }
     } else if (file.existsSync() && content != null && content.trim().isEmpty) {
       primaryCorrupt = true;
@@ -486,7 +483,7 @@ class PendingTransferOperationStore {
             _recoveryRequired = true;
             _recoveryNotice =
                 'Storage integrity notice: primary journal was corrupted. Recovered from local backup, but journal completeness cannot be established. New mutations are blocked until manual recovery and reconciliation are completed.';
-            debugPrint('[PendingTransferOperationStore] $_recoveryNotice');
+            AppLogger.debug('PendingTransferOperationStore', '$_recoveryNotice');
           }
         } catch (error, stackTrace) {
           AppLogger.swallowed('PendingTransferOperationStore', 'Handled exception in operation', error, stackTrace);
@@ -500,7 +497,7 @@ class PendingTransferOperationStore {
       _recoveryRequired = true;
       _recoveryNotice =
           'CRITICAL: Durable pending transfer operations storage and backup are corrupted or unreadable.';
-      debugPrint('[PendingTransferOperationStore] $_recoveryNotice');
+      AppLogger.debug('PendingTransferOperationStore', '$_recoveryNotice');
       return;
     }
 
@@ -521,7 +518,7 @@ class PendingTransferOperationStore {
               }
             } catch (e) {
               hadMalformedRecord = true;
-              debugPrint('[PendingTransferOperationStore] Malformed record quarantined: $e');
+              AppLogger.warn('PendingTransferOperationStore', 'Malformed record quarantined: $e');
             }
           } else {
             hadMalformedRecord = true;
@@ -542,7 +539,7 @@ class PendingTransferOperationStore {
               }
             } catch (e) {
               hadMalformedRecord = true;
-              debugPrint('[PendingTransferOperationStore] Malformed record quarantined: $e');
+              AppLogger.warn('PendingTransferOperationStore', 'Malformed record quarantined: $e');
             }
           } else {
             hadMalformedRecord = true;
@@ -558,7 +555,7 @@ class PendingTransferOperationStore {
         _hasFatalStorageCorruption = true;
         _recoveryNotice =
             'CRITICAL: Pending transfer operations storage contains malformed records. Quarantined to prevent inventory corruption.';
-        debugPrint('[PendingTransferOperationStore] $_recoveryNotice');
+        AppLogger.debug('PendingTransferOperationStore', '$_recoveryNotice');
       } else if (file.existsSync()) {
         _previouslyEstablishedPrimary = true;
       }
@@ -832,8 +829,7 @@ class PendingTransferOperationStore {
             }
           }
         } catch (_) {
-          debugPrint(
-              '[PendingTransferOperationStore] Preserving existing .bak; current file unparseable');
+          AppLogger.debug('PendingTransferOperationStore', 'Preserving existing .bak; current file unparseable');
         }
         try {
           file.deleteSync();
@@ -847,8 +843,7 @@ class PendingTransferOperationStore {
       tmpFile.renameSync(file.path);
       _previouslyEstablishedPrimary = true;
     } catch (e) {
-      debugPrint(
-          '[PendingTransferOperationStore] Critical error saving to disk: $e');
+      AppLogger.warn('PendingTransferOperationStore', 'Critical error saving to disk: $e');
       rethrow;
     }
   }
@@ -1150,9 +1145,7 @@ class PendingTransferOperationStore {
         // PRESERVE EARLIER UNCERTAIN ATTEMPTS:
         // A rejection of a subsequent invocation must NOT classify an earlier invocation as rolled back!
         if (op.status == 'outcome_uncertain') {
-          debugPrint(
-            '[PendingTransferOperationStore] Retaining outcome_uncertain for $operationId: subsequent invocation rejection cannot prove rollback of earlier uncertain attempt.',
-          );
+          AppLogger.warn('PendingTransferOperationStore', 'Retaining outcome_uncertain for $operationId: subsequent invocation rejection cannot prove rollback of earlier uncertain attempt.');
           return;
         }
         _cache[operationId] = op.copyWith(

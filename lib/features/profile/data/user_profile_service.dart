@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../../../core/auth/auth_service.dart';
 import '../domain/models/user_profile.dart';
 import 'user_profile_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Application service managing authenticated user profile state.
 ///
@@ -122,7 +123,7 @@ class UserProfileService extends ChangeNotifier {
       notifyListeners();
       return profile;
     } catch (e) {
-      debugPrint('[UserProfileService] loadProfile failed: $e');
+      AppLogger.warn('UserProfileService', 'loadProfile failed: $e');
       if (AuthService.instance.currentUser?.id == user.id) {
         _lastError = e.toString();
         _isLoading = false;
@@ -188,7 +189,7 @@ class UserProfileService extends ChangeNotifier {
       }
       return updated;
     } catch (e) {
-      debugPrint('[UserProfileService] updateProfileDetails failed: $e');
+      AppLogger.warn('UserProfileService', 'updateProfileDetails failed: $e');
       if (AuthService.instance.currentUser?.id == user.id) {
         _lastError = e.toString();
         _isLoading = false;

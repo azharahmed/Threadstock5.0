@@ -10,6 +10,7 @@ import '../../../../core/auth/authorization_service.dart';
 import '../../../../core/business/current_business_service.dart';
 import '../../../../core/config/app_preferences_service.dart';
 import '../../../../core/events/reporting_refresh_coordinator.dart';
+import '../../../../core/money/money_minor.dart';
 import '../../../../core/storage/signed_media_url_service.dart';
 import '../../../../core/responsive/desktop_layout.dart';
 import '../../../../core/utils/money_parser.dart';

@@ -119,7 +119,7 @@ class AppBootstrapService {
   /// Uses single-flight Future so concurrent callers reuse the in-flight result.
   static Future<BootstrapResult> bootstrap({SupabaseClient? client}) {
     if (_inFlightBootstrap != null) {
-      debugPrint('[AppBootstrapService] Reusing in-flight bootstrap Future.');
+      AppLogger.debug('AppBootstrapService', 'Reusing in-flight bootstrap Future.');
       return _inFlightBootstrap!;
     }
 
@@ -155,10 +155,8 @@ class AppBootstrapService {
 
     if (validationResult == AuthValidationResult.unauthenticated ||
         validationResult == AuthValidationResult.invalidSession) {
-      debugPrint(
-        '[AppBootstrapService] No active authenticated session. Routing to Login.',
-      );
-      debugPrint('[Router] destination=${AppRoutes.login}');
+      AppLogger.debug('AppBootstrapService', 'No active authenticated session. Routing to Login.');
+      AppLogger.debug('Router', 'destination=${AppRoutes.login}');
       final result = const BootstrapResult(
         initialRoute: AppRoutes.login,
         businessId: null,
@@ -173,10 +171,8 @@ class AppBootstrapService {
     }
 
     if (validationResult == AuthValidationResult.networkError) {
-      debugPrint(
-        '[AppBootstrapService] Session validation blocked by network. Routing to connection error.',
-      );
-      debugPrint('[Router] destination=${AppRoutes.connectionError}');
+      AppLogger.warn('AppBootstrapService', 'Session validation blocked by network. Routing to connection error.');
+      AppLogger.debug('Router', 'destination=${AppRoutes.connectionError}');
       final result = const BootstrapResult(
         initialRoute: AppRoutes.connectionError,
         businessId: null,
@@ -193,10 +189,8 @@ class AppBootstrapService {
 
     final user = AuthService.instance.currentUser;
     if (user == null) {
-      debugPrint(
-        '[AppBootstrapService] No active authenticated session. Routing to Login.',
-      );
-      debugPrint('[Router] destination=${AppRoutes.login}');
+      AppLogger.debug('AppBootstrapService', 'No active authenticated session. Routing to Login.');
+      AppLogger.debug('Router', 'destination=${AppRoutes.login}');
       final result = const BootstrapResult(
         initialRoute: AppRoutes.login,
         businessId: null,
@@ -210,7 +204,7 @@ class AppBootstrapService {
       return result;
     }
 
-    debugPrint('[AppBootstrapService] Authenticated user active: ${user.id}');
+    AppLogger.debug('AppBootstrapService', 'Authenticated user active: ${user.id}');
 
     // 2. Query businesses & determine current business using server-authoritative precedence
     final businessService = CurrentBusinessService.instance;
@@ -220,8 +214,8 @@ class AppBootstrapService {
         forceRefresh: true,
       );
     } on BusinessResolutionNetworkException catch (e) {
-      debugPrint('[AppBootstrapService] Business resolution network error: $e');
-      debugPrint('[Router] destination=${AppRoutes.connectionError}');
+      AppLogger.warn('AppBootstrapService', 'Business resolution network error: $e');
+      AppLogger.debug('Router', 'destination=${AppRoutes.connectionError}');
       final result = BootstrapResult(
         initialRoute: AppRoutes.connectionError,
         businessId: null,
@@ -236,8 +230,8 @@ class AppBootstrapService {
       return result;
     } catch (e) {
       if (AuthNetworkUtils.isNetworkError(e)) {
-        debugPrint('[Bootstrap] businessResolution=network_error');
-        debugPrint('[Router] destination=${AppRoutes.connectionError}');
+        AppLogger.debug('Bootstrap', 'businessResolution=network_error');
+        AppLogger.debug('Router', 'destination=${AppRoutes.connectionError}');
         final result = BootstrapResult(
           initialRoute: AppRoutes.connectionError,
           businessId: null,
@@ -256,10 +250,8 @@ class AppBootstrapService {
 
     // Genuinely successful query with ZERO accessible businesses -> route to onboarding
     if (resolvedBizId == null) {
-      debugPrint(
-        '[AppBootstrapService] No accessible businesses found. Routing to onboarding.',
-      );
-      debugPrint('[Router] destination=${AppRoutes.onboarding}');
+      AppLogger.debug('AppBootstrapService', 'No accessible businesses found. Routing to onboarding.');
+      AppLogger.debug('Router', 'destination=${AppRoutes.onboarding}');
       final result = const BootstrapResult(
         initialRoute: AppRoutes.onboarding,
         businessId: null,
@@ -273,9 +265,7 @@ class AppBootstrapService {
       return result;
     }
 
-    debugPrint(
-      '[AppBootstrapService] Resolved active business: $resolvedBizId',
-    );
+    AppLogger.debug('AppBootstrapService', 'Resolved active business: $resolvedBizId');
 
     final locationActor = AuthService.authGeneration;
     bool isCurrentLocationScope() =>
@@ -292,10 +282,8 @@ class AppBootstrapService {
       );
     } catch (e) {
       if (AuthNetworkUtils.isNetworkError(e)) {
-        debugPrint(
-          '[AppBootstrapService] Authorization refresh network error: $e',
-        );
-        debugPrint('[Router] destination=${AppRoutes.connectionError}');
+        AppLogger.warn('AppBootstrapService', 'Authorization refresh network error: $e');
+        AppLogger.debug('Router', 'destination=${AppRoutes.connectionError}');
         final result = BootstrapResult(
           initialRoute: AppRoutes.connectionError,
           businessId: resolvedBizId,
@@ -371,17 +359,13 @@ class AppBootstrapService {
       if (isCompleted) {
         targetRoute = AppRoutes.overview;
         effectiveStep = 7;
-        debugPrint(
-          '[AppBootstrapService] Business $resolvedBizId onboarding is COMPLETE -> Overview.',
-        );
-        debugPrint('[Router] destination=${AppRoutes.overview}');
+        AppLogger.debug('AppBootstrapService', 'Business $resolvedBizId onboarding is COMPLETE -> Overview.');
+        AppLogger.debug('Router', 'destination=${AppRoutes.overview}');
       } else {
         effectiveStep = evaluation?.firstIncompleteStep ?? progress.firstIncompleteStep;
         targetRoute = routeForStep(effectiveStep);
-        debugPrint(
-          '[AppBootstrapService] Business $resolvedBizId onboarding IN-PROGRESS -> Step $effectiveStep ($targetRoute).',
-        );
-        debugPrint('[Router] destination=$targetRoute');
+        AppLogger.debug('AppBootstrapService', 'Business $resolvedBizId onboarding IN-PROGRESS -> Step $effectiveStep ($targetRoute).');
+        AppLogger.debug('Router', 'destination=$targetRoute');
       }
 
       final result = BootstrapResult(
@@ -400,23 +384,19 @@ class AppBootstrapService {
           businessService.currentBusiness?.legalName ??
           progress.businessName ??
           'Unknown';
-      debugPrint(
-        '[Bootstrap Diagnostics]\n'
+      AppLogger.debug('AppBootstrapService', '[Bootstrap Diagnostics]\n'
         'authUser: ${user.id}\n'
         'currentBusiness:\n$resolvedBizId\n\n'
         'businessName:\n$currentBizName\n\n'
         'onboarding:\n${isCompleted ? "complete" : "in_progress"}\n\n'
         'currentStep:\n$effectiveStep\n\n'
-        'route:\n$targetRoute',
-      );
+        'route:\n$targetRoute');
 
       return result;
     } catch (e) {
       if (AuthNetworkUtils.isNetworkError(e)) {
-        debugPrint(
-          '[AppBootstrapService] Onboarding evaluation network error: $e',
-        );
-        debugPrint('[Router] destination=${AppRoutes.connectionError}');
+        AppLogger.warn('AppBootstrapService', 'Onboarding evaluation network error: $e');
+        AppLogger.debug('Router', 'destination=${AppRoutes.connectionError}');
         final result = BootstrapResult(
           initialRoute: AppRoutes.connectionError,
           businessId: resolvedBizId,

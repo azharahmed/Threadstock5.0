@@ -8,6 +8,7 @@ import '../../inventory/domain/services/product_image_resolver.dart';
 import 'pending_transfer_operation_store.dart';
 import 'package:threadstock/core/network/supabase_pagination.dart';
 import 'package:threadstock/core/storage/signed_media_url_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class TransfersRepository {
   TransfersRepository({this.client});
@@ -209,20 +210,16 @@ class TransfersRepository {
         if (e.code == '42501' ||
             e.message.toLowerCase().contains('permission denied') ||
             e.message.toLowerCase().contains('not authorized')) {
-          debugPrint(
-            '[TransfersRepository] list_stock_transfers RPC permission denied (${e.code}): ${e.message}',
-          );
+          AppLogger.warn('TransfersRepository', 'list_stock_transfers RPC permission denied (${e.code}): ${e.message}');
           rethrow;
         }
         if (e.code == '42703') {
-          debugPrint(
-            '[TransfersRepository] list_stock_transfers RPC 42703 undefined_column: ${e.message}',
-          );
+          AppLogger.debug('TransfersRepository', 'list_stock_transfers RPC 42703 undefined_column: ${e.message}');
         } else {
-          debugPrint('[TransfersRepository] list_stock_transfers RPC error: $e');
+          AppLogger.warn('TransfersRepository', 'list_stock_transfers RPC error: $e');
         }
       } else {
-        debugPrint('[TransfersRepository] list_stock_transfers RPC error: $e');
+        AppLogger.warn('TransfersRepository', 'list_stock_transfers RPC error: $e');
       }
     }
 
@@ -262,12 +259,10 @@ class TransfersRepository {
       return list;
     } catch (e, st) {
       if (e is PostgrestException && e.code == '42703') {
-        debugPrint(
-          '[TransfersRepository] direct table query 42703 undefined_column error: ${e.message}',
-        );
+        AppLogger.warn('TransfersRepository', 'direct table query 42703 undefined_column error: ${e.message}');
         rethrow;
       }
-      debugPrint('[TransfersRepository] direct table query error: $e\n$st');
+      AppLogger.warn('TransfersRepository', 'direct table query error: $e\n$st');
       rethrow;
     }
   }
@@ -326,12 +321,10 @@ class TransfersRepository {
       }
     } catch (e) {
       if (e is PostgrestException && e.code == '42703') {
-        debugPrint(
-          '[TransfersRepository] create_stock_transfer 42703 undefined_column: ${e.message}',
-        );
+        AppLogger.debug('TransfersRepository', 'create_stock_transfer 42703 undefined_column: ${e.message}');
         rethrow;
       }
-      debugPrint('[TransfersRepository] create_stock_transfer error: $e');
+      AppLogger.warn('TransfersRepository', 'create_stock_transfer error: $e');
       rethrow;
     }
 
@@ -415,13 +408,11 @@ class TransfersRepository {
         if (e.code == '42501' ||
             e.message.toLowerCase().contains('permission denied') ||
             e.message.toLowerCase().contains('not authorized')) {
-          debugPrint(
-            '[TransfersRepository] getTransferDetails permission denied (${e.code}): ${e.message}',
-          );
+          AppLogger.warn('TransfersRepository', 'getTransferDetails permission denied (${e.code}): ${e.message}');
           rethrow;
         }
       }
-      debugPrint('[TransfersRepository] getTransferDetails error: $e');
+      AppLogger.warn('TransfersRepository', 'getTransferDetails error: $e');
       rethrow;
     }
   }
@@ -468,7 +459,7 @@ class TransfersRepository {
       }
       throw Exception('Unexpected empty or null response from ship_stock_transfer');
     } catch (e) {
-      debugPrint('[TransfersRepository] ship_stock_transfer error: $e');
+      AppLogger.warn('TransfersRepository', 'ship_stock_transfer error: $e');
       rethrow;
     }
   }
@@ -586,7 +577,7 @@ class TransfersRepository {
       }
       throw Exception('Unexpected empty or null response from receive_stock_transfer');
     } catch (e) {
-      debugPrint('[TransfersRepository] receive_stock_transfer error: $e');
+      AppLogger.warn('TransfersRepository', 'receive_stock_transfer error: $e');
       rethrow;
     }
   }
@@ -706,7 +697,7 @@ class TransfersRepository {
           errorDetails: e.toString(),
         );
       }
-      debugPrint('[TransfersRepository] resolve_transfer_discrepancy error: $e');
+      AppLogger.warn('TransfersRepository', 'resolve_transfer_discrepancy error: $e');
       rethrow;
     }
   }
@@ -760,7 +751,7 @@ class TransfersRepository {
       }
       throw Exception('Unexpected empty or null response from cancel_stock_transfer');
     } catch (e) {
-      debugPrint('[TransfersRepository] cancel_stock_transfer error: $e');
+      AppLogger.warn('TransfersRepository', 'cancel_stock_transfer error: $e');
       rethrow;
     }
   }
@@ -961,7 +952,7 @@ class TransfersRepository {
           errorDetails: e.toString(),
         );
       }
-      debugPrint('[TransfersRepository] recover_resolved_transfer_stock error: $e');
+      AppLogger.warn('TransfersRepository', 'recover_resolved_transfer_stock error: $e');
       rethrow;
     }
   }
@@ -1002,7 +993,7 @@ class TransfersRepository {
           rethrow;
         }
       }
-      debugPrint('[TransfersRepository] getTransferRecoveries error: $e');
+      AppLogger.warn('TransfersRepository', 'getTransferRecoveries error: $e');
       rethrow;
     }
   }
@@ -1160,9 +1151,7 @@ class TransfersRepository {
             if (vid != null) balanceMap[vid] = qty;
           }
         } catch (bErr) {
-          debugPrint(
-            '[TransfersRepository] inventory_balances query error: $bErr',
-          );
+          AppLogger.warn('TransfersRepository', 'inventory_balances query error: $bErr');
           rethrow;
         }
       }
@@ -1268,9 +1257,7 @@ class TransfersRepository {
       }
       return result;
     } catch (e) {
-      debugPrint(
-        '[TransfersRepository] getTransferPickableVariants error: $e',
-      );
+      AppLogger.warn('TransfersRepository', 'getTransferPickableVariants error: $e');
       rethrow;
     }
   }

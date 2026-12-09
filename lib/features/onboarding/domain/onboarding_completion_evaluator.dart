@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/auth/auth_service.dart';
@@ -6,6 +5,7 @@ import '../../../core/business/current_business_service.dart';
 import '../../inventory/data/location_repository.dart';
 import '../data/onboarding_repository.dart';
 import 'models/onboarding_progress.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class OnboardingEvaluation {
   final String? businessId;
@@ -205,9 +205,7 @@ class OnboardingCompletionEvaluator {
   /// Authoritative evaluation function inspecting persisted milestones in Supabase.
   Future<OnboardingEvaluation> evaluateOnboardingState(String businessId) {
     if (_inFlightEvaluations.containsKey(businessId)) {
-      debugPrint(
-        '[OnboardingCompletionEvaluator] Reusing in-flight evaluation for $businessId',
-      );
+      AppLogger.debug('OnboardingCompletionEvaluator', 'Reusing in-flight evaluation for $businessId');
       return _inFlightEvaluations[businessId]!;
     }
     final future = evaluateBusiness(businessId).whenComplete(() {

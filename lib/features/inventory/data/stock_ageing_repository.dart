@@ -484,9 +484,7 @@ class StockAgeingRepository {
       try {
         res = await queryBuilder(offset, offset + pageSize - 1);
       } catch (e) {
-        debugPrint(
-          '[Pagination] Fetch failed on page $pages for $entityName: $e',
-        );
+        AppLogger.warn('Pagination', 'Fetch failed on page $pages for $entityName: $e');
         rethrow;
       }
 
@@ -925,7 +923,7 @@ class StockAgeingRepository {
 
       return summary;
     } catch (e, st) {
-      debugPrint('[StockAgeingRepository] Error loading stock ageing: $e\n$st');
+      AppLogger.warn('StockAgeingRepository', 'Error loading stock ageing: $e\n$st');
       if (e is! StateError && e is! TypeError && e is! FormatException) {
         final errKind = classifyInsightsError(e);
         if (errKind == InsightsErrorKind.transientError) {

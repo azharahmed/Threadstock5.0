@@ -522,7 +522,7 @@ class AppShellState extends State<AppShell> {
 
       // Guard against account changes during discovery load
       if (isStale()) {
-        debugPrint('[AppShell] Aborting business switch: account or auth changed during discovery.');
+        AppLogger.debug('AppShell', 'Aborting business switch: account or auth changed during discovery.');
         return;
       }
 
@@ -542,7 +542,7 @@ class AppShellState extends State<AppShell> {
 
       // Guard against account changes during onboarding load
       if (isStale()) {
-        debugPrint('[AppShell] Aborting business switch: account or auth changed during onboarding load.');
+        AppLogger.debug('AppShell', 'Aborting business switch: account or auth changed during onboarding load.');
         return;
       }
 
@@ -552,7 +552,7 @@ class AppShellState extends State<AppShell> {
 
       // Guard against account changes during permission refresh
       if (isStale()) {
-        debugPrint('[AppShell] Aborting business switch: account or auth changed during permission refresh.');
+        AppLogger.debug('AppShell', 'Aborting business switch: account or auth changed during permission refresh.');
         return;
       }
 
@@ -605,12 +605,12 @@ class AppShellState extends State<AppShell> {
         );
       }
     } catch (e) {
-      debugPrint('[AppShell] Failed business switch to $newBusinessId: $e');
+      AppLogger.warn('AppShell', 'Failed business switch to $newBusinessId: $e');
 
       // CRITICAL: A stale operation must never restore an old account’s business,
       // refresh permissions for that old context, or announce error across account boundaries.
       if (isStale()) {
-        debugPrint('[AppShell] Stale account in error recovery: skipping rollback and UI.');
+        AppLogger.warn('AppShell', 'Stale account in error recovery: skipping rollback and UI.');
         return;
       }
 
@@ -624,14 +624,12 @@ class AppShellState extends State<AppShell> {
           businessId: previousBusinessId,
         );
       } catch (err) {
-        debugPrint(
-          '[AppShell] Warning refreshing authorization during error recovery: $err',
-        );
+        AppLogger.warn('AppShell', 'Warning refreshing authorization during error recovery: $err');
       }
 
       // Guard again after async permission refresh in error recovery
       if (isStale()) {
-        debugPrint('[AppShell] Stale account after error recovery refresh: skipping UI.');
+        AppLogger.warn('AppShell', 'Stale account after error recovery refresh: skipping UI.');
         return;
       }
 

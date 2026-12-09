@@ -1,5 +1,5 @@
 name: threadstock
-description: "A new Flutter project."
+description: "ThreadStock 5.0 — Fashion retail inventory, multi-location POS, and commerce operating system."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -43,7 +43,6 @@ dependencies:
   url_launcher: ^6.3.2
   share_plus: ^12.0.2
   intl: ^0.20.3
-  google_maps_flutter: ^2.18.1
   collection: ^1.19.0
   flutter_riverpod: ^2.6.1
 

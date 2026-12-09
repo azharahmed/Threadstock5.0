@@ -205,7 +205,7 @@ extension _OnboardingStepsCatalogReview on _OnboardingPageState {
           businessId: bizId,
         );
       } catch (e) {
-        debugPrint('[OnboardingPage] Notice refreshing authorization: $e');
+        AppLogger.warn('OnboardingPage', 'Notice refreshing authorization: $e');
       }
     }
     if (!mounted) return;
@@ -297,7 +297,7 @@ extension _OnboardingStepsCatalogReview on _OnboardingPageState {
     try {
       await AuthService.instance.signOut();
     } catch (e) {
-      debugPrint('[OnboardingPage] Error signing out: $e');
+      AppLogger.warn('OnboardingPage', 'Error signing out: $e');
     }
 
     if (mounted && NavigationGuard.navigatorKey.currentState == null) {

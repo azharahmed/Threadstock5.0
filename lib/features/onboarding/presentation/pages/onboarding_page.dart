@@ -27,6 +27,7 @@ import '../../data/onboarding_repository.dart';
 import '../../domain/models/onboarding_progress.dart';
 import '../widgets/google_location_map_view.dart';
 import '../widgets/team_onboarding_view.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 part 'onboarding_parts/onboarding_widgets.dart';
 part 'onboarding_parts/onboarding_persistence.dart';

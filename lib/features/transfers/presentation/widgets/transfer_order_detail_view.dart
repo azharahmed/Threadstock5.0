@@ -8,6 +8,7 @@ import '../../../../core/business/current_business_service.dart';
 import '../../../../core/widgets/threadstock_hover_row.dart';
 import '../../data/transfers_repository.dart';
 import '../../data/pending_transfer_operation_store.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 part 'transfer_detail_parts/transfer_detail_models.dart';
 part 'transfer_detail_parts/transfer_detail_discrepancy_recovery.dart';

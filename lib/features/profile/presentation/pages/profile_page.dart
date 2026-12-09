@@ -4,11 +4,13 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/auth/auth_service.dart';
+import '../../../../core/providers/app_providers.dart';
 import '../../../../core/responsive/desktop_layout.dart';
 import '../../data/user_profile_service.dart';
 import '../../data/user_session_service.dart';
 import '../../domain/models/user_profile.dart';
 import '../../domain/models/user_session.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, this.onConfigureNotifications});
@@ -263,9 +265,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final newLast = _lastNameController.text.trim();
     final newPhone = _phoneController.text.trim();
 
-    debugPrint(
-      '[SAVE_TRACE] _handleSavePersonalDetails: newFirst="$newFirst", current="${current?.firstName}", newPhone="$newPhone", currentPhone="${current?.phone}"',
-    );
+    AppLogger.debug('SAVE_TRACE', '_handleSavePersonalDetails: newFirst="$newFirst", current="${current?.firstName}", newPhone="$newPhone", currentPhone="${current?.phone}"');
 
     if (newFirst.isEmpty) {
       _showErrorSnackbar('Please enter your first name.');
@@ -283,7 +283,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
 
     if (!_hasUnsavedProfileChanges) {
-      debugPrint('[SAVE_TRACE] Unchanged detected. Showing info snackbar.');
+      AppLogger.debug('SAVE_TRACE', 'Unchanged detected. Showing info snackbar.');
       _showInfoSnackbar('No changes detected to update.');
       return;
     }
@@ -305,16 +305,16 @@ class _ProfilePageState extends State<ProfilePage> {
       _syncProfileToControllers(updated);
 
       if (updated.syncWarning != null) {
-        debugPrint('[SAVE_TRACE] updateProfileDetails succeeded with partial sync warning: ${updated.syncWarning}');
+        AppLogger.warn('SAVE_TRACE', 'updateProfileDetails succeeded with partial sync warning: ${updated.syncWarning}');
         _showInfoSnackbar('Profile saved in database (Warning: ${updated.syncWarning})');
       } else {
-        debugPrint('[SAVE_TRACE] updateProfileDetails succeeded! Showing success snackbar.');
+        AppLogger.debug('SAVE_TRACE', 'updateProfileDetails succeeded! Showing success snackbar.');
         _showSuccessSnackbar('Profile details updated successfully.');
       }
     } catch (e) {
       if (!mounted) return;
       if (AuthService.instance.currentUser?.id != authUser.id) return;
-      debugPrint('[SAVE_TRACE] updateProfileDetails caught error: $e');
+      AppLogger.warn('SAVE_TRACE', 'updateProfileDetails caught error: $e');
       final errorMsg = e is PostgrestException
           ? e.message
           : (e is AuthException ? e.message : e.toString().replaceAll('Exception: ', ''));
@@ -403,13 +403,19 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  UserSessionService get _sessionService => readProviderOrFallback(
+    context,
+    userSessionServiceProvider,
+    () => UserSessionService.instance,
+  );
+
   Future<void> _loadActiveSessions() async {
     setState(() {
       _isLoadingSessions = true;
       _sessionsError = null;
     });
     try {
-      final sessions = await UserSessionService.instance.getActiveSessions();
+      final sessions = await _sessionService.getActiveSessions();
       if (!mounted) return;
       setState(() {
         _activeSessions = sessions;
@@ -427,7 +433,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _handleSignOutAllOtherSessions() async {
     if (_isSigningOutOtherSessions) return;
 
-    if (!UserSessionService.instance.canExecuteBulkSignOut) {
+    if (!_sessionService.canExecuteBulkSignOut) {
       _showErrorSnackbar('You must be signed in to manage sessions.');
       return;
     }
@@ -441,7 +447,7 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => _isSigningOutOtherSessions = true);
 
     try {
-      await UserSessionService.instance.signOutAllOtherSessions();
+      await _sessionService.signOutAllOtherSessions();
       if (!mounted) return;
       if (AuthService.instance.currentUser?.id != currentUserId) return;
       _showSuccessSnackbar('Signed out of all other sessions.');
@@ -1312,7 +1318,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 else
                   InkWell(
                     onTap: (_isLoadingSessions ||
-                            !UserSessionService.instance.canExecuteBulkSignOut)
+                            !_sessionService.canExecuteBulkSignOut)
                         ? null
                         : _handleSignOutAllOtherSessions,
                     borderRadius: BorderRadius.circular(4),

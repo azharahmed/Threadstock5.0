@@ -19,7 +19,7 @@ extension SalesRepositoryCustomers on SalesRepository {
             .map((r) => Customer.fromJson(r as Map<String, dynamic>))
             .toList();
       } catch (e) {
-        debugPrint('[SalesRepository] Error fetching customers: $e');
+        AppLogger.warn('SalesRepository', 'Error fetching customers: $e');
       }
     }
     final list =
@@ -62,7 +62,7 @@ extension SalesRepositoryCustomers on SalesRepository {
             .map((r) => Customer.fromJson(r as Map<String, dynamic>))
             .toList();
       } catch (e) {
-        debugPrint('[SalesRepository] Error fetching recent customers: $e');
+        AppLogger.warn('SalesRepository', 'Error fetching recent customers: $e');
       }
     }
 
@@ -156,7 +156,7 @@ extension SalesRepositoryCustomers on SalesRepository {
         }
         return results;
       } catch (e) {
-        debugPrint('[SalesRepository] Error searching customers: $e');
+        AppLogger.warn('SalesRepository', 'Error searching customers: $e');
       }
     }
 
@@ -259,7 +259,7 @@ extension SalesRepositoryCustomers on SalesRepository {
           }
         }
       } catch (e) {
-        debugPrint('[SalesRepository] Error checking duplicate customer: $e');
+        AppLogger.warn('SalesRepository', 'Error checking duplicate customer: $e');
       }
     }
 
@@ -344,7 +344,7 @@ extension SalesRepositoryCustomers on SalesRepository {
           return created;
         }
       } catch (e) {
-        debugPrint('[SalesRepository] Error creating customer: $e');
+        AppLogger.warn('SalesRepository', 'Error creating customer: $e');
         return null;
       }
     }
@@ -396,7 +396,7 @@ extension SalesRepositoryCustomers on SalesRepository {
           return updated;
         }
       } catch (e) {
-        debugPrint('[SalesRepository] Error updating customer: $e');
+        AppLogger.warn('SalesRepository', 'Error updating customer: $e');
         return null;
       }
     }
@@ -451,9 +451,7 @@ extension SalesRepositoryCustomers on SalesRepository {
           );
         }
       } catch (e) {
-        debugPrint(
-          '[SalesRepository] get_customer_reporting_metrics RPC fallback: $e',
-        );
+        AppLogger.warn('SalesRepository', 'get_customer_reporting_metrics RPC fallback: $e');
       }
 
       try {
@@ -497,9 +495,7 @@ extension SalesRepositoryCustomers on SalesRepository {
               }
             }
           } catch (e) {
-            debugPrint(
-              '[SalesRepository] Error fetching return rows for metrics: $e',
-            );
+            AppLogger.warn('SalesRepository', 'Error fetching return rows for metrics: $e');
           }
         }
 
@@ -509,9 +505,7 @@ extension SalesRepositoryCustomers on SalesRepository {
           returnRows: returnRows,
         );
       } catch (e) {
-        debugPrint(
-          '[SalesRepository] Error fetching customer metrics from Supabase: $e',
-        );
+        AppLogger.warn('SalesRepository', 'Error fetching customer metrics from Supabase: $e');
       }
     }
 
@@ -831,7 +825,7 @@ extension SalesRepositoryCustomers on SalesRepository {
               }
             }
           } catch (e) {
-            debugPrint('[SalesRepository] Error fetching return rows: $e');
+            AppLogger.warn('SalesRepository', 'Error fetching return rows: $e');
           }
         }
 
@@ -856,9 +850,7 @@ extension SalesRepositoryCustomers on SalesRepository {
           imagesMap: imagesMap,
         );
       } catch (e) {
-        debugPrint(
-          '[SalesRepository] Error fetching customer purchase history: $e',
-        );
+        AppLogger.warn('SalesRepository', 'Error fetching customer purchase history: $e');
       }
     }
 

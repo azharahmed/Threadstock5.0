@@ -193,7 +193,7 @@ class PurchasingRepository {
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList();
     } catch (e) {
-      debugPrint('[PurchasingRepository] getPurchaseOrders error: $e');
+      AppLogger.warn('PurchasingRepository', 'getPurchaseOrders error: $e');
       return [];
     }
   }
@@ -286,9 +286,7 @@ class PurchasingRepository {
         return Map<String, dynamic>.from(rpcRes as Map);
       }
     } catch (rpcError) {
-      debugPrint(
-        '[PurchasingRepository] create_purchase_order RPC failed, falling back to direct table insert: $rpcError',
-      );
+      AppLogger.warn('PurchasingRepository', 'create_purchase_order RPC failed, falling back to direct table insert: $rpcError');
     }
 
     // 2. Direct table insert fallback
@@ -464,7 +462,7 @@ class PurchasingRepository {
             }
           }
         } catch (vErr) {
-          debugPrint('[PurchasingRepository] Variant enrichment error: $vErr');
+          AppLogger.warn('PurchasingRepository', 'Variant enrichment error: $vErr');
         }
       }
 
@@ -509,7 +507,7 @@ class PurchasingRepository {
             }
           }
         } catch (mErr) {
-          debugPrint('[PurchasingRepository] Media enrichment error: $mErr');
+          AppLogger.warn('PurchasingRepository', 'Media enrichment error: $mErr');
         }
       }
 
@@ -715,7 +713,7 @@ class PurchasingRepository {
           );
         }
       } catch (invalErr) {
-        debugPrint('[PurchasingRepository] Cache invalidation note: $invalErr');
+        AppLogger.debug('PurchasingRepository', 'Cache invalidation note: $invalErr');
       }
 
       return result;
@@ -790,7 +788,7 @@ class PurchasingRepository {
 
       return business?['id'] as String?;
     } catch (e) {
-      debugPrint('[PurchasingRepository] Error resolving business_id: $e');
+      AppLogger.warn('PurchasingRepository', 'Error resolving business_id: $e');
       return null;
     }
   }
@@ -816,19 +814,13 @@ class PurchasingRepository {
 
     final sb = _resolvedClient;
     if (sb == null || sb.auth.currentUser == null) {
-      debugPrint(
-        '[PurchasingRepository] Cannot fetch purchasable variants: client unauthenticated or null.',
-      );
+      AppLogger.warn('PurchasingRepository', 'Cannot fetch purchasable variants: client unauthenticated or null.');
       throw Exception('Authentication required to load purchasing catalog.');
     }
 
     try {
-      debugPrint(
-        '[PurchasingDiagnostics] Current business ID: $resolvedBusinessId',
-      );
-      debugPrint(
-        '[PurchasingDiagnostics] Destination location ID: $destinationLocationId',
-      );
+      AppLogger.debug('PurchasingDiagnostics', 'Current business ID: $resolvedBusinessId');
+      AppLogger.debug('PurchasingDiagnostics', 'Destination location ID: $destinationLocationId');
 
       // 1. Fetch products and stock-bearing variants with color-aware media
       final prodRows = await sb
@@ -869,12 +861,8 @@ class PurchasingRepository {
         final vList = (p['product_variants'] as List? ?? []);
         rawVariantsCount += vList.length;
       }
-      debugPrint(
-        '[PurchasingDiagnostics] Raw products returned: ${rawProducts.length}',
-      );
-      debugPrint(
-        '[PurchasingDiagnostics] Raw variants returned: $rawVariantsCount',
-      );
+      AppLogger.debug('PurchasingDiagnostics', 'Raw products returned: ${rawProducts.length}');
+      AppLogger.debug('PurchasingDiagnostics', 'Raw variants returned: $rawVariantsCount');
 
       // 2. Fetch suppliers mapping safely (isolated query, no fragile joins)
       final Map<String, String> supplierMap = {};
@@ -891,7 +879,7 @@ class PurchasingRepository {
           }
         }
       } catch (sErr) {
-        debugPrint('[PurchasingRepository] suppliers lookup error: $sErr');
+        AppLogger.warn('PurchasingRepository', 'suppliers lookup error: $sErr');
       }
 
       // 3. Location balances for destination if provided (display-only, never filters out items)
@@ -917,9 +905,7 @@ class PurchasingRepository {
             if (vid != null) availableMap[vid] = qty;
           }
         } catch (bErr) {
-          debugPrint(
-            '[PurchasingRepository] inventory_balances query error: $bErr',
-          );
+          AppLogger.warn('PurchasingRepository', 'inventory_balances query error: $bErr');
         }
       }
 
@@ -1021,17 +1007,11 @@ class PurchasingRepository {
         }
       }
 
-      debugPrint(
-        '[PurchasingDiagnostics] Products after status filter: $productsAfterStatusFilter',
-      );
-      debugPrint(
-        '[PurchasingDiagnostics] Variants after status filter: ${result.length}',
-      );
+      AppLogger.debug('PurchasingDiagnostics', 'Products after status filter: $productsAfterStatusFilter');
+      AppLogger.debug('PurchasingDiagnostics', 'Variants after status filter: ${result.length}');
       return result;
     } catch (e, st) {
-      debugPrint(
-        '[PurchasingRepository] getPurchasableVariants error: $e\n$st',
-      );
+      AppLogger.warn('PurchasingRepository', 'getPurchasableVariants error: $e\n$st');
       rethrow;
     }
   }
@@ -1053,7 +1033,7 @@ class PurchasingRepository {
             .eq('id', productId);
         return true;
       } catch (e) {
-        debugPrint('[PurchasingRepository] linkProductToSupplier error: $e');
+        AppLogger.warn('PurchasingRepository', 'linkProductToSupplier error: $e');
         return false;
       }
     }

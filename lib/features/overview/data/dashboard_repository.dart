@@ -446,7 +446,7 @@ class DashboardRepository {
           stockHealthPercentages['outOfStock'] = '${(outRatio * 100).round()}%';
         }
       } catch (e) {
-        debugPrint('[DashboardRepository] Error fetching inventory: $e');
+        AppLogger.warn('DashboardRepository', 'Error fetching inventory: $e');
       }
 
       // -----------------------------------------------------------------------
@@ -515,7 +515,7 @@ class DashboardRepository {
                 .where((r) => r.createdAt.isAfter(thirtyDaysAgo.toUtc()))
                 .toList();
           } catch (e) {
-            debugPrint('[DashboardRepository] Error fetching returns for categories: $e');
+            AppLogger.warn('DashboardRepository', 'Error fetching returns for categories: $e');
           }
 
           topCategories.addAll(
@@ -528,7 +528,7 @@ class DashboardRepository {
           );
         }
       } catch (e) {
-        debugPrint('[DashboardRepository] Error calculating categories: $e');
+        AppLogger.warn('DashboardRepository', 'Error calculating categories: $e');
       }
 
       // Query suppliers for this business
@@ -539,7 +539,7 @@ class DashboardRepository {
             .eq('business_id', resolvedBusinessId);
         supplierCount = (supplierRows as List).length;
       } catch (e) {
-        debugPrint('[DashboardRepository] Error fetching suppliers: $e');
+        AppLogger.warn('DashboardRepository', 'Error fetching suppliers: $e');
       }
 
       // -----------------------------------------------------------------------
@@ -582,7 +582,7 @@ class DashboardRepository {
             .limit(1);
         hasBusinessCompletedSale = (anySale as List).isNotEmpty;
       } catch (e) {
-        debugPrint('[DashboardRepository] Error checking lifetime completed sale: $e');
+        AppLogger.warn('DashboardRepository', 'Error checking lifetime completed sale: $e');
       }
 
       // Fetch last 10 completed sales & returns for chronological Recent Activity
@@ -608,9 +608,7 @@ class DashboardRepository {
           (salesRows as List).map((r) => Map<String, dynamic>.from(r as Map)),
         );
       } catch (e) {
-        debugPrint(
-          '[DashboardRepository] Error fetching sales for activity: $e',
-        );
+        AppLogger.warn('DashboardRepository', 'Error fetching sales for activity: $e');
       }
 
       try {
@@ -632,9 +630,7 @@ class DashboardRepository {
           });
         }
       } catch (e) {
-        debugPrint(
-          '[DashboardRepository] Error fetching returns for activity: $e',
-        );
+        AppLogger.warn('DashboardRepository', 'Error fetching returns for activity: $e');
       }
 
       // -----------------------------------------------------------------------
@@ -819,7 +815,7 @@ class DashboardRepository {
           });
         }
       } catch (e) {
-        debugPrint('[DashboardRepository] Error fetching ledger activity: $e');
+        AppLogger.warn('DashboardRepository', 'Error fetching ledger activity: $e');
       }
 
       // 3. Customer created activity & total count
@@ -906,7 +902,7 @@ class DashboardRepository {
         final poRows = await poQuery;
         openPurchaseOrdersCount = (poRows as List).length;
       } catch (e) {
-        debugPrint('[DashboardRepository] Error fetching open purchase orders: $e');
+        AppLogger.warn('DashboardRepository', 'Error fetching open purchase orders: $e');
       }
 
       // 6. Pending stock transfers (canonical statuses: draft/pending = awaiting dispatch, in_transit = awaiting receipt)
@@ -955,7 +951,7 @@ class DashboardRepository {
         transfersAwaitingDispatchCount = awaitingDispatch;
         transfersInTransitCount = inTransit;
       } catch (e) {
-        debugPrint('[DashboardRepository] Error fetching pending transfers: $e');
+        AppLogger.warn('DashboardRepository', 'Error fetching pending transfers: $e');
       }
 
       // Sort all combined activities newest first

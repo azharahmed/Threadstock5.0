@@ -168,15 +168,13 @@ extension SalesRepositoryHolds on SalesRepository {
         errorMessage: data['message'] as String? ?? 'Could not hold this sale',
       );
     } on PostgrestException catch (pe) {
-      debugPrint(
-        '[SalesRepository] PostgrestException holding sale: code=${pe.code} message=${pe.message} details=${pe.details}',
-      );
+      AppLogger.debug('SalesRepository', 'PostgrestException holding sale: code=${pe.code} message=${pe.message} details=${pe.details}');
       return CompleteSaleResult(
         success: false,
         errorMessage: SalesRepository.mapPostgrestError(pe),
       );
     } catch (e) {
-      debugPrint('[SalesRepository] Exception holding sale: $e');
+      AppLogger.warn('SalesRepository', 'Exception holding sale: $e');
       return const CompleteSaleResult(
         success: false,
         errorMessage: 'An unexpected error occurred while holding the sale.',
@@ -299,7 +297,7 @@ extension SalesRepositoryHolds on SalesRepository {
     SalesRepository.devListHeldSalesFailedCount++;
 
     final isNetwork = AuthNetworkUtils.isNetworkError(lastError);
-    debugPrint('[SalesRepository] Error listing held sales: $lastError');
+    AppLogger.warn('SalesRepository', 'Error listing held sales: $lastError');
 
     final staleSales = SalesRepository._lastKnownHeldSales[resolvedBusinessId];
     if (isNetwork) {
@@ -373,15 +371,13 @@ extension SalesRepositoryHolds on SalesRepository {
           availableQtyByVariant: availableQtyByVariant,
         );
       } on PostgrestException catch (pe) {
-        debugPrint(
-          '[SalesRepository] PostgrestException resuming held sale: code=${pe.code} message=${pe.message} details=${pe.details}',
-        );
+        AppLogger.debug('SalesRepository', 'PostgrestException resuming held sale: code=${pe.code} message=${pe.message} details=${pe.details}');
         return ResumeHeldSaleResult(
           success: false,
           errorMessage: SalesRepository.mapPostgrestError(pe),
         );
       } catch (e) {
-        debugPrint('[SalesRepository] Exception resuming held sale: $e');
+        AppLogger.warn('SalesRepository', 'Exception resuming held sale: $e');
         return const ResumeHeldSaleResult(
           success: false,
           errorMessage:
@@ -459,15 +455,13 @@ extension SalesRepositoryHolds on SalesRepository {
               data['message'] as String? ?? 'Could not discard this held sale',
         );
       } on PostgrestException catch (pe) {
-        debugPrint(
-          '[SalesRepository] PostgrestException discarding held sale: code=${pe.code} message=${pe.message} details=${pe.details}',
-        );
+        AppLogger.debug('SalesRepository', 'PostgrestException discarding held sale: code=${pe.code} message=${pe.message} details=${pe.details}');
         return CompleteSaleResult(
           success: false,
           errorMessage: SalesRepository.mapPostgrestError(pe),
         );
       } catch (e) {
-        debugPrint('[SalesRepository] Exception discarding held sale: $e');
+        AppLogger.warn('SalesRepository', 'Exception discarding held sale: $e');
         return const CompleteSaleResult(
           success: false,
           errorMessage:

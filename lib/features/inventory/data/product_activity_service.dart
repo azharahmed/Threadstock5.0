@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
 import '../../sales/data/sales_repository.dart';
 import '../domain/models/product_variant.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class ProductActivityEvent {
   final String id;
@@ -258,14 +259,10 @@ class ProductActivityService {
         }
       } catch (e, st) {
         if (e is PostgrestException && e.code == '42703') {
-          debugPrint(
-            '[ProductActivityService] 42703 undefined_column error: ${e.message}',
-          );
+          AppLogger.warn('ProductActivityService', '42703 undefined_column error: ${e.message}');
           rethrow;
         }
-        debugPrint(
-          '[ProductActivityService] Error fetching ledger activity: $e\n$st',
-        );
+        AppLogger.warn('ProductActivityService', 'Error fetching ledger activity: $e\n$st');
       }
 
       // Query sales table for any completed sales not captured in ledger
@@ -336,7 +333,7 @@ class ProductActivityService {
           );
         }
       } catch (e) {
-        debugPrint('[ProductActivityService] Error querying sale items: $e');
+        AppLogger.warn('ProductActivityService', 'Error querying sale items: $e');
       }
 
       // Query returns via canonical reporting layer
@@ -374,9 +371,7 @@ class ProductActivityService {
           }
         }
       } catch (e) {
-        debugPrint(
-          '[ProductActivityService] Error querying returns for activity: $e',
-        );
+        AppLogger.warn('ProductActivityService', 'Error querying returns for activity: $e');
       }
     }
 

@@ -19,7 +19,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
         _mostUsedTags = list;
       });
     } catch (e) {
-      debugPrint('[CreateNewProductView] Error loading most used tags: $e');
+      AppLogger.warn('CreateNewProductView', 'Error loading most used tags: $e');
     }
   }
 
@@ -149,7 +149,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
         });
       }
     } catch (e) {
-      debugPrint('[CreateNewProductView] Error loading initial product: $e');
+      AppLogger.warn('CreateNewProductView', 'Error loading initial product: $e');
     }
   }
 
@@ -457,9 +457,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
       }
       if (!mounted) return;
       _updateState(() => _isSavingDraft = false);
-      debugPrint(
-        '[CreateNewProductView.saveDraft] PostgrestException: code=${pe.code}, message=${pe.message}, details=${pe.details}',
-      );
+      AppLogger.debug('CreateNewProductView.saveDraft', 'PostgrestException: code=${pe.code}, message=${pe.message}, details=${pe.details}');
       final isDuplicate =
           pe.code == '23505' ||
           pe.message.contains('products_business_id_name_key') ||
@@ -525,7 +523,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
         );
         return;
       }
-      debugPrint('[CreateNewProductView.saveDraft] Error: $e');
+      AppLogger.warn('CreateNewProductView.saveDraft', 'Error: $e');
       final str = e.toString();
       if (str.contains('SocketException') ||
           str.contains('TimeoutException') ||
@@ -1294,9 +1292,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
       }
       if (!mounted) return;
       _updateState(() => _isPublishing = false);
-      debugPrint(
-        '[CreateNewProductView.publishProduct] PostgrestException: code=${pe.code}, message=${pe.message}, details=${pe.details}',
-      );
+      AppLogger.debug('CreateNewProductView.publishProduct', 'PostgrestException: code=${pe.code}, message=${pe.message}, details=${pe.details}');
       final isDuplicate =
           pe.code == '23505' ||
           pe.message.contains('products_business_id_name_key') ||
@@ -1362,7 +1358,7 @@ extension _CreateProductPersistence on _CreateNewProductViewState {
         );
         return;
       }
-      debugPrint('[CreateNewProductView.publishProduct] Error: $e');
+      AppLogger.warn('CreateNewProductView.publishProduct', 'Error: $e');
       final str = e.toString();
       if (str.contains('SocketException') ||
           str.contains('TimeoutException') ||

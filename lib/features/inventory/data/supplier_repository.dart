@@ -5,6 +5,7 @@ import '../../../core/business/current_business_service.dart';
 import '../domain/models/supplier.dart';
 import '../domain/models/supplier_summary.dart';
 import '../../purchasing/data/purchasing_repository.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class SupplierRepository {
   final SupabaseClient? client;
@@ -74,7 +75,7 @@ class SupplierRepository {
 
       return business?['id'] as String? ?? 'default_business';
     } catch (e) {
-      debugPrint('Error resolving business_id: $e');
+      AppLogger.warn('SupplierRepository', 'Error resolving business_id: $e');
       return 'default_business';
     }
   }
@@ -108,7 +109,7 @@ class SupplierRepository {
       _localFallbackSuppliersByBusiness[resolvedBusinessId] = remoteList;
       return remoteList;
     } catch (e) {
-      debugPrint('Error fetching suppliers from Supabase: $e');
+      AppLogger.warn('SupplierRepository', 'Error fetching suppliers from Supabase: $e');
       return List<Supplier>.from(
         _localFallbackSuppliersByBusiness[resolvedBusinessId] ?? const [],
       );
@@ -138,7 +139,7 @@ class SupplierRepository {
         businessId: resolvedBusinessId,
       );
     } catch (e) {
-      debugPrint('[SupplierRepository.getSupplierSummaries] error fetching orders: $e');
+      AppLogger.warn('SupplierRepository.getSupplierSummaries', 'error fetching orders: $e');
     }
 
     return suppliers
@@ -171,7 +172,7 @@ class SupplierRepository {
       try {
         await sb.from('suppliers').update(updates).eq('id', id);
       } catch (e) {
-        debugPrint('[SupplierRepository.updateSupplier] error: $e');
+        AppLogger.warn('SupplierRepository.updateSupplier', 'error: $e');
         rethrow;
       }
     }
@@ -249,9 +250,7 @@ class SupplierRepository {
         final code = pe.code;
         final message = pe.message;
         final details = pe.details?.toString() ?? '';
-        debugPrint(
-          '[SupplierRepository.createSupplier] PostgrestException: code=$code, message=$message, details=$details',
-        );
+        AppLogger.debug('SupplierRepository.createSupplier', 'PostgrestException: code=$code, message=$message, details=$details');
         if (code == '23505' ||
             message.toLowerCase().contains('unique') ||
             message.toLowerCase().contains('duplicate') ||
@@ -260,9 +259,7 @@ class SupplierRepository {
         }
         throw Exception("We couldn't save this supplier. Please try again.");
       } catch (e, st) {
-        debugPrint(
-          '[SupplierRepository.createSupplier] Unexpected error: $e\n$st',
-        );
+        AppLogger.warn('SupplierRepository.createSupplier', 'Unexpected error: $e\n$st');
         if (e is StateError || e is ArgumentError) rethrow;
         throw Exception("We couldn't save this supplier. Please try again.");
       }

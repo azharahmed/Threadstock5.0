@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/money/money_minor.dart';
 import '../data/sales_repository.dart';
 import '../domain/models/cart_payment_state.dart';
 import '../domain/models/sale.dart';
@@ -61,36 +62,45 @@ class ActiveSaleSession extends ChangeNotifier {
 
   bool get hasItems => lines.isNotEmpty;
 
-  double get subtotal {
-    var sum = 0.0;
-    for (final line in lines) {
-      sum += line.unitPriceMinor * line.quantity / 100;
-    }
-    return sum;
-  }
+  /// Canonical exact subtotal in minor currency units (paise/cents).
+  int get subtotalMinor => MoneyMinor.sum(
+    lines.map((line) => MoneyMinor.multiply(line.unitPriceMinor, line.quantity)),
+  );
 
-  double get discountAmount {
-    if (discountInput <= 0 || subtotal <= 0) return 0;
-    final subtotalPaise = (subtotal * 100).round();
+  /// Canonical exact discount in minor currency units (paise/cents).
+  int get discountAmountMinor {
+    final subMinor = subtotalMinor;
+    if (discountInput <= 0 || subMinor <= 0) return 0;
     if (discountType == 'flat') {
-      final inputPaise = (discountInput * 100).round();
-      final paise = inputPaise > subtotalPaise ? subtotalPaise : inputPaise;
-      return paise / 100;
+      final inputPaise = MoneyMinor.fromMajor(discountInput);
+      return inputPaise > subMinor ? subMinor : inputPaise;
     }
-    final paise = ((subtotalPaise * discountInput) / 100).round();
-    final bounded = paise > subtotalPaise ? subtotalPaise : paise;
-    return bounded / 100;
+    final paise = ((subMinor * discountInput) / 100).round();
+    return paise > subMinor ? subMinor : paise;
   }
 
-  double get total => (subtotal - discountAmount).clamp(0, double.infinity);
+  /// Canonical exact total in minor currency units (paise/cents).
+  int get totalMinor {
+    final net = subtotalMinor - discountAmountMinor;
+    return net > 0 ? net : 0;
+  }
+
+  double get subtotal => MoneyMinor.toMajorDouble(subtotalMinor);
+
+  double get discountAmount => MoneyMinor.toMajorDouble(discountAmountMinor);
+
+  double get total => MoneyMinor.toMajorDouble(totalMinor);
 
   List<Map<String, dynamic>> itemPayload() {
-    final subtotalMinor = (subtotal * 100).round();
-    final discountMinor = (discountAmount * 100).round();
+    final totalSubMinor = subtotalMinor;
+    final totalDiscMinor = discountAmountMinor;
     return lines.map((line) {
-      final lineSubtotalMinor = line.unitPriceMinor * line.quantity;
-      final lineDiscountMinor = subtotalMinor > 0
-          ? ((lineSubtotalMinor / subtotalMinor) * discountMinor).round()
+      final lineSubtotalMinor = MoneyMinor.multiply(
+        line.unitPriceMinor,
+        line.quantity,
+      );
+      final lineDiscountMinor = totalSubMinor > 0
+          ? ((lineSubtotalMinor * totalDiscMinor) / totalSubMinor).round()
           : 0;
       final taxableMinor = lineSubtotalMinor - lineDiscountMinor;
       if (line.isCustom) {

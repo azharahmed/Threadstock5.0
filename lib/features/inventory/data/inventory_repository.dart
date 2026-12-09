@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:threadstock/core/logging/app_logger.dart';
 import 'package:threadstock/core/network/supabase_pagination.dart';
@@ -69,7 +68,7 @@ class InventoryRepository {
 
       return business?['id'] as String? ?? 'default_business';
     } catch (e) {
-      debugPrint('[InventoryRepository] Error resolving business_id: $e');
+      AppLogger.warn('InventoryRepository', 'Error resolving business_id: $e');
       return 'default_business';
     }
   }
@@ -501,9 +500,7 @@ class InventoryRepository {
         }
         return result;
       } catch (e) {
-        debugPrint(
-          '[InventoryRepository] Error fetching cross-location stock: $e',
-        );
+        AppLogger.warn('InventoryRepository', 'Error fetching cross-location stock: $e');
       }
     }
 
@@ -752,7 +749,7 @@ class InventoryRepository {
         'damaged': damaged,
       };
     } catch (e) {
-      debugPrint('[InventoryRepository] getVariantBalances error: $e');
+      AppLogger.warn('InventoryRepository', 'getVariantBalances error: $e');
       if (throwOnError) {
         rethrow;
       }
@@ -801,7 +798,7 @@ class InventoryRepository {
       );
       return rows;
     } catch (e) {
-      debugPrint('[InventoryRepository] getDamagedBalances error: $e');
+      AppLogger.warn('InventoryRepository', 'getDamagedBalances error: $e');
       rethrow;
     }
   }

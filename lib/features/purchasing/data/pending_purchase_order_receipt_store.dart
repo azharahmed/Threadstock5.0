@@ -289,8 +289,7 @@ class PendingPurchaseOrderReceiptStore {
           content = file.readAsStringSync();
         } catch (e) {
           primaryHadReadError = true;
-          debugPrint(
-              '[PendingPurchaseOrderReceiptStore] Error reading primary file: $e');
+          AppLogger.warn('PendingPurchaseOrderReceiptStore', 'Error reading primary file: $e');
         }
       }
 
@@ -303,9 +302,7 @@ class PendingPurchaseOrderReceiptStore {
           );
         } catch (e) {
           _hasCorruption = true;
-          debugPrint(
-            '[PendingPurchaseOrderReceiptStore] Primary file corrupted, attempting backup recovery: $e',
-          );
+          AppLogger.warn('PendingPurchaseOrderReceiptStore', 'Primary file corrupted, attempting backup recovery: $e');
         }
       } else if (file.existsSync() && content != null && content.trim().isEmpty) {
         _hasCorruption = true;
@@ -348,7 +345,7 @@ class PendingPurchaseOrderReceiptStore {
         _hasFatalStorageCorruption = true;
         _recoveryNotice =
             'CRITICAL: Durable pending PO receipts storage and backup are corrupted or unreadable.';
-        debugPrint('[PendingPurchaseOrderReceiptStore] $_recoveryNotice');
+        AppLogger.debug('PendingPurchaseOrderReceiptStore', '$_recoveryNotice');
       }
 
       if (decoded != null) {
@@ -392,7 +389,7 @@ class PendingPurchaseOrderReceiptStore {
         }
       }
     } catch (e) {
-      debugPrint('[PendingPurchaseOrderReceiptStore] Error loading from disk: $e');
+      AppLogger.warn('PendingPurchaseOrderReceiptStore', 'Error loading from disk: $e');
     }
     _loaded = true;
   }
@@ -431,8 +428,7 @@ class PendingPurchaseOrderReceiptStore {
             }
           }
         } catch (_) {
-          debugPrint(
-              '[PendingPurchaseOrderReceiptStore] Preserving existing .bak; current file unparseable');
+          AppLogger.debug('PendingPurchaseOrderReceiptStore', 'Preserving existing .bak; current file unparseable');
         }
         try {
           file.deleteSync();
@@ -442,8 +438,7 @@ class PendingPurchaseOrderReceiptStore {
       }
       tmpFile.renameSync(file.path);
     } catch (e) {
-      debugPrint(
-          '[PendingPurchaseOrderReceiptStore] Critical error saving to disk: $e');
+      AppLogger.warn('PendingPurchaseOrderReceiptStore', 'Critical error saving to disk: $e');
       rethrow;
     }
   }

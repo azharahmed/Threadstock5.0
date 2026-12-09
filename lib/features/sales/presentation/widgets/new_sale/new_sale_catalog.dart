@@ -48,7 +48,7 @@ extension _NewSaleCatalog on _NewSaleViewState {
           onlyActive: true,
         );
       } catch (e) {
-        debugPrint('[NewSaleView] Error loading locations: $e');
+        AppLogger.warn('NewSaleView', 'Error loading locations: $e');
         locs = locRepo.getCachedLocations(
           businessId: businessId,
           onlyActive: true,
@@ -212,7 +212,7 @@ extension _NewSaleCatalog on _NewSaleViewState {
           }
         }
       } catch (e) {
-        debugPrint('[NewSaleView] media lookup fallback: $e');
+        AppLogger.warn('NewSaleView', 'media lookup fallback: $e');
       }
 
       final products = <PosProduct>[];

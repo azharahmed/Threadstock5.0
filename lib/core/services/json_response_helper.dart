@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Helper to safely inspect, trace, and decode JSON responses and persisted files.
 ///
@@ -31,14 +31,12 @@ class JsonResponseHelper {
         ? '<empty>'
         : (trimmed.length > 120 ? '${trimmed.substring(0, 120)}...' : trimmed);
 
-    debugPrint(
-      '[JsonParseTrace]\n'
+    AppLogger.debug('JsonParseTrace', '\n'
       '  source: $source\n'
       '  statusCode: ${statusCode ?? "n/a"}\n'
       '  contentType: ${contentType ?? "n/a"}\n'
       '  bodyLength: ${trimmed.length}\n'
-      '  bodyPreview: $preview',
-    );
+      '  bodyPreview: $preview');
 
     // 1. Status 204 No Content
     if (statusCode == 204) {
@@ -109,14 +107,12 @@ class JsonResponseHelper {
   }) {
     final trimmed = raw?.trim() ?? '';
     if (trimmed.isEmpty || statusCode == 204) {
-      debugPrint(
-        '[JsonParseTrace]\n'
+      AppLogger.debug('JsonParseTrace', '\n'
         '  source: $source\n'
         '  statusCode: ${statusCode ?? "n/a"}\n'
         '  contentType: ${contentType ?? "n/a"}\n'
         '  bodyLength: 0\n'
-        '  bodyPreview: <empty>',
-      );
+        '  bodyPreview: <empty>');
       return null;
     }
     return decodeJsonResponse<T>(

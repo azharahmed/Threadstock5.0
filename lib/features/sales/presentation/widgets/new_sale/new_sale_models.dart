@@ -117,23 +117,34 @@ class PosProduct implements CatalogSearchableItem {
 enum SalesDiscountType { percentage, flat }
 
 class SalesDiscountCalculator {
-  /// Calculates the discount in rupees using safe minor currency units (paise).
+  /// Calculates the exact discount in integer minor currency units (paise/cents).
+  static int calculateDiscountMinor({
+    required int subtotalMinor,
+    required SalesDiscountType type,
+    required double inputValue,
+  }) {
+    if (inputValue <= 0 || subtotalMinor <= 0) return 0;
+    if (type == SalesDiscountType.percentage) {
+      final paise = ((subtotalMinor * inputValue) / 100).round();
+      return paise > subtotalMinor ? subtotalMinor : paise;
+    }
+    final inputPaise = MoneyMinor.fromMajor(inputValue);
+    return inputPaise > subtotalMinor ? subtotalMinor : inputPaise;
+  }
+
+  /// Calculates the discount in major currency units using exact integer minor math.
   static double calculateDiscountAmount({
     required double subtotal,
     required SalesDiscountType type,
     required double inputValue,
   }) {
-    if (inputValue <= 0 || subtotal <= 0) return 0.0;
-    final subtotalPaise = (subtotal * 100).round();
-    if (type == SalesDiscountType.percentage) {
-      final paise = ((subtotalPaise * inputValue) / 100).round();
-      final calculated = paise / 100.0;
-      return calculated > subtotal ? subtotal : calculated;
-    } else {
-      final inputPaise = (inputValue * 100).round();
-      final calculated = inputPaise / 100.0;
-      return calculated > subtotal ? subtotal : calculated;
-    }
+    return MoneyMinor.toMajorDouble(
+      calculateDiscountMinor(
+        subtotalMinor: MoneyMinor.fromMajor(subtotal),
+        type: type,
+        inputValue: inputValue,
+      ),
+    );
   }
 
   /// Validates the input discount value. Returns null if valid, or an error message.

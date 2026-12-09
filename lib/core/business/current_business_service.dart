@@ -188,9 +188,7 @@ class CurrentBusinessService extends ChangeNotifier {
       AuthorizationService.instance
           .refreshAuthorization(businessId: id)
           .catchError((e) {
-        debugPrint(
-          '[CurrentBusinessService] Warning refreshing authorization for $id: $e',
-        );
+        AppLogger.warn('CurrentBusinessService', 'Warning refreshing authorization for $id: $e');
       });
       notifyListeners();
     }
@@ -209,9 +207,7 @@ class CurrentBusinessService extends ChangeNotifier {
     AuthorizationService.instance
         .refreshAuthorization(businessId: business.id)
         .catchError((e) {
-      debugPrint(
-        '[CurrentBusinessService] Warning refreshing authorization for ${business.id}: $e',
-      );
+      AppLogger.warn('CurrentBusinessService', 'Warning refreshing authorization for ${business.id}: $e');
     });
     notifyListeners();
   }
@@ -279,17 +275,15 @@ class CurrentBusinessService extends ChangeNotifier {
     required bool isPersistedValid,
     required int accessibleCount,
   }) {
-    debugPrint('[Bootstrap] businessResolution=success count=$accessibleCount');
-    debugPrint(
-      '==========================================================\n'
+    AppLogger.debug('Bootstrap', 'businessResolution=success count=$accessibleCount');
+    AppLogger.debug('CurrentBusinessService', '==========================================================\n'
       '[CurrentBusinessResolution Diagnostics]\n'
       '  persisted business ID: $persistedId\n'
       '  persisted ID valid UUID?: $isPersistedValid\n'
       '  accessible business count: $accessibleCount\n'
       '  selected current business ID: $_currentBusinessId\n'
       '  current location ID: $_currentLocationId\n'
-      '==========================================================',
-    );
+      '==========================================================');
   }
 
   /// Resolves the current business ID from Supabase using strict server-authoritative precedence:
@@ -303,9 +297,7 @@ class CurrentBusinessService extends ChangeNotifier {
   /// CRITICAL: Startup must NEVER create a business automatically.
   Future<String?> resolveCurrentBusinessId({bool forceRefresh = false}) {
     if (_inFlightResolution != null) {
-      debugPrint(
-        '[CurrentBusinessService] Reusing in-flight business resolution Future.',
-      );
+      AppLogger.debug('CurrentBusinessService', 'Reusing in-flight business resolution Future.');
       return _inFlightResolution!;
     }
 
@@ -327,9 +319,7 @@ class CurrentBusinessService extends ChangeNotifier {
 
     // If persisted ID is malformed (e.g. legacy demo/synthetic ID), clear it immediately
     if (persistedId != null && persistedId.isNotEmpty && !isPersistedValid) {
-      debugPrint(
-        '[CurrentBusinessService] Discarding malformed cached business ID "$persistedId". Purging stale preference.',
-      );
+      AppLogger.debug('CurrentBusinessService', 'Discarding malformed cached business ID "$persistedId". Purging stale preference.');
       await AppPreferencesService.instance.setCurrentBusinessId(null);
     }
 
@@ -343,7 +333,7 @@ class CurrentBusinessService extends ChangeNotifier {
     final sb = _resolvedClient;
     if (sb == null) return _currentBusinessId;
 
-    debugPrint('[Bootstrap] businessResolution=starting');
+    AppLogger.debug('Bootstrap', 'businessResolution=starting');
 
     final user = sb.auth.currentUser;
     if (user == null || AuthService.instance.currentSession == null) {
@@ -360,11 +350,9 @@ class CurrentBusinessService extends ChangeNotifier {
     final currentUserId = user.id;
 
     try {
-      debugPrint(
-        '[CurrentBusinessService] Starting business resolution...\n'
+      AppLogger.debug('CurrentBusinessService', 'Starting business resolution...\n'
         '  persisted business ID: $persistedId\n'
-        '  persisted ID valid UUID?: $isPersistedValid',
-      );
+        '  persisted ID valid UUID?: $isPersistedValid');
 
       // 1. Revalidate persisted last_business_id if present and valid UUID
       if (persistedId != null && persistedId.isNotEmpty && isPersistedValid) {
@@ -498,19 +486,15 @@ class CurrentBusinessService extends ChangeNotifier {
           }
 
           // Persisted business ID is not authorized or membership suspended/deleted
-          debugPrint(
-            '[CurrentBusinessService] Persisted business $persistedId is no longer authorized. Purging.',
-          );
+          AppLogger.debug('CurrentBusinessService', 'Persisted business $persistedId is no longer authorized. Purging.');
           await AppPreferencesService.instance.setCurrentBusinessId(null);
         } catch (persistedError) {
           if (AuthNetworkUtils.isNetworkError(persistedError) ||
               persistedError is BusinessResolutionNetworkException) {
-            debugPrint('[Bootstrap] businessResolution=network_error');
+            AppLogger.debug('Bootstrap', 'businessResolution=network_error');
             throw BusinessResolutionNetworkException(persistedError);
           }
-          debugPrint(
-            '[CurrentBusinessService] Error validating persisted business $persistedId: $persistedError. Clearing and continuing discovery.',
-          );
+          AppLogger.warn('CurrentBusinessService', 'Error validating persisted business $persistedId: $persistedError. Clearing and continuing discovery.');
           await AppPreferencesService.instance.setCurrentBusinessId(null);
         }
       }
@@ -634,9 +618,7 @@ class CurrentBusinessService extends ChangeNotifier {
       }
 
       // 5. User has no accessible businesses
-      debugPrint(
-        '[CurrentBusinessService] No accessible businesses found for user: $currentUserId',
-      );
+      AppLogger.debug('CurrentBusinessService', 'No accessible businesses found for user: $currentUserId');
       _currentBusiness = null;
       _currentBusinessId = null;
       await AppPreferencesService.instance.setCurrentBusinessId(null);
@@ -650,11 +632,11 @@ class CurrentBusinessService extends ChangeNotifier {
     } catch (e) {
       if (AuthNetworkUtils.isNetworkError(e) ||
           e is BusinessResolutionNetworkException) {
-        debugPrint('[Bootstrap] businessResolution=network_error');
+        AppLogger.debug('Bootstrap', 'businessResolution=network_error');
         if (e is BusinessResolutionNetworkException) rethrow;
         throw BusinessResolutionNetworkException(e);
       }
-      debugPrint('[CurrentBusinessService] Error resolving business ID: $e');
+      AppLogger.warn('CurrentBusinessService', 'Error resolving business ID: $e');
       return null;
     }
   }
@@ -670,9 +652,7 @@ class CurrentBusinessService extends ChangeNotifier {
     String? existingBusinessId,
   }) async {
     if (_isCreatingBusiness) {
-      debugPrint(
-        '[CurrentBusinessService] Business creation already in progress. Waiting...',
-      );
+      AppLogger.debug('CurrentBusinessService', 'Business creation already in progress. Waiting...');
       await Future<void>.delayed(const Duration(milliseconds: 300));
     }
 
@@ -708,10 +688,8 @@ class CurrentBusinessService extends ChangeNotifier {
           currentBizId.isNotEmpty &&
           onboardingBizId.isNotEmpty &&
           currentBizId != onboardingBizId) {
-        debugPrint(
-          '[CurrentBusinessService] Business ID mismatch: '
-          'currentBusinessId=$currentBizId vs onboardingBusinessId=$onboardingBizId. Failing closed.',
-        );
+        AppLogger.warn('CurrentBusinessService', 'Business ID mismatch: '
+          'currentBusinessId=$currentBizId vs onboardingBusinessId=$onboardingBizId. Failing closed.');
         throw StateError(
           'Business ID mismatch: current context ($currentBizId) does not match onboarding session ($onboardingBizId).',
         );
@@ -753,9 +731,7 @@ class CurrentBusinessService extends ChangeNotifier {
 
       // If targetId is malformed, reject it
       if (targetId != null && !isValidUuid(targetId)) {
-        debugPrint(
-          '[CurrentBusinessService] Discarding invalid target business ID "$targetId".',
-        );
+        AppLogger.warn('CurrentBusinessService', 'Discarding invalid target business ID "$targetId".');
         targetId = null;
       }
 
@@ -772,32 +748,26 @@ class CurrentBusinessService extends ChangeNotifier {
 
           if (ownedExisting.isNotEmpty) {
             final discoveredBizId = ownedExisting.first['id'] as String;
-            debugPrint(
-              '[CurrentBusinessService] Discovered existing owned business $discoveredBizId for user $authUserId. '
-              'Switching operation from insert_business to update_business to prevent duplicate creation.',
-            );
+            AppLogger.debug('CurrentBusinessService', 'Discovered existing owned business $discoveredBizId for user $authUserId. '
+              'Switching operation from insert_business to update_business to prevent duplicate creation.');
             targetId = discoveredBizId;
           }
         } catch (findErr) {
-          debugPrint(
-            '[CurrentBusinessService] Notice checking existing owned business: $findErr',
-          );
+          AppLogger.debug('CurrentBusinessService', 'Notice checking existing owned business: $findErr');
         }
       }
 
       final isUpdate =
           targetId != null && targetId.isNotEmpty && isValidUuid(targetId);
 
-      debugPrint(
-        '==========================================================\n'
+      AppLogger.debug('CurrentBusinessService', '==========================================================\n'
         '[BusinessSaveTrace]\n'
         '  auth user id: $authUserId\n'
         '  current business id: $currentBizId\n'
         '  onboarding business id: $onboardingBizId\n'
         '  save target business id: $targetId\n'
         '  operation: ${isUpdate ? "update_business" : "insert_business"}\n'
-        '==========================================================',
-      );
+        '==========================================================');
 
       Business? business;
 
@@ -820,13 +790,11 @@ class CurrentBusinessService extends ChangeNotifier {
         if (response != null) {
           business = Business.fromJson(response);
         } else {
-          debugPrint(
-            'Business update failed\n'
+          AppLogger.warn('CurrentBusinessService', 'Business update failed\n'
             'operation: update_business\n'
             'business_id: $targetId\n'
             'postgres_code: NOT_FOUND_OR_UNAUTHORIZED\n'
-            'message: Existing business record not found or not owned by current user.',
-          );
+            'message: Existing business record not found or not owned by current user.');
           throw PostgrestException(
             message:
                 'Existing business update failed: record $targetId not found or not owned by current user.',
@@ -881,37 +849,29 @@ class CurrentBusinessService extends ChangeNotifier {
               })
               .eq('business_id', business.id);
         } else {
-          debugPrint(
-            '[CurrentBusinessService] Business ${business.id} onboarding is already complete. Preserving status=complete.',
-          );
+          AppLogger.debug('CurrentBusinessService', 'Business ${business.id} onboarding is already complete. Preserving status=complete.');
         }
       } catch (oe) {
-        debugPrint(
-          '[CurrentBusinessService] Notice syncing onboarding_session: $oe',
-        );
+        AppLogger.debug('CurrentBusinessService', 'Notice syncing onboarding_session: $oe');
       }
 
       setCurrentBusiness(business);
       return business;
     } on PostgrestException catch (pe) {
-      debugPrint(
-        'Business save failed\n'
+      AppLogger.warn('CurrentBusinessService', 'Business save failed\n'
         'operation: update_business\n'
         'business_id: ${_currentBusinessId ?? existingBusinessId ?? "unknown"}\n'
         'postgres_code: ${pe.code ?? "UNKNOWN"}\n'
         'message: ${pe.message}\n'
         'details: ${pe.details ?? "none"}\n'
-        'hint: ${pe.hint ?? "none"}',
-      );
+        'hint: ${pe.hint ?? "none"}');
       rethrow;
     } catch (e, st) {
-      debugPrint(
-        'Business save failed\n'
+      AppLogger.warn('CurrentBusinessService', 'Business save failed\n'
         'operation: update_business\n'
         'business_id: ${_currentBusinessId ?? existingBusinessId ?? "unknown"}\n'
         'message: $e\n'
-        'stackTrace: $st',
-      );
+        'stackTrace: $st');
       rethrow;
     } finally {
       _isCreatingBusiness = false;
@@ -1032,9 +992,7 @@ class CurrentBusinessService extends ChangeNotifier {
           }
         }
       } catch (e) {
-        debugPrint(
-          '[CurrentBusinessService] Warning fetching team member roles: $e',
-        );
+        AppLogger.warn('CurrentBusinessService', 'Warning fetching team member roles: $e');
       }
     }
 
@@ -1052,9 +1010,7 @@ class CurrentBusinessService extends ChangeNotifier {
           onboardingStates[bizId] = BusinessOnboardingState.incomplete;
         }
       } catch (e) {
-        debugPrint(
-          '[CurrentBusinessService] Warning evaluating onboarding for $bizId: $e',
-        );
+        AppLogger.warn('CurrentBusinessService', 'Warning evaluating onboarding for $bizId: $e');
         onboardingStates[bizId] = BusinessOnboardingState.unknown;
       }
     }

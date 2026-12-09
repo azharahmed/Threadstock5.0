@@ -137,7 +137,7 @@ extension _TransferDetailCardsAndItems on _TransferOrderDetailViewState {
         });
       }
     } catch (e) {
-      debugPrint('[TransferOrderDetailView] _loadTransferDetails error: $e');
+      AppLogger.warn('TransferOrderDetailView', '_loadTransferDetails error: $e');
       if (mounted &&
           CurrentBusinessService.instance.currentBusinessId == bizId &&
           AuthService.instance.currentUser?.id == uid &&

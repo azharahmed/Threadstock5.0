@@ -26,7 +26,7 @@ extension SalesRepositorySales on SalesRepository {
             .map((r) => Sale.fromJson(r as Map<String, dynamic>))
             .toList();
       } catch (e) {
-        debugPrint('[SalesRepository] Error fetching sales: $e');
+        AppLogger.warn('SalesRepository', 'Error fetching sales: $e');
       }
     }
     return SalesRepository._localSales
@@ -82,7 +82,7 @@ extension SalesRepositorySales on SalesRepository {
           return Sale.fromJson(data);
         }
       } catch (e) {
-        debugPrint('[SalesRepository] Error fetching sale with details: $e');
+        AppLogger.warn('SalesRepository', 'Error fetching sale with details: $e');
       }
     }
 
@@ -114,7 +114,7 @@ extension SalesRepositorySales on SalesRepository {
         await query;
         return true;
       } catch (e) {
-        debugPrint('[SalesRepository] Error updating sale note: $e');
+        AppLogger.warn('SalesRepository', 'Error updating sale note: $e');
         return false;
       }
     }
@@ -135,9 +135,7 @@ extension SalesRepositorySales on SalesRepository {
     if (sale != null) {
       if (sale.businessId != businessId) {
         // Strict cross-business check
-        debugPrint(
-          '[SalesRepository] Denied cross-business invoice access for sale $saleId',
-        );
+        AppLogger.warn('SalesRepository', 'Denied cross-business invoice access for sale $saleId');
         return null;
       }
     } else {
@@ -165,7 +163,7 @@ extension SalesRepositorySales on SalesRepository {
           gstin = commerceRow['gstin'] as String?;
         }
       } catch (e) {
-        debugPrint('[SalesRepository] Error loading commerce profile: $e');
+        AppLogger.warn('SalesRepository', 'Error loading commerce profile: $e');
       }
     } else {
       final localCommerce = SalesRepository._localCommerceProfiles[businessId];

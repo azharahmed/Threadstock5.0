@@ -59,15 +59,13 @@ extension SalesRepositoryCheckout on SalesRepository {
         final quote = SaleQuote.fromJson(data);
         return SaleQuoteResult(success: true, quote: quote);
       } on PostgrestException catch (pe) {
-        debugPrint(
-          '[SalesRepository] PostgrestException quoting sale: code=${pe.code} message=${pe.message}',
-        );
+        AppLogger.debug('SalesRepository', 'PostgrestException quoting sale: code=${pe.code} message=${pe.message}');
         return SaleQuoteResult(
           success: false,
           errorMessage: SalesRepository.mapPostgrestError(pe),
         );
       } catch (e) {
-        debugPrint('[SalesRepository] Exception quoting sale: $e');
+        AppLogger.warn('SalesRepository', 'Exception quoting sale: $e');
         return SaleQuoteResult(
           success: false,
           errorMessage:
@@ -349,9 +347,7 @@ extension SalesRepositoryCheckout on SalesRepository {
             saleId: completedSaleId,
           );
         } catch (e) {
-          debugPrint(
-            '[SalesRepository] Could not fetch authoritative sale details immediately: $e',
-          );
+          AppLogger.warn('SalesRepository', 'Could not fetch authoritative sale details immediately: $e');
         }
 
         final sale =
@@ -402,9 +398,7 @@ extension SalesRepositoryCheckout on SalesRepository {
         );
       }
     } on PostgrestException catch (pe) {
-      debugPrint(
-        '[SalesRepository] PostgrestException completing sale: code=${pe.code} message=${pe.message} details=${pe.details}',
-      );
+      AppLogger.debug('SalesRepository', 'PostgrestException completing sale: code=${pe.code} message=${pe.message} details=${pe.details}');
       if (pe.code == '23505' &&
           idempotencyKey != null &&
           idempotencyKey.isNotEmpty &&
@@ -430,7 +424,7 @@ extension SalesRepositoryCheckout on SalesRepository {
         errorMessage: SalesRepository.mapPostgrestError(pe),
       );
     } catch (e) {
-      debugPrint('[SalesRepository] Exception completing sale: $e');
+      AppLogger.warn('SalesRepository', 'Exception completing sale: $e');
       return CompleteSaleResult(
         success: false,
         errorMessage: 'An unexpected error occurred while completing the sale.',

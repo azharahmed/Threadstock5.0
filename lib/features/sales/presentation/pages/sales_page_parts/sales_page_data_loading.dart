@@ -92,9 +92,7 @@ extension _SalesPageDataLoading on _SalesPageState {
         );
       } catch (e) {
         metricsErr = e.toString();
-        debugPrint(
-          '[SalesPage] _loadTransactions getSalesOverviewMetrics error: $e',
-        );
+        AppLogger.warn('SalesPage', '_loadTransactions getSalesOverviewMetrics error: $e');
       }
 
       if (businessId.startsWith('biz_') || sb == null) {
@@ -212,7 +210,7 @@ extension _SalesPageDataLoading on _SalesPageState {
           locationNameMap[l.id] = l.name;
         }
       } catch (e) {
-        debugPrint('[SalesPage] Location map lookup fallback: $e');
+        AppLogger.warn('SalesPage', 'Location map lookup fallback: $e');
       }
 
       final page = await _fetchHistoryPage(sb, businessId, locationId);
@@ -307,7 +305,7 @@ extension _SalesPageDataLoading on _SalesPageState {
             }
           }
         } catch (e) {
-          debugPrint('[SalesPage] Media query fallback: $e');
+          AppLogger.warn('SalesPage', 'Media query fallback: $e');
         }
 
         // Local fallback check if any image still missing
@@ -615,7 +613,7 @@ extension _SalesPageDataLoading on _SalesPageState {
         });
       }
     } catch (e) {
-      debugPrint('[SalesPage] _loadTransactions error: $e');
+      AppLogger.warn('SalesPage', '_loadTransactions error: $e');
       if (mounted && loadToken == _salesLoadToken) {
         _updateState(() {
           _isLoadingTransactions = false;

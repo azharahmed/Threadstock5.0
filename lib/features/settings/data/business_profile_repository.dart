@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/business/current_business_service.dart';
 import '../../../core/config/app_preferences_service.dart';
 import '../../../core/storage/signed_media_url_service.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class BusinessProfileRepository {
   BusinessProfileRepository({this.client});
@@ -143,9 +144,7 @@ class BusinessProfileRepository {
               cached.remove(key);
             }
           }
-          debugPrint(
-            '[BusinessProfileRepository] commerce profile load error: $e',
-          );
+          AppLogger.warn('BusinessProfileRepository', 'commerce profile load error: $e');
         }
 
         // 4. Refresh the logo on each load, keeping the cache if Storage fails.
@@ -163,7 +162,7 @@ class BusinessProfileRepository {
             'profile_read_status': 'unavailable',
           };
         }
-        debugPrint('[BusinessProfileRepository] loadProfile error: $e');
+        AppLogger.warn('BusinessProfileRepository', 'loadProfile error: $e');
       }
     }
 
@@ -497,7 +496,7 @@ class BusinessProfileRepository {
       );
     } catch (_) {
       // Storage has confirmed the object even if local preferences cannot save.
-      debugPrint('Could not cache the confirmed company logo.');
+      AppLogger.warn('BusinessProfileRepository', 'Could not cache the confirmed company logo.');
     }
     return signedUrl;
   }

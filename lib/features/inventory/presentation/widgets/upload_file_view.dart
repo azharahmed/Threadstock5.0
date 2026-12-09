@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../data/inventory_file_parser.dart';
 import '../../domain/models/inventory_import_draft.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Import Inventory — Step 1 of the inventory import wizard (Upload File).
 class UploadFileView extends StatefulWidget {
@@ -108,7 +109,7 @@ class _UploadFileViewState extends State<UploadFileView> {
       }
       setState(() => _pickError = error.message);
     } catch (error, stackTrace) {
-      debugPrint('Inventory file pick failed: $error\n$stackTrace');
+      AppLogger.warn('UploadFileView', 'Inventory file pick failed: $error\n$stackTrace');
       if (!mounted) {
         return;
       }

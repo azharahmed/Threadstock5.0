@@ -295,7 +295,7 @@ class PendingStockOperationStore {
           content = file.readAsStringSync();
         } catch (e) {
           primaryHadReadError = true;
-          debugPrint('[PendingStockOperationStore] Error reading primary file: $e');
+          AppLogger.warn('PendingStockOperationStore', 'Error reading primary file: $e');
         }
       }
 
@@ -309,9 +309,7 @@ class PendingStockOperationStore {
           );
         } catch (e) {
           _hasCorruption = true;
-          debugPrint(
-            '[PendingStockOperationStore] Primary file corrupted, attempting backup recovery: $e',
-          );
+          AppLogger.warn('PendingStockOperationStore', 'Primary file corrupted, attempting backup recovery: $e');
         }
       } else if (file.existsSync() && content != null && content.trim().isEmpty) {
         // File exists but is 0 bytes (interrupted write before data flush)
@@ -364,7 +362,7 @@ class PendingStockOperationStore {
         _hasFatalStorageCorruption = true;
         _recoveryNotice =
             'CRITICAL: Durable pending operations storage and backup are corrupted or unreadable.';
-        debugPrint('[PendingStockOperationStore] $_recoveryNotice');
+        AppLogger.debug('PendingStockOperationStore', '$_recoveryNotice');
       }
 
       if (jsonMap != null) {
@@ -386,7 +384,7 @@ class PendingStockOperationStore {
         });
       }
     } catch (e) {
-      debugPrint('[PendingStockOperationStore] Error loading from disk: $e');
+      AppLogger.warn('PendingStockOperationStore', 'Error loading from disk: $e');
     }
     _loaded = true;
   }
@@ -426,7 +424,7 @@ class PendingStockOperationStore {
             }
           }
         } catch (_) {
-          debugPrint('[PendingStockOperationStore] Preserving existing .bak; current file unparseable');
+          AppLogger.debug('PendingStockOperationStore', 'Preserving existing .bak; current file unparseable');
         }
         try {
           file.deleteSync();
@@ -436,7 +434,7 @@ class PendingStockOperationStore {
       }
       tmpFile.renameSync(file.path);
     } catch (e) {
-      debugPrint('[PendingStockOperationStore] Critical error saving to disk: $e');
+      AppLogger.warn('PendingStockOperationStore', 'Critical error saving to disk: $e');
       rethrow;
     }
   }

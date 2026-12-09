@@ -2,21 +2,25 @@
 part of '../new_sale_view.dart';
 
 extension _NewSaleCheckout on _NewSaleViewState {
-  double get _quotedSubtotal {
+  int get _quotedSubtotalMinor {
     if (_currentQuote != null &&
-        (_currentQuote!.subtotalMinor > 0 || _subtotal == 0)) {
-      return _currentQuote!.subtotal;
+        (_currentQuote!.subtotalMinor > 0 || _subtotalMinor == 0)) {
+      return _currentQuote!.subtotalMinor;
     }
-    return _subtotal;
+    return _subtotalMinor;
   }
 
-  double get _quotedDiscount {
+  double get _quotedSubtotal => MoneyMinor.toMajorDouble(_quotedSubtotalMinor);
+
+  int get _quotedDiscountMinor {
     if (_currentQuote != null &&
-        (_currentQuote!.discountMinor > 0 || _calculatedDiscountAmount == 0)) {
-      return _currentQuote!.discount;
+        (_currentQuote!.discountMinor > 0 || _calculatedDiscountMinor == 0)) {
+      return _currentQuote!.discountMinor;
     }
-    return _calculatedDiscountAmount;
+    return _calculatedDiscountMinor;
   }
+
+  double get _quotedDiscount => MoneyMinor.toMajorDouble(_quotedDiscountMinor);
 
   /// Initiates a debounced quote request against the authoritative backend tax engine.
   void _triggerTaxQuote({bool immediate = false}) {

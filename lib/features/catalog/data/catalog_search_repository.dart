@@ -1,11 +1,11 @@
 import 'dart:math';
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/network/postgrest_filter_sanitizer.dart';
 import '../../inventory/domain/models/product_variant.dart';
 import '../domain/models/catalog_search_query.dart';
 import '../domain/models/catalog_search_result.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 /// Adapter interface representing a searchable catalog product in memory.
 abstract class CatalogSearchableItem {
@@ -518,7 +518,7 @@ class CatalogSearchRepository {
         return List<Map<String, dynamic>>.from(rows as List);
       }
     } catch (e) {
-      debugPrint('[CatalogSearchRepository] remote search error: $e');
+      AppLogger.warn('CatalogSearchRepository', 'remote search error: $e');
       return [];
     }
   }

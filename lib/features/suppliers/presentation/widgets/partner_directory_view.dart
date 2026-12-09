@@ -10,6 +10,7 @@ import '../../../../core/business/current_business_service.dart';
 import '../../../../core/theme/threadstock_typography.dart';
 import '../../../../core/widgets/threadstock_hover_row.dart';
 import '../../../../core/widgets/threadstock_tooltip.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 
 class SupplierDirectoryItem {
   SupplierDirectoryItem({
@@ -165,7 +166,7 @@ class _PartnerDirectoryViewState extends State<PartnerDirectoryView> {
         _errorMessage = null;
       });
     } catch (e) {
-      debugPrint('Error loading suppliers in directory: $e');
+      AppLogger.warn('PartnerDirectoryView', 'Error loading suppliers in directory: $e');
       if (!mounted || gen != _loadGeneration) return;
       setState(() {
         _suppliers = [];

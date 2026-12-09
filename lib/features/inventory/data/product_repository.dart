@@ -98,7 +98,7 @@ class ProductRepository {
 
       return business?['id'] as String? ?? 'default_business';
     } catch (e) {
-      debugPrint('Error resolving business_id: $e');
+      AppLogger.warn('ProductRepository', 'Error resolving business_id: $e');
       return 'default_business';
     }
   }
@@ -241,13 +241,9 @@ class ProductRepository {
           if (!isMissingRpc) {
             rethrow;
           }
-          debugPrint(
-            'save_or_publish_product RPC not available, falling back to direct table queries: $rpcErr',
-          );
+          AppLogger.debug('ProductRepository', 'save_or_publish_product RPC not available, falling back to direct table queries: $rpcErr');
         } catch (rpcErr) {
-          debugPrint(
-            'save_or_publish_product RPC error, falling back to direct table queries: $rpcErr',
-          );
+          AppLogger.warn('ProductRepository', 'save_or_publish_product RPC error, falling back to direct table queries: $rpcErr');
         }
 
         // Direct table upsert fallback
@@ -319,7 +315,7 @@ class ProductRepository {
 
         return savedProduct;
       } catch (e) {
-        debugPrint('Supabase saveDraft error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase saveDraft error: $e');
         rethrow;
       }
     }
@@ -567,11 +563,9 @@ class ProductRepository {
           if (!isMissingRpc) {
             rethrow;
           }
-          debugPrint(
-            'save_or_publish_product RPC not available, falling back to direct table queries: $rpcErr',
-          );
+          AppLogger.debug('ProductRepository', 'save_or_publish_product RPC not available, falling back to direct table queries: $rpcErr');
         } catch (rpcErr) {
-          debugPrint('save_or_publish_product RPC fallback: $rpcErr');
+          AppLogger.warn('ProductRepository', 'save_or_publish_product RPC fallback: $rpcErr');
         }
 
         // Direct table upsert fallback
@@ -683,7 +677,7 @@ class ProductRepository {
         InventoryChangeNotifier.instance.notifyInventoryChanged();
         return publishedProduct;
       } catch (e) {
-        debugPrint('Supabase publishProduct error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase publishProduct error: $e');
         rethrow;
       }
     }
@@ -782,7 +776,7 @@ class ProductRepository {
             .map((r) => Product.fromJson(r as Map<String, dynamic>))
             .toList();
       } catch (e) {
-        debugPrint('Supabase getProducts error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase getProducts error: $e');
       }
     }
     final localList = _localFallbackProducts.values
@@ -1012,7 +1006,7 @@ class ProductRepository {
           'supplierName': supplierName,
         };
       } catch (e) {
-        debugPrint('Supabase getProductDetails error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase getProductDetails error: $e');
         rethrow;
       }
     } else {
@@ -1114,7 +1108,7 @@ class ProductRepository {
         final row = await query.maybeSingle();
         return row == null ? null : Product.fromJson(row);
       } catch (e) {
-        debugPrint('Supabase getProduct error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase getProduct error: $e');
         rethrow;
       }
     }
@@ -1140,7 +1134,7 @@ class ProductRepository {
             .maybeSingle();
         return row == null ? null : Product.fromJson(row);
       } catch (e) {
-        debugPrint('Supabase findProductByName error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase findProductByName error: $e');
         return null;
       }
     }
@@ -1197,7 +1191,7 @@ class ProductRepository {
         InventoryChangeNotifier.instance.notifyInventoryChanged();
         return updated;
       } catch (e) {
-        debugPrint('Supabase updateProduct error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase updateProduct error: $e');
         rethrow;
       }
     }
@@ -1309,7 +1303,7 @@ class ProductRepository {
         }
         return _calculateMostUsedTags(allProductTags, limit: limit);
       } catch (e) {
-        debugPrint('Supabase getMostUsedTags query error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase getMostUsedTags query error: $e');
       }
     }
 
@@ -1392,7 +1386,7 @@ class ProductRepository {
         }
         return counts;
       } catch (e) {
-        debugPrint('Supabase getVariantCountsByProductId error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase getVariantCountsByProductId error: $e');
       }
     }
 
@@ -1421,7 +1415,7 @@ class ProductRepository {
           return ProductVariant.fromJson(row);
         }
       } catch (e) {
-        debugPrint('[ProductRepository] findVariantBySkuOrBarcode error: $e');
+        AppLogger.warn('ProductRepository', 'findVariantBySkuOrBarcode error: $e');
       }
     }
     return null;
@@ -1561,7 +1555,7 @@ class ProductRepository {
             },
           );
         } catch (e) {
-          debugPrint('[ProductRepository] Opening stock RPC error: $e');
+          AppLogger.warn('ProductRepository', 'Opening stock RPC error: $e');
         }
       }
 
@@ -1837,7 +1831,7 @@ class ProductRepository {
         _localFallbackProducts[productId] = archived;
         return archived;
       } catch (e) {
-        debugPrint('Supabase archiveProduct error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase archiveProduct error: $e');
         rethrow;
       }
     }
@@ -1879,7 +1873,7 @@ class ProductRepository {
         _localFallbackProducts[productId] = updated;
         return updated;
       } catch (e) {
-        debugPrint('Supabase updateProductStatus error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase updateProductStatus error: $e');
         rethrow;
       }
     }
@@ -1921,7 +1915,7 @@ class ProductRepository {
         _localFallbackProducts[productId] = updated;
         return updated;
       } catch (e) {
-        debugPrint('Supabase toggleTracking error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase toggleTracking error: $e');
         rethrow;
       }
     }
@@ -1945,7 +1939,7 @@ class ProductRepository {
         }
         await sb.from('product_variants').delete().eq('product_id', productId);
       } catch (e) {
-        debugPrint('Supabase deleteProduct error: $e');
+        AppLogger.warn('ProductRepository', 'Supabase deleteProduct error: $e');
         rethrow;
       }
     }
@@ -1980,9 +1974,7 @@ class ProductRepository {
           },
         );
       } catch (e) {
-        debugPrint(
-          '[ProductRepository] save_low_stock_thresholds RPC error: $e. Falling back to direct update.',
-        );
+        AppLogger.warn('ProductRepository', 'save_low_stock_thresholds RPC error: $e. Falling back to direct update.');
         try {
           await sb
               .from('products')
@@ -2010,9 +2002,7 @@ class ProductRepository {
             }
           }
         } catch (inner) {
-          debugPrint(
-            '[ProductRepository] fallback direct update error: $inner',
-          );
+          AppLogger.warn('ProductRepository', 'fallback direct update error: $inner');
         }
       }
     }

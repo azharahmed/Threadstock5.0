@@ -328,9 +328,7 @@ class ProductMediaRepository {
         } catch (error) {
           cleanupError = error;
         }
-        debugPrint(
-          '[ProductMediaRepository] uploadFailure business=$businessId product=$productId path=$storagePath operation=$operation cleanupFailed=${cleanupError != null}',
-        );
+        AppLogger.debug('ProductMediaRepository', 'uploadFailure business=$businessId product=$productId path=$storagePath operation=$operation cleanupFailed=${cleanupError != null}');
         throw ProductMediaUploadException(
           itemId: item.id,
           businessId: businessId,
@@ -404,9 +402,7 @@ class ProductMediaRepository {
           throw StateError('Media not found or not authorized to assign color.');
         }
       } catch (e) {
-        debugPrint(
-          '[ProductMediaRepository] assignMediaToColor remote error: $e',
-        );
+        AppLogger.warn('ProductMediaRepository', 'assignMediaToColor remote error: $e');
         rethrow;
       }
     }
@@ -505,7 +501,7 @@ class ProductMediaRepository {
           }
         }
       } catch (e) {
-        debugPrint('[ProductMediaRepository] setProductPrimary error: $e');
+        AppLogger.warn('ProductMediaRepository', 'setProductPrimary error: $e');
         rethrow;
       }
     }
@@ -601,7 +597,7 @@ class ProductMediaRepository {
           }
         }
       } catch (e) {
-        debugPrint('[ProductMediaRepository] setColorPrimary error: $e');
+        AppLogger.warn('ProductMediaRepository', 'setColorPrimary error: $e');
         rethrow;
       }
     }
@@ -639,7 +635,7 @@ class ProductMediaRepository {
           await updateQuery;
         }
       } catch (e) {
-        debugPrint('[ProductMediaRepository] reorderMedia error: $e');
+        AppLogger.warn('ProductMediaRepository', 'reorderMedia error: $e');
         rethrow;
       }
     }
@@ -693,15 +689,13 @@ class ProductMediaRepository {
           try {
             await sb.storage.from('product-media').remove([storagePath]);
           } catch (storageErr) {
-            debugPrint(
-              '[ProductMediaRepository] removeMedia storage removal error: $storageErr',
-            );
+            AppLogger.warn('ProductMediaRepository', 'removeMedia storage removal error: $storageErr');
           }
         } else if (!wasDeleted) {
           throw StateError('Media not found or not authorized for deletion.');
         }
       } catch (e) {
-        debugPrint('[ProductMediaRepository] removeMedia error: $e');
+        AppLogger.warn('ProductMediaRepository', 'removeMedia error: $e');
         rethrow;
       }
     }
@@ -768,7 +762,7 @@ class ProductMediaRepository {
           return items;
         }
       } catch (e) {
-        debugPrint('[ProductMediaRepository] loadProductMedia error: $e');
+        AppLogger.warn('ProductMediaRepository', 'loadProductMedia error: $e');
       }
     }
 

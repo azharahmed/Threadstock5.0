@@ -47,9 +47,7 @@ class AuthBootstrapService {
     SupabaseClient? client,
   }) {
     if (_inFlightValidation != null) {
-      debugPrint(
-        '[AuthBootstrap] Reusing in-flight session validation Future.',
-      );
+      AppLogger.debug('AuthBootstrap', 'Reusing in-flight session validation Future.');
       return _inFlightValidation!;
     }
 
@@ -67,28 +65,28 @@ class AuthBootstrapService {
     final sb = _getClient(client);
     if (sb == null) {
       if (AuthService.instance.isAuthenticated) {
-        debugPrint('[AuthBootstrap] cachedSession=true');
-        debugPrint('[AuthBootstrap] tokenExpired=false');
-        debugPrint('[AuthBootstrap] validation=valid');
+        AppLogger.debug('AuthBootstrap', 'cachedSession=true');
+        AppLogger.debug('AuthBootstrap', 'tokenExpired=false');
+        AppLogger.debug('AuthBootstrap', 'validation=valid');
         _initialized = true;
         return AuthValidationResult.valid;
       }
       if (AuthService.instance.isNetworkUnavailable) {
-        debugPrint('[AuthBootstrap] cachedSession=true');
-        debugPrint('[AuthBootstrap] tokenExpired=true');
-        debugPrint('[AuthBootstrap] validation=network_error');
+        AppLogger.debug('AuthBootstrap', 'cachedSession=true');
+        AppLogger.debug('AuthBootstrap', 'tokenExpired=true');
+        AppLogger.debug('AuthBootstrap', 'validation=network_error');
         _initialized = true;
         return AuthValidationResult.networkError;
       }
       if (AuthService.instance.isSessionInvalid) {
-        debugPrint('[AuthBootstrap] cachedSession=true');
-        debugPrint('[AuthBootstrap] tokenExpired=true');
-        debugPrint('[AuthBootstrap] validation=invalid_session');
+        AppLogger.debug('AuthBootstrap', 'cachedSession=true');
+        AppLogger.debug('AuthBootstrap', 'tokenExpired=true');
+        AppLogger.debug('AuthBootstrap', 'validation=invalid_session');
         _initialized = true;
         return AuthValidationResult.invalidSession;
       }
-      debugPrint('[AuthBootstrap] cachedSession=false');
-      debugPrint('[AuthBootstrap] tokenExpired=false');
+      AppLogger.debug('AuthBootstrap', 'cachedSession=false');
+      AppLogger.debug('AuthBootstrap', 'tokenExpired=false');
       _initialized = true;
       AuthService.instance.setUnauthenticated();
       return AuthValidationResult.unauthenticated;
@@ -98,40 +96,40 @@ class AuthBootstrapService {
     try {
       session = sb.auth.currentSession ?? AuthService.instance.currentSession;
     } catch (e) {
-      debugPrint('[AuthBootstrap] Error reading currentSession: $e');
+      AppLogger.warn('AuthBootstrap', 'Error reading currentSession: $e');
     }
 
     final user = AuthService.instance.currentUser ?? sb.auth.currentUser;
     if (session == null &&
         user != null &&
         AuthService.instance.isAuthenticated) {
-      debugPrint('[AuthBootstrap] cachedSession=true');
-      debugPrint('[AuthBootstrap] tokenExpired=false');
-      debugPrint('[AuthBootstrap] validation=valid');
+      AppLogger.debug('AuthBootstrap', 'cachedSession=true');
+      AppLogger.debug('AuthBootstrap', 'tokenExpired=false');
+      AppLogger.debug('AuthBootstrap', 'validation=valid');
       _initialized = true;
       return AuthValidationResult.valid;
     }
 
     final cachedSession = session != null;
-    debugPrint('[AuthBootstrap] cachedSession=$cachedSession');
+    AppLogger.debug('AuthBootstrap', 'cachedSession=$cachedSession');
 
     if (!cachedSession) {
-      debugPrint('[AuthBootstrap] tokenExpired=false');
+      AppLogger.debug('AuthBootstrap', 'tokenExpired=false');
       _initialized = true;
       AuthService.instance.setUnauthenticated();
       return AuthValidationResult.unauthenticated;
     }
 
     final bool tokenExpired = session.isExpired;
-    debugPrint('[AuthBootstrap] tokenExpired=$tokenExpired');
-    debugPrint('[AuthBootstrap] validation=starting');
+    AppLogger.debug('AuthBootstrap', 'tokenExpired=$tokenExpired');
+    AppLogger.debug('AuthBootstrap', 'validation=starting');
 
     try {
       if (tokenExpired) {
         // Attempt to refresh the expired access token
         final response = await sb.auth.refreshSession();
         if (response.session != null && response.user != null) {
-          debugPrint('[AuthBootstrap] validation=valid');
+          AppLogger.debug('AuthBootstrap', 'validation=valid');
           _initialized = true;
           _lastAuthError = null;
           AuthService.instance.setAuthenticated(
@@ -140,7 +138,7 @@ class AuthBootstrapService {
           );
           return AuthValidationResult.valid;
         } else {
-          debugPrint('[AuthBootstrap] validation=invalid_session');
+          AppLogger.debug('AuthBootstrap', 'validation=invalid_session');
           _initialized = true;
           await _purgeInvalidSession(
             sb,
@@ -153,7 +151,7 @@ class AuthBootstrapService {
         try {
           final userResponse = await sb.auth.getUser();
           if (userResponse.user != null) {
-            debugPrint('[AuthBootstrap] validation=valid');
+            AppLogger.debug('AuthBootstrap', 'validation=valid');
             _initialized = true;
             _lastAuthError = null;
             AuthService.instance.setAuthenticated(
@@ -162,14 +160,14 @@ class AuthBootstrapService {
             );
             return AuthValidationResult.valid;
           } else {
-            debugPrint('[AuthBootstrap] validation=invalid_session');
+            AppLogger.debug('AuthBootstrap', 'validation=invalid_session');
             _initialized = true;
             await _purgeInvalidSession(sb, error: 'getUser returned null user');
             return AuthValidationResult.invalidSession;
           }
         } catch (getUserError) {
           if (AuthNetworkUtils.isNetworkError(getUserError)) {
-            debugPrint('[AuthBootstrap] validation=network_error');
+            AppLogger.debug('AuthBootstrap', 'validation=network_error');
             _initialized = true;
             _lastAuthError = getUserError.toString();
             AuthService.instance.setNetworkUnavailable(
@@ -180,12 +178,12 @@ class AuthBootstrapService {
                 getUserError,
               ) ||
               getUserError is AuthException) {
-            debugPrint('[AuthBootstrap] validation=invalid_session');
+            AppLogger.debug('AuthBootstrap', 'validation=invalid_session');
             _initialized = true;
             await _purgeInvalidSession(sb, error: getUserError.toString());
             return AuthValidationResult.invalidSession;
           } else {
-            debugPrint('[AuthBootstrap] validation=network_error');
+            AppLogger.debug('AuthBootstrap', 'validation=network_error');
             _initialized = true;
             _lastAuthError = getUserError.toString();
             AuthService.instance.setNetworkUnavailable(
@@ -197,7 +195,7 @@ class AuthBootstrapService {
       }
     } catch (e) {
       if (AuthNetworkUtils.isNetworkError(e)) {
-        debugPrint('[AuthBootstrap] validation=network_error');
+        AppLogger.debug('AuthBootstrap', 'validation=network_error');
         _initialized = true;
         _lastAuthError = e.toString();
         // Transient network failure must NEVER sign out the user
@@ -205,7 +203,7 @@ class AuthBootstrapService {
         return AuthValidationResult.networkError;
       } else if (AuthNetworkUtils.isDefinitiveInvalidSession(e) ||
           e is AuthException) {
-        debugPrint('[AuthBootstrap] validation=invalid_session');
+        AppLogger.debug('AuthBootstrap', 'validation=invalid_session');
         _initialized = true;
         await _purgeInvalidSession(sb, error: e.toString());
         return AuthValidationResult.invalidSession;
@@ -213,13 +211,13 @@ class AuthBootstrapService {
         // Unknown error - check if message looks like network or auth
         final category = AuthNetworkUtils.categorize(e);
         if (category == AuthErrorCategory.transientNetwork) {
-          debugPrint('[AuthBootstrap] validation=network_error');
+          AppLogger.debug('AuthBootstrap', 'validation=network_error');
           _initialized = true;
           _lastAuthError = e.toString();
           AuthService.instance.setNetworkUnavailable(error: e.toString());
           return AuthValidationResult.networkError;
         } else {
-          debugPrint('[AuthBootstrap] validation=invalid_session');
+          AppLogger.debug('AuthBootstrap', 'validation=invalid_session');
           _initialized = true;
           await _purgeInvalidSession(sb, error: e.toString());
           return AuthValidationResult.invalidSession;

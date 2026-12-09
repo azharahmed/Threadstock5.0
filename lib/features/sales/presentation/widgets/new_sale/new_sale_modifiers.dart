@@ -2,13 +2,16 @@
 part of '../new_sale_view.dart';
 
 extension _NewSaleModifiers on _NewSaleViewState {
-  double get _calculatedDiscountAmount {
-    return SalesDiscountCalculator.calculateDiscountAmount(
-      subtotal: _subtotal,
+  int get _calculatedDiscountMinor {
+    return SalesDiscountCalculator.calculateDiscountMinor(
+      subtotalMinor: _subtotalMinor,
       type: _discountType,
       inputValue: _discountInputValue,
     );
   }
+
+  double get _calculatedDiscountAmount =>
+      MoneyMinor.toMajorDouble(_calculatedDiscountMinor);
 
   void _addCustomItemInternal({
     required String name,

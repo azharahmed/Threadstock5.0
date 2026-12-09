@@ -56,9 +56,7 @@ Future<void> main() async {
   try {
     await AppEnvironment.initializeSupabase();
     if (AppEnvironment.isVerificationMode) {
-      debugPrint(
-        '[VerificationMode] ACTIVE: Read-only transfer guard engaged for local QA target (${AppEnvironment.supabaseUrl}).',
-      );
+      AppLogger.debug('VerificationMode', 'ACTIVE: Read-only transfer guard engaged for local QA target (${AppEnvironment.supabaseUrl}).');
     }
     final bootstrapResult = await AppBootstrapService.bootstrap();
     runApp(ThreadStockApp(initialRoute: bootstrapResult.initialRoute));

@@ -1,9 +1,24 @@
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:threadstock/core/logging/app_logger.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+/// Platform-neutral geographic coordinate pair used by [GoogleLocationMapView].
+class LocationCoordinates {
+  const LocationCoordinates(this.latitude, this.longitude);
+
+  final double latitude;
+  final double longitude;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocationCoordinates &&
+      other.latitude == latitude &&
+      other.longitude == longitude;
+
+  @override
+  int get hashCode => Object.hash(latitude, longitude);
+}
 
 class GoogleLocationMapView extends StatefulWidget {
   final double? latitude;
@@ -17,7 +32,7 @@ class GoogleLocationMapView extends StatefulWidget {
   final String? country;
   final bool isVerified;
   final bool interactive;
-  final ValueChanged<LatLng>? onCoordinatesChanged;
+  final ValueChanged<LocationCoordinates>? onCoordinatesChanged;
 
   const GoogleLocationMapView({
     super.key,
@@ -40,34 +55,11 @@ class GoogleLocationMapView extends StatefulWidget {
 }
 
 class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
-  GoogleMapController? _mapController;
-
   bool get _hasCoordinates =>
       widget.latitude != null &&
       widget.longitude != null &&
       widget.latitude!.abs() <= 90 &&
       widget.longitude!.abs() <= 180;
-
-  bool get _supportsNativeGoogleMap {
-    if (kIsWeb) return true;
-    try {
-      return Platform.isAndroid || Platform.isIOS;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant GoogleLocationMapView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_hasCoordinates &&
-        (oldWidget.latitude != widget.latitude ||
-            oldWidget.longitude != widget.longitude)) {
-      _mapController?.animateCamera(
-        CameraUpdate.newLatLng(LatLng(widget.latitude!, widget.longitude!)),
-      );
-    }
-  }
 
   Future<void> _openExternalGoogleMaps() async {
     if (!_hasCoordinates) return;
@@ -78,8 +70,13 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
       }
-    } catch (e) {
-      debugPrint('[GoogleLocationMapView] Error launching Google Maps: $e');
+    } catch (error, stackTrace) {
+      AppLogger.warn(
+        'GoogleLocationMapView',
+        'Error launching external Google Maps link',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -138,152 +135,117 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. REAL GOOGLE MAP AREA (Only shown when real coordinates exist)
-          if (_hasCoordinates)
-            ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(9),
-              ),
-              child: SizedBox(
-                height: 190,
-                width: double.infinity,
-                child: Stack(
-                  children: [
-                    if (_supportsNativeGoogleMap)
-                      GoogleMap(
-                        key: const ValueKey('real_google_map'),
-                        initialCameraPosition: CameraPosition(
-                          target: LatLng(widget.latitude!, widget.longitude!),
-                          zoom: 15,
-                        ),
-                        markers: {
-                          Marker(
-                            markerId: const MarkerId('location_pin'),
-                            position: LatLng(
-                              widget.latitude!,
-                              widget.longitude!,
-                            ),
-                            draggable: widget.interactive,
-                            onDragEnd: (pos) =>
-                                widget.onCoordinatesChanged?.call(pos),
-                            infoWindow: InfoWindow(
-                              title: widget.placeName ?? 'Location',
-                              snippet: widget.formattedAddress,
+          // 1. CROSS-PLATFORM LOCATION MAP PREVIEW (Only shown when real coordinates exist)
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(9),
+            ),
+            child: SizedBox(
+              height: 190,
+              width: double.infinity,
+              child: Stack(
+                children: [
+                  _buildDesktopGoogleMapRepresentation(),
+
+                  // Floating Coordinates Badge
+                  Positioned(
+                    top: 10,
+                    left: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(
+                          0xFF1E1C1A,
+                        ).withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 4,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.location_on_rounded,
+                            size: 13,
+                            color: Color(0xFFE8D1A7),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '${widget.latitude!.toStringAsFixed(4)}, ${widget.longitude!.toStringAsFixed(4)}',
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
                             ),
                           ),
-                        },
-                        onTap: widget.interactive
-                            ? (pos) => widget.onCoordinatesChanged?.call(pos)
-                            : null,
-                        zoomControlsEnabled: false,
-                        myLocationButtonEnabled: false,
-                        compassEnabled: false,
-                        mapToolbarEnabled: false,
-                        onMapCreated: (ctrl) => _mapController = ctrl,
-                      )
-                    else
-                      // Desktop & headless fallback rendering real Google Maps representation
-                      _buildDesktopGoogleMapRepresentation(),
-
-                    // Floating Coordinates Badge
-                    Positioned(
-                      top: 10,
-                      left: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xFF1E1C1A,
-                          ).withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(6),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.12),
-                              blurRadius: 4,
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.location_on_rounded,
-                              size: 13,
-                              color: Color(0xFFE8D1A7),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              '${widget.latitude!.toStringAsFixed(4)}, ${widget.longitude!.toStringAsFixed(4)}',
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
                     ),
+                  ),
 
-                    // "Open in Google Maps" External Link Button
-                    Positioned(
-                      top: 10,
-                      right: 12,
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: _openExternalGoogleMaps,
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
+                  // "Open in Google Maps" External Link Button
+                  Positioned(
+                    top: 10,
+                    right: 12,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: _openExternalGoogleMaps,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: const Color(0xFFDCCFBE),
                             ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: const Color(0xFFDCCFBE),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.06),
+                                blurRadius: 4,
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.06),
-                                  blurRadius: 4,
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Google Maps',
+                                style: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF1E1C1A),
                                 ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Google Maps',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF1E1C1A),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 12,
-                                  color: Color(0xFF7A7268),
-                                ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 12,
+                                color: Color(0xFF7A7268),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
+          ),
 
-          // 2. ADDRESS SUMMARY CONTENT (Requirement 11)
+          // 2. ADDRESS SUMMARY CONTENT
           Padding(
             padding: const EdgeInsets.all(16),
             child: Row(
@@ -412,7 +374,7 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Styled Google Maps terrain background
+          // Styled map terrain background
           Positioned.fill(
             child: Container(
               decoration: const BoxDecoration(
@@ -429,7 +391,7 @@ class _GoogleLocationMapViewState extends State<GoogleLocationMapView> {
             ),
           ),
 
-          // Central Google Pin
+          // Central Location Pin
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
